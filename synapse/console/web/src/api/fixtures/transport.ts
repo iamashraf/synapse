@@ -14,7 +14,7 @@ import { fixtureGraphOnly } from './stateFlows';
 import { angryDetail, angryExplain } from './story';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
-  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_EMBEDDINGS, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
+  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
 import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me } from '../types';
 
@@ -270,7 +270,7 @@ const routes: readonly Route[] = [
     fixtureBind(line.id, flow, version, number);
     return { status: 200, body: { ...wireLine({ ...line, flow, version, ...(number === undefined ? {} : { number }), boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
-  route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval(), embeddings: RETRIEVAL_EMBEDDINGS, sampling: RETRIEVAL_SAMPLING } }), 'retrieval.read'),
+  route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval(), sampling: RETRIEVAL_SAMPLING } }), 'retrieval.read'),
   // The same rules as synapse/console/retrieval_api.py: the bounds and one sampler.
   route('PUT', '/api/retrieval/settings/{scope}', ({ params, body }) => {
     const scope = RETRIEVAL_SCOPES.find((s) => s.scope === params['scope']);
@@ -281,13 +281,10 @@ const routes: readonly Route[] = [
       || (t !== null && (typeof t !== 'number' || t < 0 || t > 1)) || (p !== null && (typeof p !== 'number' || p <= 0 || p > 1)) || (t !== null && p !== null)) {
       return failure(422, 'invalid_request', 'The request has the wrong shape.');
     }
-    const { chunk_tokens: ct = 320, chunk_overlap: co = 60, embedding: em = 'bge-small-en-v1.5' } = b;
-    if (!Number.isInteger(ct) || ct < 64 || ct > 480 || !Number.isInteger(co) || co < 0 || co > ct / 2) return failure(422, 'invalid_request', 'The request has the wrong shape.');
-    if (!RETRIEVAL_EMBEDDINGS.includes(em)) return failure(422, 'embedding_unknown', 'That embedding model is not installed.');
     if (!RETRIEVAL_SAMPLING && (t !== null || p !== null)) return failure(422, 'sampling_unsupported', 'The model that answers knowledge questions does not accept temperature or top-p. Leave both empty.');
-    const settings = { top_k: k, temperature: t, top_p: p, method: b.method ?? 'fused', min_score: b.min_score ?? null, chunk_tokens: ct, chunk_overlap: co, embedding: em, answer_cache: b.answer_cache ?? true, cache_similarity: b.cache_similarity ?? 0.95 };
+    const settings = { top_k: k, temperature: t, top_p: p, min_score: b.min_score ?? null };
     fixtureSaveRetrieval(scope.scope, settings);
-    return { status: 200, body: { scope: scope.scope, settings, reindex: false } };
+    return { status: 200, body: { scope: scope.scope, settings } };
   }, 'retrieval.write'),
   route('POST', '/api/studio/chat/sessions', () => assistantReply(assistantFixture.create()), 'studio.chat'),
   route('DELETE', '/api/studio/chat/sessions/{s}', ({ params }) => assistantReply(assistantFixture.end(params['s'] ?? '')), 'studio.chat'),

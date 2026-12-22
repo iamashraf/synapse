@@ -17,7 +17,7 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
                      "publish_refused", "stale_binding", "bind_refused", "number_taken", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
                      "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed", "bootstrap_created",
                      "last_superuser", "role_denied", "invite_created", "invite_used", "invite_refused", "roles_changed",
-                     "team_created", "team_assigned", "change_failed", "demo_posture", "sampling_unsupported", "embedding_unknown",
+                     "team_created", "team_assigned", "change_failed", "demo_posture", "sampling_unsupported",
                      "egress_refused", "transition_refused", "ground_pass", "ground_fail",
                      "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed",
                      "tool_tier", "tool_cap", "tool_denied", "tool_config_invalid", "tool_not_in_step", "tool_no_flow",

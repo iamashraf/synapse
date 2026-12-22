@@ -5,14 +5,11 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from knowledge_fakes import FakeEmbedder, count_words, write
+from ground_fakes import knowledge_app
 
 from console_fixtures import Env
 from synapse.console.answers_api import AnswersConfig
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
 from test_answerlog import rec
 
 READ, WRITE = "r" * 48, "w" * 48
@@ -26,10 +23,8 @@ class FakeCallState:
 
 @pytest.fixture
 def setup(tmp_path):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    ka = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=WRITE)
+    ka = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=WRITE)
 
     def client(token):
         return httpx.AsyncClient(base_url="http://k", transport=httpx.ASGITransport(app=ka), headers={"Authorization": f"Bearer {token}"})

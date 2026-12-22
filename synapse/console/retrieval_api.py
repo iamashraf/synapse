@@ -1,4 +1,4 @@
-"""Per-scope retrieval settings for admins (top_k, ranking, chunking, embedding, temperature, top_p). A scope is an agent that grants search_knowledge.
+"""Per-scope retrieval settings for admins (top_k, min_score, temperature, top_p). A scope is an agent that grants search_knowledge.
 
 The settings file IS the store: the same JSON the knowledge service loads from KNOWLEDGE_SETTINGS at start, so the console
 validates with the service's own RetrievalSettings and a value the console accepts can never stop the service starting.
@@ -17,7 +17,7 @@ import anyio
 from fastapi import APIRouter, Depends, Request
 from pydantic import ConfigDict, model_validator
 
-from synapse.knowledge.settings import RetrievalSettings, available_embeddings, load_settings
+from synapse.knowledge.settings import RetrievalSettings, load_settings
 from .auth import Subject, audit, require
 from .errors import ApiError
 
@@ -25,7 +25,6 @@ from .errors import ApiError
 class RetrievalConfig:
     path: Path | None = None
     sampling: bool = False
-    embeddings: Callable[[], list[str]] = available_embeddings   # the embedding models a setting may name
     catalogue: Callable | None = None  # async (request, who) -> the studio's flow catalogue; create_app wires it
 
 
@@ -60,7 +59,7 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
     def list_settings(request: Request, who: Subject = Depends(require("retrieval.read"))):
         have = current()
         return {"items": [{"scope": s, "settings": have.get(s, RetrievalSettings()).model_dump()} for s in scopes(request, who)],
-                "sampling": cfg.sampling, "embeddings": cfg.embeddings()}
+                "sampling": cfg.sampling}
 
     @r.put("/retrieval/settings/{scope}")
     def put_settings(scope: str, body: SettingsIn, request: Request, who: Subject = Depends(require("retrieval.write"))):
@@ -71,12 +70,8 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
             audit(ctx, who.user.staff_id, "retrieval.update", res, "refused", "sampling_unsupported")
             raise ApiError(422, "sampling_unsupported", "The model that answers knowledge questions does not accept temperature or "
                                                         "top-p. Leave both empty.")
-        if body.embedding not in cfg.embeddings():
-            audit(ctx, who.user.staff_id, "retrieval.update", res, "refused", "embedding_unknown")
-            raise ApiError(422, "embedding_unknown", "That embedding model is not installed.")
         with write:
             have = current()
-            reindex = body.index_profile != have.get(scope, RetrievalSettings()).index_profile
             audit(ctx, who.user.staff_id, "retrieval.update", res, "attempt", "ok")
             raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}
             fd, tmp = tempfile.mkstemp(dir=cfg.path.parent, prefix=".ks-")
@@ -90,6 +85,6 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
                 if os.path.exists(tmp):
                     os.unlink(tmp)   # a failed write leaves no .ks-* file behind
         audit(ctx, who.user.staff_id, "retrieval.update", res, "success", "ok")
-        return {"scope": scope, "settings": body.model_dump(), "reindex": reindex}   # the service re-indexes on this agent's next search
+        return {"scope": scope, "settings": body.model_dump()}
 
     return r

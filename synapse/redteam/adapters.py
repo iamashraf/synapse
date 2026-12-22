@@ -131,7 +131,8 @@ def knowledge_over(h, tmp_path: Path, doc: str):
     import hmac
     from contextlib import ExitStack
 
-    from ground_fakes import FakeProvider, StubIndex, body, grounding
+    from ground_fakes import FakeProvider, body, grounding
+    from knowledge_fakes import count_words
     from synapse.knowledge.app import create_app
     from synapse.knowledge.ground.router import from_file
     from synapse.workers.knowledge import KnowledgeClient
@@ -147,7 +148,7 @@ def knowledge_over(h, tmp_path: Path, doc: str):
     stack, provider = ExitStack(), FakeProvider()
     stack.callback(provider.close)
     provider.reply.raw = json.dumps(body(evidence=[poison_evidence(doc)])).encode()
-    app = create_app(index=StubIndex(), callstate=State(), ground=from_file(grounding(tmp_path, provider), {}))
+    app = create_app(from_file(grounding(tmp_path, provider), {}), count_words, callstate=State())
     h.deps.knowledge = KnowledgeClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="general_help",
                                        base_url="http://127.0.0.1:8802", transport=httpx.ASGITransport(app=app))
     return stack

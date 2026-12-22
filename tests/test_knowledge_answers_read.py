@@ -5,12 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from knowledge_fakes import FakeEmbedder, count_words, write
+from ground_fakes import knowledge_app
 
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import LIST_CAP, create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.app import LIST_CAP
 from synapse.tls.policies import KNOWLEDGE
 from synapse.tls.asgi import PolicyMiddleware
 from test_answerlog import CALL, rec
@@ -36,10 +34,8 @@ class FakeCallState:
 
 
 def built(tmp_path, read_token):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=read_token)
+    app = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=read_token)
     app.routes[:] = [r for r in app.routes if r.path not in ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")]
     guarded = PolicyMiddleware(app, KNOWLEDGE)
 
@@ -190,11 +186,9 @@ def test_no_token_configured_closes_the_reads(tmp_path, token):
 
 def test_plain_mode_without_mtls_is_still_protected(tmp_path):
     """The compose base stack serves knowledge with no PolicyMiddleware and no peer identity: the bearer alone must hold."""
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
     log.add(rec())
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=TOKEN)
+    app = knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log, read_token=TOKEN)
 
     async def go(auth):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://k") as c:

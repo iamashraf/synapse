@@ -8,13 +8,11 @@ from pathlib import Path
 
 import pytest
 from knowledge_fakes import write
-from test_knowledge_documents import OLD, READ, TOKEN, State, _ModelFree, _prod_app, b64, build, cited
+from test_knowledge_documents import OLD, TOKEN, _prod_app, b64, boom, build
 
 from synapse.knowledge import docstore
-from synapse.knowledge.app import create_app
 
 NEW = "# Wire fees\n\nAn outbound wire now costs fifty pounds exactly.\n"
-OLD_Q, NEW_Q = "outbound wire forty two pounds", "outbound wire fifty pounds"
 
 
 @pytest.fixture
@@ -32,11 +30,10 @@ def approve(env, doc_id="wire-fees-v2", supersedes="wire-fees", **kw):
 
 
 def unchanged(env):
-    """Nothing moved: the old upload is approved and cited, the edition is still a draft, no sidecar."""
+    """Nothing moved: the old upload is approved, the edition is still a draft, no sidecar."""
     assert (env.approved / "wire-fees.md").exists() and (env.drafts / "wire-fees-v2.md").exists()
     assert not (env.approved / "wire-fees-v2.md").exists()
     assert not env.withdrawn.exists() or list(env.withdrawn.iterdir()) == []
-    assert cited(env, OLD_Q, "wire-fees") and not cited(env, NEW_Q, "wire-fees-v2")
 
 
 def test_an_edition_replaces_the_old_document_in_one_step(env):
@@ -44,7 +41,6 @@ def test_an_edition_replaces_the_old_document_in_one_step(env):
     r = approve(env)
     assert r.status_code == 200, r.text
     assert r.json()["id"] == "wire-fees-v2" and r.json()["status"] == "approved" and r.json()["approved_by"] == "admin.two"
-    assert cited(env, NEW_Q, "wire-fees-v2") and not cited(env, OLD_Q, "wire-fees")
     assert (env.withdrawn / "wire-fees.md").read_bytes() == old_bytes
     assert not (env.drafts / "wire-fees-v2.md").exists() and not (env.approved / "wire-fees.md").exists()
     side = json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())
@@ -99,10 +95,9 @@ def test_an_edition_of_a_document_in_use_is_refused_before_anything_moves(env):
 
 
 def test_a_failed_rebuild_undoes_both_moves(env):
-    env.broken.append(1)
-    r = approve(env)
-    env.broken.clear()
-    assert r.status_code == 503 and r.json() == {"detail": "write failed"}
+    with pytest.raises(docstore.DocRefused) as x:
+        env.store.approve("wire-fees-v2", "admin.two", boom, supersedes="wire-fees")
+    assert x.value.reason == "write failed"
     unchanged(env)
     assert env("GET", "/documents/wire-fees").json()["status"] == "approved"
 
@@ -119,67 +114,25 @@ def test_a_failed_sidecar_write_moves_nothing(env, monkeypatch):
     unchanged(env)
 
 
-def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_and_never_cites_the_old_one(env, monkeypatch, caplog):
+def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_approved_and_the_old_one_withdrawn(env, monkeypatch):
     real = os.replace
 
     def replace(src, dst):
         if Path(dst) == env.approved / "wire-fees.md":
             raise PermissionError("no")
         return real(src, dst)
-    env.broken.append(lambda: monkeypatch.setattr(docstore.os, "replace", replace))
-    with caplog.at_level("INFO", logger="synapse.knowledge"):
-        r = approve(env)
-    env.broken.clear()
-    assert r.status_code == 503 and r.json() == {"detail": "rollback failed"}
-    assert not cited(env, OLD_Q, "wire-fees")
-    assert cited(env, "monthly fee five pounds", "bank-doc")
-    assert not cited(env, NEW_Q, "wire-fees-v2")
+
+    def fail():
+        monkeypatch.setattr(docstore.os, "replace", replace)
+        raise RuntimeError("boom")
+    with pytest.raises(docstore.DocRefused) as x:
+        env.store.approve("wire-fees-v2", "admin.two", fail, supersedes="wire-fees")
+    assert x.value.reason == "rollback failed"
     assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
     assert json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())["superseded_by"] == "wire-fees-v2"
-    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == ["document edition rollback failed id=wire-fees-v2 supersedes=wire-fees"]
     assert not (env.drafts / "wire-fees-v2.md").exists()
     assert env("GET", "/documents/wire-fees-v2").json()["status"] == "approved"
     assert [d["status"] for d in env("GET", "/documents").json()["documents"] if d["id"] == "wire-fees-v2"] == ["approved"]
-    assert cited(env, NEW_Q, "wire-fees-v2") and not cited(env, OLD_Q, "wire-fees")
-
-
-def _double_fault(env, monkeypatch):
-    real = os.replace
-    monkeypatch.setattr(docstore.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError("no")) if Path(b) == env.approved / "wire-fees.md" else real(a, b))
-    env.broken.append(1)
-    assert approve(env).json() == {"detail": "rollback failed"}
-
-
-def test_the_rebuild_is_retried_once_on_the_next_documents_request(env, monkeypatch, caplog):
-    _double_fault(env, monkeypatch)
-    with caplog.at_level("INFO", logger="synapse.knowledge"):
-        assert env("GET", "/documents").status_code == 200
-    assert "index rebuild retry failed" in caplog.text
-    env.broken.clear()
-    env("GET", "/documents")
-    assert not cited(env, NEW_Q, "wire-fees-v2")
-
-
-def test_the_rebuild_retries_on_its_own_without_a_console_read(env, monkeypatch):
-    import time
-
-    from synapse.knowledge import app as kapp
-    monkeypatch.setattr(kapp, "RETRY_AFTER_S", 0.3)
-    _double_fault(env, monkeypatch)
-    env.broken.clear()
-    assert not cited(env, NEW_Q, "wire-fees-v2")
-    deadline = time.time() + 5
-    while time.time() < deadline and not cited(env, NEW_Q, "wire-fees-v2"):
-        time.sleep(0.1)
-    assert cited(env, NEW_Q, "wire-fees-v2")
-
-
-def test_a_plain_document_request_never_rebuilds(env, monkeypatch):
-    calls = []
-    env.broken.append(lambda: calls.append(1))
-    env("GET", "/documents")
-    env("GET", "/documents/wire-fees")
-    assert calls == []
 
 
 def test_refusals_never_log_the_caller_text(env, caplog):
@@ -208,41 +161,28 @@ def _crash_state(tmp_path, new_approved: bool, old_moved: bool):
 
 def _restart(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-
-    from synapse.memory import embed
-    for name in ("BgeEmbedder", "TokenCounter"):
-        monkeypatch.setattr(embed, name, _ModelFree)
-    monkeypatch.setattr(embed, "model_dir", lambda: tmp_path)
-    client = TestClient(_prod_app(tmp_path, monkeypatch))
-    ids = lambda q: [p["passage_id"] for p in client.post("/search", headers={"Authorization": "Bearer c"},
-                                                          json={"call_id": "c1", "query": q, "tier": "verified"}).json()["passages"]]
-    return client, ids
+    return TestClient(_prod_app(tmp_path, monkeypatch))
 
 
 def test_a_crash_after_the_new_edition_before_the_old_move_is_finished_at_startup(tmp_path, monkeypatch):
     approved, withdrawn = _crash_state(tmp_path, new_approved=True, old_moved=False)
-    client, ids = _restart(tmp_path, monkeypatch)
+    client = _restart(tmp_path, monkeypatch)
     assert (withdrawn / "giraffe-fees.md").exists() and not (approved / "giraffe-fees.md").exists()
     assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
-    assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))
-    assert client.get("/healthz").json()["passages"] == 2
     g = client.get("/documents/giraffe-fees", headers={"Authorization": f"Bearer {TOKEN}"}).json()
     assert g["status"] == "withdrawn" and g["superseded_by"] == "giraffe-fees-v2"
 
 
 def test_a_crash_before_the_new_edition_leaves_the_old_one_approved(tmp_path, monkeypatch):
     approved, withdrawn = _crash_state(tmp_path, new_approved=False, old_moved=False)
-    client, ids = _restart(tmp_path, monkeypatch)
+    _restart(tmp_path, monkeypatch)
     assert (approved / "giraffe-fees.md").exists() and list(withdrawn.iterdir()) == []
     assert (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
-    assert "giraffe-fees#0" in ids("giraffe surcharge eight pounds")
 
 
-def test_a_crash_after_both_moves_loads_the_new_edition_only(tmp_path, monkeypatch):
+def test_a_crash_after_both_moves_lists_the_new_edition_as_approved(tmp_path, monkeypatch):
     _crash_state(tmp_path, new_approved=True, old_moved=True)
-    client, ids = _restart(tmp_path, monkeypatch)
-    assert client.get("/healthz").json()["passages"] == 2
-    assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))
+    client = _restart(tmp_path, monkeypatch)
     assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
     auth = {"Authorization": f"Bearer {TOKEN}"}
     assert client.get("/documents/giraffe-fees-v2", headers=auth).json()["status"] == "approved"
@@ -257,18 +197,16 @@ def test_recovery_ignores_a_sidecar_whose_edition_link_is_not_a_name(tmp_path):
 
 
 def test_restart_after_an_edition_through_the_real_wiring(tmp_path, monkeypatch):
-    client, ids = _restart(tmp_path, monkeypatch)
+    client = _restart(tmp_path, monkeypatch)
     auth = {"Authorization": f"Bearer {TOKEN}"}
     for name, text in (("giraffe-fees", "eight"), ("giraffe-fees-v2", "ten")):
         assert client.post("/documents", headers=auth, json={"filename": f"{name}.md", "content_b64": b64(f"# Giraffe fees\n\nThe giraffe surcharge is {text} pounds.\n"),
                                                              "audience": "public"}).status_code == 200
     assert client.post("/documents/giraffe-fees/approve", headers=auth, json={"approved_by": "admin.one"}).status_code == 200
     assert client.post("/documents/giraffe-fees-v2/approve", headers=auth, json={"approved_by": "admin.one", "supersedes": "giraffe-fees"}).status_code == 200
-    from fastapi.testclient import TestClient
-    fresh = TestClient(create_app(callstate=State(), write_token=TOKEN, read_token=READ))
-    q = lambda c, s: [p["passage_id"] for p in c.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": s, "tier": "verified"}).json()["passages"]]
-    assert fresh.get("/healthz").json()["passages"] == 2
-    assert not any(i.startswith("giraffe-fees#") for i in q(fresh, "giraffe surcharge eight pounds"))
+    fresh = _restart(tmp_path, monkeypatch)
+    assert {d["id"]: d["status"] for d in fresh.get("/documents", headers=auth).json()["documents"]} == {
+        "bank-doc": "approved", "giraffe-fees": "withdrawn", "giraffe-fees-v2": "approved"}
 
 
 def test_the_sidecar_is_synced_before_the_edition_is_committed(env, monkeypatch):
@@ -290,7 +228,7 @@ def test_a_stale_sidecar_never_withdraws_the_old_document_when_its_draft_is_appr
     assert approve(env, supersedes=None).status_code == 200
     assert not side.exists()
     docstore.DocStore(env.bank, env.drafts, env.approved, env.withdrawn).recover()
-    assert (env.approved / "wire-fees.md").exists() and cited(env, OLD_Q, "wire-fees")
+    assert (env.approved / "wire-fees.md").exists()
 
 
 def test_a_stale_sidecar_that_cannot_be_removed_refuses_the_approve(env, monkeypatch):

@@ -196,10 +196,10 @@ def test_span_io_joins_an_agent_turn_as_langfuse_does_and_withholds_a_bad_observ
 def test_span_io_shows_counts_under_any_key_but_never_a_masked_number():
     """A number _mask let through is exported as it is, so its count or timing shows; a long one it masked (now a string) does not."""
     out = json.loads(_exported("knowledge_answer", {"synapse.knowledge.tokens_input": 812, "synapse.knowledge.total_ms": 940,
-                                                    "synapse.knowledge.status": "cited", "synapse.knowledge.cache": "miss",
+                                                    "synapse.knowledge.status": "cited",
                                                     "synapse.knowledge.documents": "fees.md", "synapse.ops": 48213371})["langfuse.observation.output"])
     assert out == {"synapse.knowledge.tokens_input": 812, "synapse.knowledge.total_ms": 940, "synapse.knowledge.status": "cited",
-                   "synapse.knowledge.cache": "miss", "status": "ok"}
+                   "status": "ok"}
 
 
 def test_span_io_leaves_a_span_with_both_content_sides_to_langfuse():

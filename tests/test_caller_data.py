@@ -130,7 +130,6 @@ def test_a_handoff_note_holds_no_record_value():
     from synapse.workers.handoff import handoff_note
     note = handoff_note(RECORD, "why")
     assert not any(p in note.text_content for p in PLANTS) and note.extra["tier"] == "unverified"
-    assert note.extra["no_caller_data"] is False
     data = note.extra["caller_data"]
     assert all(data.count(p) == 1 for p in PLANTS) and data.count('<untrusted source="call_record">') == 4
 
@@ -179,7 +178,7 @@ def test_the_tool_reply_after_a_handoff_carries_the_record_as_data(fake, tmp_pat
 def test_an_empty_record_sends_no_handoff_block():
     from synapse.workers.handoff import handoff_note
     note = handoff_note({**RECORD, "facts": {}, "done": [], "pending": [], "summary": ""}, "why")
-    assert "caller_data" not in note.extra and note.extra["no_caller_data"] is True
+    assert "caller_data" not in note.extra
     assert with_caller_data(llm.ChatContext.empty(), caller_data_text([""])).items == []
 
 

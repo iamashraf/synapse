@@ -208,6 +208,10 @@ class GroundRouter:
             return Served(result, p.name, first_error)
         raise last
 
+    def caps_loaded(self) -> dict[str, bool]:
+        """Per provider: whether its capabilities have loaded (until then none of its evidence is used). For /healthz."""
+        return {name: p.caps is not None for name, p in self.providers.items()}
+
     async def aclose(self) -> None:
         for p in self.providers.values():
             await p.client.aclose()

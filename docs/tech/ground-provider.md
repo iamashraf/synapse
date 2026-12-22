@@ -93,7 +93,7 @@ Unavailable moves to the route's next fallback. The `/search` log line and span 
 
 ## Cache
 
-The layer keeps found and none answers for 60 s. The key is the serving provider's name, its index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable and config errors are never kept. Each provider of the route is looked up in turn, so a fallback's cached answer can serve while the primary is down. The semantic answer cache (`cache.py`) is not used on this path.
+The layer keeps found and none answers for 60 s. The key is the serving provider's name, its index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable and config errors are never kept. Each provider of the route is looked up in turn, so a fallback's cached answer can serve while the primary is down.
 
 The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early.
 

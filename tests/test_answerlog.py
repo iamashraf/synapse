@@ -5,15 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from knowledge_fakes import FakeEmbedder, count_words, write
+from ground_fakes import knowledge_app
 from pydantic import ValidationError
 
 from synapse.pki.spec import AGENTS
 from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
-from synapse.knowledge.app import create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
 
 CALL = "c" * 32
 TRACE = "ab" * 16
@@ -139,10 +136,8 @@ class FakeCallState:
 
 @pytest.fixture
 def client(tmp_path):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log))
     c.log = log
     return c
 
@@ -197,9 +192,7 @@ def test_ids_in_are_ids_out_of_row_and_cli(client, tmp_path, monkeypatch, capsys
 def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     log = AnswerLog(tmp_path / "a.db")
     log.add(rec("a" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
-    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState(), answer_log=log))
     assert log.get("a" * 32) is None
     log.add(rec("b" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
     monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)

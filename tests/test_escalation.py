@@ -92,7 +92,7 @@ def test_importing_it_pulls_no_stack():
     code = (f"import sys; sys.path.insert(0, {str(ROOT)!r})\n"
             "import synapse.knowledge.escalation, synapse.knowledge as k\n"
             "bad = [m for m in sys.modules if m.split('.')[0] in ('httpx', 'numpy', 'onnxruntime', 'anthropic', 'livekit')\n"
-            "       or m in ('synapse.knowledge.index', 'synapse.memory.embed', 'synapse.knowledge.search', 'synapse.knowledge.app')]\n"
+            "       or m in ('synapse.memory.embed', 'synapse.knowledge.app')]\n"
             "assert not bad, bad\n"
             "assert not (set(vars(k)) - {'escalation'} - {n for n in vars(k) if n.startswith('__')}), vars(k).keys()\n")
     assert not (ROOT / "synapse/knowledge/__init__.py").read_text().strip()

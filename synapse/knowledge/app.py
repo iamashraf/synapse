@@ -29,21 +29,16 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from synapse.ids import HEX32 as ANSWER_ID
 from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
-from synapse.knowledge import search
 from synapse.knowledge import result as gate
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
-from synapse.knowledge.backend import KnowledgeBackend, load_backend
-from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
-from synapse.knowledge.settings import RetrievalSettings, embedding_dir, load_settings
+from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
+from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
-from synapse.knowledge.vectorcache import VectorCache
 from synapse.tls.clients import async_transport, sync_transport
 from synapse.tracing import join_call, make_provider, trace_requests
 
@@ -52,11 +47,7 @@ MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
 MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 bytes a character
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
-RETRY_AFTER_S = 5.0   # the rebuild retry after an edition's double fault runs on its own this long after, not only on a console read
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
-# idle pages (model weights, vectors) are swapped out by an overcommitted host, so a call's first search took 8-10 s
-KEEP_WARM_S = 30.0
-WARM_QUERY = "opening hours"
 MAX_TOKEN = 256
 MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
@@ -175,7 +166,6 @@ class SearchBody(BaseModel):
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
-    cache_key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # the agent version: ask for a cached answer
 
 
 class UploadBody(BaseModel):
@@ -339,42 +329,6 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
-def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index], Callable[[tuple], Index] | None]:
-    """The last item builds an index for another chunking or embedding (an agent's settings); None for a plugged-in backend."""
-    if (spec := os.environ.get("KNOWLEDGE_BACKEND")):
-        return (*load_backend(spec), None)
-    docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
-
-    kept: dict[tuple, tuple] = {}   # profile -> (embedder or counter, memory-only cache): kept across rebuilds, so a change embeds only new passages
-    kept_lock = threading.Lock()
-
-    def for_profile(profile: tuple[int, int, str]) -> Index:   # memory-only vector cache: the default one is pruned to the default index
-        tokens, overlap, name = profile
-        with kept_lock:
-            if (hit := kept.get(profile)) is None:
-                kept[profile] = hit = (embed.BgeEmbedder(embedding_dir(name)) if search.needs_embedder()
-                                       else embed.TokenCounter(embedding_dir(name)), VectorCache())
-        tool, cache = hit
-        if not search.needs_embedder():
-            return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved))
-        return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved), tool, cache=cache)
-    from synapse.memory import embed   # a missing model file stops startup
-    if search.needs_embedder():
-        embedder = embed.BgeEmbedder(embed.model_dir())
-        # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
-        cache = VectorCache(db_path().parent / "passage-vectors.npz",
-                            embed.model_id(embed.model_dir()), embedder.dim)
-        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, cache=cache)
-        return rebuild(), embedder.count_tokens, rebuild, for_profile
-    counter = embed.TokenCounter(embed.model_dir())
-    rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))
-    return rebuild(), counter.count_tokens, rebuild, for_profile
-
-
-def _word_count(text: str) -> int:
-    return len(text.split())
-
-
 def _file_sig(path: str | None) -> tuple[int, int] | None:
     try:
         st = os.stat(path) if path else None
@@ -383,24 +337,12 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size) if st else None
 
 
-def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient | None = None,
-               count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
-               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
-               docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None,
-               for_profile: Callable[[tuple], KnowledgeBackend] | None = None, tracer_provider=None,
-               keep_warm: float | None = None, ground: ground_router.GroundRouter | None = None) -> FastAPI:
-    """`ground`: the provider layer; None keeps the built-in index path until it is removed.
-    `count_tokens` is the counter the index was built with; an index passed in without one is counted in words.
-    `keep_warm`: seconds between background searches that keep the live index's pages resident (app.state.stop_warm ends them)."""
+def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str], int], callstate: CallStateClient | None = None,
+               answer_log: AnswerLog | None = None, settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None,
+               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None) -> FastAPI:
+    """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*_dirs())
-    docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
-    if index is None:
-        start = time.perf_counter()
-        index, count_tokens, rebuild, for_profile = _build_index()
-        log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
-    if not len(index):
-        raise ValueError("index has no passages")
-    count_tokens = count_tokens or _word_count
+    docstore.recover()   # an edition a crash left half done is finished before any document request
     callstate = callstate or HttpCallState()
     settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
     settings_sig = _file_sig(settings_path)
@@ -420,67 +362,15 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
                         log.warning("settings reload refused code=settings_reload_invalid")   # fixed text: no file content
                     settings_sig = sig   # a bad file is not retried until it changes again
         return settings
-    by_profile: dict[tuple, tuple[KnowledgeBackend, KnowledgeBackend]] = {}   # profile -> (the live index it was built beside, its index)
-    profile_locks: dict[tuple, threading.Lock] = {}   # one lock per profile: a slow rebuild holds up only that profile's searches
-    profile_guard = threading.Lock()
-
-    def index_for(cfg: RetrievalSettings) -> KnowledgeBackend:
-        """The index for an agent's chunking and embedding. The default one is the live index. Another is built on its first
-        search and again after any document change (the live index was replaced); one no agent uses any more is dropped."""
-        live = index
-        if for_profile is None or cfg.index_profile == RetrievalSettings().index_profile:
-            return live
-        with profile_guard:
-            for p in by_profile.keys() - {c.index_profile for c in current_settings().values()}:
-                by_profile.pop(p, None)
-            lock = profile_locks.setdefault(cfg.index_profile, threading.Lock())
-        with lock:
-            if (hit := by_profile.get(cfg.index_profile)) is None or hit[0] is not live:
-                by_profile[cfg.index_profile] = hit = (live, for_profile(cfg.index_profile))
-            return hit[1]
-
-    def cache_on(cfg: RetrievalSettings) -> bool:   # passage ids mean other text under another chunking: the cache is for the default only
-        return cfg.answer_cache and cfg.index_profile == RetrievalSettings().index_profile
-
     answer_log = answer_log or AnswerLog(db_path())
     answer_log.purge()
     last_purge = time.monotonic()
-    cache = AnswerCache()
-
-    def cache_key(scope: str, version_key: str, tags, content: str) -> tuple:
-        return scope, version_key, tuple(sorted(tags or ())), content
-
-    def remember(body: AnswerRecord, state: str) -> None:
-        """Store a clean public answer. Every condition is checked here too: the worker's mark alone is not enough."""
-        live = index
-        if not (body.cache_key and body.cache == "miss" and body.status == "cited" and not body.failures and not body.low_confidence
-                and body.cited and state == "unverified" and cache_on(current_settings().get(body.agent, RetrievalSettings()))):
-            return
-        public = {p.passage_id: p for p in live.passages if p.audience == "public"}
-        shown = {str(p.get("passage_id")) for p in body.passages} | set(body.cited)
-        if not shown <= public.keys() or not storable(body.question, body.spoken, [public[i] for i in body.cited]):
-            return
-        cache.put(cache_key(body.agent, body.cache_key, body.searched_tags, live.version), live.embed_query(body.question),
-                  body.spoken, body.cited, body.answer_id, body.question)
-
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         yield
-        if ground is not None:
-            await ground.aclose()
+        await ground.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.stop_warm = stop_warm = threading.Event()
-
-    def warm() -> None:
-        while not stop_warm.wait(keep_warm):
-            try:
-                index.search(WARM_QUERY, "unverified")   # the live index at each tick, so a rebuilt one is warmed too
-            except Exception as e:
-                log.warning("keep-warm search failed: %s", type(e).__name__)
-
-    if keep_warm:
-        threading.Thread(target=warm, name="knowledge-keep-warm", daemon=True).start()
     app.add_middleware(RouteBodyLimit)
     app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
     app.add_middleware(WriteGate, token=write_token_from_env() if write_token is None else write_token)
@@ -494,7 +384,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
 
     def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None,
              scope: str = "-", top_k: int = 0, by: str = "", failed: str = "") -> None:
-        """by, failed: only with the provider layer on: who answered, and the code the provider failed with (a hidden outage still shows)."""
+        """by, failed: once a provider was asked: who answered, and the code the provider failed with (a hidden outage still shows)."""
         log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d%s ms=%.1f", call_id, status,
                  "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k,
                  f" served={by} provider_error={failed or '-'}" if by else "", (time.perf_counter() - started) * 1000)
@@ -508,7 +398,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
 
     @app.get("/healthz")
     async def healthz():
-        return {"status": "ok", "passages": len(index)}
+        return {"status": "ok", "providers": ground.caps_loaded()}
 
     @app.post("/search")
     async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
@@ -530,26 +420,12 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
-        if ground is not None:
-            return await search_grounded(body, state, started, x_synapse_agent)
-        return await run_in_threadpool(search_with, body, state, started, x_synapse_agent)
+        return await search_grounded(body, state, started, x_synapse_agent)
 
     def agent_scope(state: dict, x_synapse_agent: str) -> tuple[str, RetrievalSettings]:
         label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
         scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
         return scope, current_settings().get(scope, RetrievalSettings())
-
-    def search_with(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
-        try:
-            scope, cfg = agent_scope(state, x_synapse_agent)
-            live = index_for(cfg)
-            result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
-                                 cfg.method, cfg.min_score)
-        except Exception as e:
-            log.warning("call_id=%s search failed: %s", body.call_id, type(e).__name__)
-            done(body.call_id, "search_error", started)
-            return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        return answer_body(body, state, started, scope, cfg, result, live)
 
     async def search_grounded(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
@@ -563,24 +439,13 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
                  failed=e.reason if isinstance(e, Unavailable) else "error")
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        return await run_in_threadpool(answer_body, body, state, started, scope, cfg, served.result, None, served)   # trimming tokenizes the evidence
+        return await run_in_threadpool(answer_body, body, started, scope, cfg, served)   # trimming tokenizes the evidence
 
-    def answer_body(body: SearchBody, state: dict, started: float, scope: str, cfg: RetrievalSettings, result: gate.SearchResult,
-                    live: KnowledgeBackend | None, served: ground_router.Served | None = None):
-        """The /search answer. No live index (the provider layer served it): no semantic answer cache, which needs its embedder."""
+    def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served):
+        result = served.result
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,
-             served.by if served else "", served.primary_error if served else "")
-        out = response_body(result, body.query, count_tokens, settings=cfg)
-        if live is not None and body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
-            try:
-                hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity, body.query)
-            except Exception as e:   # the cache never fails a search
-                log.warning("call_id=%s answer cache failed: %s", body.call_id, type(e).__name__)
-                hit = None
-            if hit and set(hit["cited"]) <= {p.passage_id for p, _ in result.passages}:
-                out["cached"] = hit
-            log.info("call_id=%s answer_cache=%s", body.call_id, "hit" if "cached" in out else "miss")
-        return out
+             served.by, served.primary_error)
+        return response_body(result, body.query, count_tokens, settings=cfg)
 
     @app.post("/answers")
     def store_answer(body: AnswerRecord, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -589,7 +454,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            state = callstate.get_state(body.call_id, token, x_caller_sid)
+            callstate.get_state(body.call_id, token, x_caller_sid)
         except PermissionError:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         except Exception as e:
@@ -608,11 +473,6 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         except Exception:
             log.warning("call_id=%s answer record not stored", body.call_id)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
-        if stored:
-            try:
-                remember(body, str(state.get("state")))
-            except Exception as e:
-                log.warning("call_id=%s answer not cached: %s", body.call_id, type(e).__name__)
         return {"stored": stored}
 
     @app.get("/answers")
@@ -662,39 +522,8 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         except Exception as e:
             log.warning("answer review failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
-        if body.verdict == "incorrect":
-            cache.drop(answer_id)
-            try:
-                if source := (answer_log.get(answer_id) or {}).get("cache_source"):   # a hit record: the cached answer it served
-                    cache.drop(source)
-            except Exception as e:
-                log.warning("answer review: cache source lookup failed: %s", type(e).__name__)
         log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
-
-    index_lock = threading.Lock()   # around every swap of the live index, so a rebuild and a withdraw's drop never undo each other
-
-    def reindex() -> None:
-        nonlocal index
-        if rebuild is None:
-            raise RuntimeError("no rebuild")   # approve then leaves the draft where it was
-        with index_lock:
-            index = rebuild()   # one reference swap: a search in flight keeps the old index
-
-    retry = False   # set by an edition's double fault: the next documents request retries the rebuild once
-
-    def retry_rebuild() -> None:
-        """Off the call path: the console's refresh after the 503 lands here. Under the store lock, so no approve or withdraw interleaves."""
-        nonlocal retry
-        if not retry:
-            return
-        retry = False
-        try:
-            with docstore.lock:
-                reindex()
-            log.warning("index rebuilt after an edition rollback failure")
-        except Exception:
-            log.error("index rebuild retry failed: the edition is live after a restart")
 
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
@@ -702,12 +531,10 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
 
     @app.get("/documents")
     def list_documents():
-        retry_rebuild()
         return {"documents": docstore.list()}
 
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str):
-        retry_rebuild()
         try:
             return docstore.get(doc_id)
         except DocRefused as e:
@@ -725,17 +552,10 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
 
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
-        nonlocal index, retry
         try:
-            out = docstore.approve(doc_id, body.approved_by, reindex, body.supersedes)
+            out = docstore.approve(doc_id, body.approved_by, lambda: None, body.supersedes)
         except DocRefused as e:
-            if e.reason == "rollback failed":   # the edition is complete on disk but the rebuild failed: stop citing the old one now
-                with index_lock:
-                    index = index.without(body.supersedes)
-                retry = True
-                timer = threading.Timer(RETRY_AFTER_S, retry_rebuild)   # callers get "not in context" until the new edition is indexed
-                timer.daemon = True
-                timer.start()
+            if e.reason == "rollback failed":
                 log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
             else:
                 log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
@@ -745,13 +565,10 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
 
     @app.post("/documents/{doc_id}/withdraw")
     def withdraw_document(doc_id: str, body: WithdrawBody):
-        nonlocal index
         try:
-            out = docstore.withdraw(doc_id, body.withdrawn_by, reindex)
+            out = docstore.withdraw(doc_id, body.withdrawn_by, lambda: None)
         except DocRefused as e:
-            if e.reason == "rollback failed":   # the file is withdrawn but the rebuild failed: stop citing it now, not at restart
-                with index_lock:
-                    index = index.without(doc_id)
+            if e.reason == "rollback failed":
                 log.error("document withdraw rollback failed id=%s", doc_id)   # the store matched the id to a file name: not free text
             else:
                 log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text

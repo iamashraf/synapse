@@ -4,6 +4,9 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+from knowledge_fakes import count_words
 
 CAPS = {"contract": "0.1.0-draft", "provider": {"name": "fake", "version": "1"}, "provenance": "quotable", "labels": ["public", "verified"],
         "tags": ["fees"], "limits": {"max_query_chars": 300}}
@@ -33,12 +36,12 @@ def grounding(tmp_path, *fakes) -> str:
     return str(path)
 
 
-class StubIndex:
-    """Stands for the built-in index where create_app still demands one while a provider layer answers: never searched."""
-    passages, version = [], "stub"
-
-    def __len__(self) -> int:
-        return 1
+def knowledge_app(tmp_path, *fakes, **kw):
+    """create_app over a grounding file of these fakes, counting tokens in words. With no fake, a provider nothing ever reaches
+    (none is contacted at construction): for the tests that never search."""
+    from synapse.knowledge.app import create_app
+    from synapse.knowledge.ground.router import from_file
+    return create_app(from_file(grounding(tmp_path, *(fakes or (SimpleNamespace(url="http://127.0.0.1:9"),)))), count_words, **kw)
 
 
 class Reply:

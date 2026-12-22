@@ -1,8 +1,8 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, isApiError, request, type RetrievalBody } from '@/api';
 import { retrieval, saveRetrieval, type RetrievalItem } from '@/api/retrieval';
-import { Banner, Button, ErrorState, Field, ForbiddenState, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
+import { Banner, Button, ErrorState, Field, ForbiddenState, Input, PageHeader, Panel, PanelErrorBoundary, SkeletonRows, useToast } from '@/ui';
 import { messages } from './messages';
 import { saveProblem, toBody, type Draft } from './problem';
 
@@ -25,9 +25,8 @@ function Scopes() {
   if (query.data) {
     return (
       <>
-        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} embeddings={query.data.embeddings} />)}
+        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} />)}
         <p className="muted">{m.citations}</p>
-        <p className="muted">{m.indexNote}</p>
       </>
     );
   }
@@ -38,10 +37,10 @@ function Scopes() {
 
 const seed = (s: RetrievalItem['settings']): Draft => ({
   topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
-  method: s.method, minScore: asText(s.minScore), chunkTokens: String(s.chunkTokens), chunkOverlap: String(s.chunkOverlap), embedding: s.embedding, answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
+  minScore: asText(s.minScore),
 });
 
-function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalItem; readonly sampling: boolean; readonly embeddings: readonly string[] }) {
+function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly sampling: boolean }) {
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
@@ -53,7 +52,6 @@ function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalIt
     setBase(JSON.stringify(seed(s)));
   }
   const [problem, setProblem] = useState<string | null>(null);
-  const cacheHint = useId();
   const name = m.scopeLabel(item.scope);
   const save = useMutation({
     mutationFn: (body: RetrievalBody) =>
@@ -86,31 +84,8 @@ function ScopePanel({ item, sampling, embeddings }: { readonly item: RetrievalIt
           </Field>
         </>
       )}
-      <Field label={m.fields.method.label} hint={m.fields.method.hint}>
-        {(c) => (
-          <Select {...c} value={draft.method} options={Object.entries(m.methods).map(([value, label]) => ({ value, label }))} onValueChange={(v) => { set({ method: v as Draft['method'] }); }} />
-        )}
-      </Field>
       <Field label={m.fields.minScore.label} hint={m.fields.minScore.hint}>
         {(c) => <Input {...c} inputMode="decimal" value={draft.minScore} onChange={(e) => { set({ minScore: e.target.value }); }} />}
-      </Field>
-      <Field label={m.fields.chunkTokens.label} hint={m.fields.chunkTokens.hint}>
-        {(c) => <Input {...c} inputMode="numeric" value={draft.chunkTokens} onChange={(e) => { set({ chunkTokens: e.target.value }); }} />}
-      </Field>
-      <Field label={m.fields.chunkOverlap.label} hint={m.fields.chunkOverlap.hint}>
-        {(c) => <Input {...c} inputMode="numeric" value={draft.chunkOverlap} onChange={(e) => { set({ chunkOverlap: e.target.value }); }} />}
-      </Field>
-      <Field label={m.fields.embedding.label} hint={m.fields.embedding.hint}>
-        {(c) => <Select {...c} value={draft.embedding} options={embeddings.map((value) => ({ value, label: value }))} onValueChange={(v) => { set({ embedding: v }); }} />}
-      </Field>
-      <div className="field">
-        <label className="chk">
-          <input type="checkbox" aria-describedby={cacheHint} checked={draft.answerCache} onChange={(e) => { set({ answerCache: e.target.checked }); }} /> {m.fields.answerCache.label}
-        </label>
-        <span className="hint" id={cacheHint}>{m.fields.answerCache.hint}</span>
-      </div>
-      <Field label={m.fields.cacheSimilarity.label} hint={m.fields.cacheSimilarity.hint}>
-        {(c) => <Input {...c} inputMode="decimal" value={draft.cacheSimilarity} onChange={(e) => { set({ cacheSimilarity: e.target.value }); }} />}
       </Field>
       <Button variant="primary" loading={save.isPending} aria-label={m.saveFor(name)} onClick={submit}>{m.save}</Button>
     </Panel>

@@ -637,20 +637,13 @@ KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
 
 
 @pytest.fixture
-def knowledge(tmp_path, mem, monkeypatch):
-    from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
-    from synapse.knowledge import search
-    from synapse.knowledge.app import create_app as create_knowledge
-    from synapse.knowledge.index import Index
-    from synapse.knowledge.passages import load_corpus
+def knowledge(tmp_path, mem):
+    from ground_fakes import FakeProvider, knowledge_app
 
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15 pounds and arrives in two days.")
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    drop_floor_for_fake_scores(monkeypatch)
-    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
-    app = create_knowledge(index=index, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
-    return TestClient(app), mem[1]
+    fake = FakeProvider()
+    app = knowledge_app(tmp_path, fake, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
+    yield TestClient(app), mem[1]
+    fake.close()
 
 
 def search_for(client, call=KNOW_CALL, token="tok-a", **headers):

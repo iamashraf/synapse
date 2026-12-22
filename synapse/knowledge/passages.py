@@ -1,12 +1,10 @@
-"""Split Markdown bank documents into heading-labelled passages."""
+"""Markdown bank documents: front matter, title and heading-labelled sections, and the Passage the provider layer maps evidence to."""
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from synapse.knowledge.idtokens import canon, id_tokens, within
-from synapse.knowledge.trim import Unit, render_units, split_units
 
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
@@ -83,30 +81,6 @@ def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[s
     return meta, title, sections
 
 
-def _chunk(units: list[Unit], count_tokens: Callable[[str], int], max_tokens: int, overlap: int) -> list[str]:
-    chunks: list[str] = []
-    current: list[int] = []
-    i = 0
-    while i < len(units):
-        candidate = [*current, i]
-        if any(units[j].kind != "thead" for j in current) and count_tokens(render_units(units, candidate)) > max_tokens:
-            if units[current[-1]].kind == "thead" and units[i].kind == "row":   # the header goes with its first row
-                current.pop()
-            chunks.append(render_units(units, current))
-            tail: list[int] = []
-            for j in reversed(current):   # trailing sentences or rows, up to `overlap` tokens
-                if units[j].kind == "thead" or count_tokens(render_units(units, [j, *tail])) > overlap:
-                    break
-                tail.insert(0, j)
-            current = tail if count_tokens(render_units(units, [*tail, i])) <= max_tokens else []
-            continue
-        current = candidate
-        i += 1
-    if any(units[j].kind != "thead" for j in current):
-        chunks.append(render_units(units, current))
-    return chunks
-
-
 def document_paths(root: Path) -> list[Path]:
     """Every *.md in root except README.md, which describes the folder and is not a document."""
     return sorted(p for p in Path(root).glob("*.md") if p.name != "README.md")
@@ -116,32 +90,3 @@ def check_name(path: Path) -> None:
     """The loader's file-name rule; docparse.ingest calls it before writing so a refused name never reaches the corpus."""
     if not re.fullmatch(r"[a-z0-9-]+", path.stem):
         raise ValueError(f"{path.name}: file name must match [a-z0-9-]+")
-
-
-def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60, extra: Path | None = None) -> list[Passage]:
-    """`extra` is a second folder of approved documents (the console's); a stem found in both folders stops the load."""
-    paths = [*document_paths(root), *(document_paths(extra) if extra and Path(extra).is_dir() else [])]
-    if len({p.stem for p in paths}) != len(paths):
-        raise ValueError("the same document name is in two folders")
-    parsed = {path: parse(path) for path in paths}
-    if not parsed:   # a missing or empty folder must stop startup, not serve an empty index
-        raise ValueError(f"no documents in {root}")
-    doc_ids = {path.stem for path in parsed}
-    passages: list[Passage] = []
-    for path, (meta, title, sections) in parsed.items():
-        check_name(path)
-        if meta["approved_by"] == "draft":   # the quarantine marker: a draft file that strayed into a corpus folder must not load
-            raise ValueError(f"{path.name}: approved_by draft is not an approval")
-        if "scope" in meta and not SCOPE.fullmatch(meta["scope"]):
-            raise ValueError(f"{path.name}: scope must match {SCOPE.pattern}")
-        if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:
-            raise ValueError(f"{path.name}: superseded_by names no document: {meta['superseded_by']!r}")
-        ordinal = 0
-        for heading_path, lines in sections:
-            # overlap never crosses a section, because each section is chunked on its own
-            for text in _chunk(split_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
-                passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text,
-                                        meta.get("superseded_by"), meta["effective_date"], meta["approved_by"],
-                                        tuple(meta.get("tags", "").replace(",", " ").split()), meta.get("scope", SHARED)))
-                ordinal += 1
-    return passages

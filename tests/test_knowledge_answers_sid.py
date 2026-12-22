@@ -2,15 +2,13 @@
 caller's own participant and still refuses a missing or foreign sid."""
 import httpx
 from fastapi.testclient import TestClient
+from ground_fakes import knowledge_app
 
 from synapse.callstate.app import create_app as callstate_app
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.app import HttpCallState, create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.app import HttpCallState
 from test_answerlog import rec
 from test_callstate import FakeDispatcher, new_call, page, worker
-from test_knowledge_app import FakeEmbedder, count_words, write
 
 
 def build(tmp_path):
@@ -22,10 +20,8 @@ def build(tmp_path):
     def bridge(request):  # knowledge's HttpCallState talks to the real call-state app
         r = cs.get(request.url.path, headers={k: v for k, v in request.headers.items() if k in ("authorization", "x-caller-sid")})
         return httpx.Response(r.status_code, content=r.content)
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    k = TestClient(create_app(index=index, callstate=HttpCallState("http://cs", transport=httpx.MockTransport(bridge)), answer_log=log))
+    k = TestClient(knowledge_app(tmp_path, callstate=HttpCallState("http://cs", transport=httpx.MockTransport(bridge)), answer_log=log))
     return cs, k, call, log
 
 

@@ -1,20 +1,19 @@
 import hmac
 import logging
-import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import ANY
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
+from knowledge_fakes import count_words
 
 import synapse.knowledge.__main__ as main_module
-from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
-from synapse.knowledge import search
 from synapse.knowledge import result as gate
-from synapse.knowledge.app import KEEP_WARM_S, HttpCallState, create_app
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.app import HttpCallState
+from synapse.knowledge.ground.router import GroundRouter
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
 from synapse.providers.secrets import ConfigError
 
@@ -36,16 +35,20 @@ class FakeCallState:
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
-    write(tmp_path, "savings-x", "public", "# Savings\n## Rates\nOur savings rate for new customers is 3 percent.")
-    write(tmp_path, "offers-x", "verified", f"# Loyalty offers\n## Loans\nWe offer a {SECRET_SENTENCE} on loans.")
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.3)
-    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
-    return TestClient(create_app(index=index, callstate=FakeCallState()))
+def fake():
+    f = FakeProvider()
+    yield f
+    f.close()
+
+
+@pytest.fixture
+def client(tmp_path, fake):
+    return TestClient(knowledge_app(tmp_path, fake, callstate=FakeCallState()))
+
+
+def labels(fake) -> list[str]:
+    """The labels the last search asked the provider for: the tier the service settled on."""
+    return fake.calls[-1][1]["labels"]
 
 
 def auth(call: str) -> dict:
@@ -57,16 +60,24 @@ def post(client, call, query, tier="unverified", token=None):
     return client.post("/search", json={"call_id": call, "query": query, "tier": tier}, headers=headers)
 
 
-def test_health(client):
-    assert client.get("/healthz").json() == {"status": "ok", "passages": 3}
+def test_health_reports_each_providers_capabilities_state(client):
+    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}}   # nothing is contacted at start
+    post(client, "v", "how much is a SWIFT payment", "verified")
+    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": True}}
 
 
-def test_search_returns_numbered_passages(client):
+def test_a_provider_that_is_down_leaves_the_service_up(tmp_path):
+    c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState()))   # its URL answers nothing
+    assert post(c, "v", "fees", "verified").status_code == 503
+    assert c.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}}
+
+
+def test_search_returns_numbered_passages(client, fake):
+    fake.reply = Reply(payload=body(evidence=[ev(), ev(id="fake:fees@2026-02-01", text="A SEPA payment costs 2 pounds.")]))
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
-    assert r["status"] == "ok" and 1 <= len(r["passages"]) <= 3
-    assert [p["n"] for p in r["passages"]] == list(range(1, len(r["passages"]) + 1))
+    assert r["status"] == "ok" and [p["n"] for p in r["passages"]] == [1, 2]
     assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
-    assert r["passages"][0]["passage_id"] == "fees-x#0"
+    assert r["passages"][0]["passage_id"] == "fake:fees@2026-01-01"
 
 
 def test_search_returns_dates_and_trimmed_text(client):
@@ -74,55 +85,38 @@ def test_search_returns_dates_and_trimmed_text(client):
     assert {"effective_date", "superseded_by", "tokens"} <= set(p) and p["tokens"] <= PASSAGE_TOKEN_CAP
 
 
-def test_long_passage_is_trimmed_to_the_cap(tmp_path, monkeypatch):
+def test_long_passage_is_trimmed_to_the_cap(client, fake):
     filler = " ".join(f"Filler sentence number {i} about nothing." for i in range(60))
-    write(tmp_path, "fees", "public", f"# Fees\n## Abroad\n{filler} A SWIFT payment costs £20.")
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
-    c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder()),
-                              callstate=FakeCallState(), count_tokens=count_words))
-    p = post(c, "u", "SWIFT payment", "unverified").json()["passages"][0]
+    fake.reply = Reply(payload=body(evidence=[ev(text=f"{filler} A SWIFT payment costs £20.")]))
+    p = post(client, "u", "SWIFT payment", "unverified").json()["passages"][0]
     assert p["tokens"] <= PASSAGE_TOKEN_CAP and "£20" in p["text"] and "Filler sentence number 59" not in p["text"]
 
 
-def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
-    write(tmp_path, "fees", "public", "# Fees\n## Abroad\nA SWIFT payment costs £20.")
-    (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\napproved_by: compliance\neffective_date: 2026-01-01\n---\n# Fees (2025, superseded)\n## Abroad\n"
-                                           "A SWIFT payment cost £25.")
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
-    c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=FakeCallState()))
-    labels = {p["passage_id"]: p["superseded_by"] for p in post(c, "u", "SWIFT payment", "unverified").json()["passages"]}
-    assert labels == {"fees#0": None, "fees-2025#0": "fees"}
-
-
-def test_unknown_question_not_in_context(client):
+def test_a_none_is_not_in_context(client, fake):
+    fake.reply = Reply(payload=body("none", reason="not_in_corpus"))
     assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False,
                                                                                     "settings": {}}
 
 
-def test_punctuation_only_query_not_in_context(client):
-    assert post(client, "u", "?!", "unverified").json()["status"] == "not_in_context"
+def test_body_tier_cannot_raise_tier(client, fake):
+    post(client, "u", SECRET_SENTENCE, "verified")
+    assert labels(fake) == ["public"]
 
 
-def test_body_tier_cannot_raise_tier(client):
-    r = post(client, "u", SECRET_SENTENCE, "verified").json()
-    assert all(p["document"] != "Loyalty offers" for p in r["passages"])
+def test_verified_caller_asks_for_verified_passages(client, fake):
+    for call in ("v", "vv"):
+        post(client, call, SECRET_SENTENCE, "verified")
+        assert labels(fake) == ["public", "verified"]
 
 
-def test_verified_caller_sees_verified_passage(client):
-    assert any(p["document"] == "Loyalty offers" for p in post(client, "v", SECRET_SENTENCE, "verified").json()["passages"])
-    assert any(p["document"] == "Loyalty offers" for p in post(client, "vv", SECRET_SENTENCE, "verified").json()["passages"])
+def test_body_tier_can_lower_tier(client, fake):
+    post(client, "v", SECRET_SENTENCE, "unverified")
+    assert labels(fake) == ["public"]
 
 
-def test_body_tier_can_lower_tier(client):
-    r = post(client, "v", SECRET_SENTENCE, "unverified").json()
-    assert all(p["document"] != "Loyalty offers" for p in r["passages"])
-
-
-def test_unknown_callstate_state_is_unverified(client):
-    r = post(client, "w", SECRET_SENTENCE, "verified").json()
-    assert all(p["document"] != "Loyalty offers" for p in r["passages"])
+def test_unknown_callstate_state_is_unverified(client, fake):
+    post(client, "w", SECRET_SENTENCE, "verified")
+    assert labels(fake) == ["public"]
 
 
 @pytest.mark.parametrize("call,token", [("v", "wrong"), ("nope", "tok-nope"), ("e", "tok-e"), ("v", "x" * 5000)])
@@ -186,7 +180,7 @@ def test_log_line_has_no_query_text(client, caplog):
         post(client, "v", "how much is a SWIFT payment", "verified")
         post(client, "x", "secret question words", "verified")
     lines = [r.getMessage() for r in caplog.records if r.name == "synapse.knowledge"]
-    assert len(lines) == 3 and "call_id=v" in lines[0] and "fees-x#0" in lines[0]
+    assert len(lines) == 3 and "call_id=v" in lines[0] and "fake:fees@2026-01-01" in lines[0]
     assert lines[1] == "call_id=x call-state check failed: ConnectionError"
     assert not any("SWIFT" in line or "secret" in line or "£15" in line for line in lines)
 
@@ -194,7 +188,7 @@ def test_log_line_has_no_query_text(client, caplog):
 def test_search_failure_is_503_without_detail(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("/private/path secret text")
-    monkeypatch.setattr(search, "search", boom)
+    monkeypatch.setattr(GroundRouter, "search", boom)
     r = post(client, "v", "fees", "verified")
     assert r.status_code == 503 and r.json() == {"detail": "search unavailable"}
 
@@ -278,12 +272,8 @@ def test_http_callstate_bad_body_is_connection_error():
         HttpCallState("http://callstate", transport=transport).get_state("v", "tok")
 
 
-def test_unreachable_callstate_answers_503_quickly(tmp_path, monkeypatch, clock_bound):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
-    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
-    c = TestClient(create_app(index=index, callstate=HttpCallState("http://127.0.0.1:1")))
+def test_unreachable_callstate_answers_503_quickly(tmp_path, clock_bound):
+    c = TestClient(knowledge_app(tmp_path, callstate=HttpCallState("http://127.0.0.1:1")))
     start = time.perf_counter()
     r = c.post("/search", json={"call_id": "v", "query": "fees", "tier": "verified"}, headers=auth("v"))
     assert r.status_code == 503
@@ -291,43 +281,12 @@ def test_unreachable_callstate_answers_503_quickly(tmp_path, monkeypatch, clock_
     assert c.get("/healthz").json()["status"] == "ok"
 
 
-def test_startup_fails_without_model(tmp_path, monkeypatch):
+def test_startup_stops_without_the_tokenizer(tmp_path, monkeypatch):
     monkeypatch.setenv("KNOWLEDGE_MODEL_DIR", str(tmp_path))
-    monkeypatch.setattr(search, "METHOD", "fused")
+    monkeypatch.setattr(main_module, "from_file", lambda: "router")
+    monkeypatch.setattr(main_module, "create_app", lambda *a, **kw: pytest.fail("the service started"))
     with pytest.raises(FileNotFoundError, match="fetch_models.py"):
-        create_app(callstate=FakeCallState())
-
-
-@pytest.mark.needs_models
-def test_startup_fails_on_malformed_document(tmp_path, monkeypatch):
-    (tmp_path / "broken.md").write_text("# no front matter")
-    monkeypatch.setenv("KNOWLEDGE_DOCS", str(tmp_path))
-    with pytest.raises(ValueError, match="broken.md"):
-        create_app(callstate=FakeCallState())
-
-
-@pytest.mark.needs_models
-@pytest.mark.parametrize("missing", [True, False])
-def test_startup_fails_without_documents(tmp_path, monkeypatch, missing):
-    docs = tmp_path / "docs"
-    if not missing:
-        docs.mkdir()
-    monkeypatch.setenv("KNOWLEDGE_DOCS", str(docs))
-    with pytest.raises(ValueError, match="no documents"):
-        create_app(callstate=FakeCallState())
-
-
-def test_empty_index_is_refused():
-    with pytest.raises(ValueError, match="no passages"):
-        create_app(index=Index.build([]), callstate=FakeCallState())
-
-
-@pytest.mark.needs_models
-@pytest.mark.slow
-def test_startup_builds_the_real_corpus(monkeypatch, tmp_path):
-    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "answers.db"))
-    app = create_app(callstate=FakeCallState())
-    assert TestClient(app).get("/healthz").json()["passages"] > 100
+        main_module.main()
 
 
 def test_main_starts_through_the_shared_serving_config():
@@ -340,10 +299,11 @@ def test_main_binds_loopback_by_default(monkeypatch):
     monkeypatch.delenv("KNOWLEDGE_HOST", raising=False)
     monkeypatch.delenv("KNOWLEDGE_PORT", raising=False)
     monkeypatch.setattr(main_module, "from_file", lambda: "router")
-    monkeypatch.setattr(main_module, "create_app", lambda **kw: seen.update(kw) or "app")
+    monkeypatch.setattr("synapse.memory.embed.TokenCounter", lambda d: SimpleNamespace(count_tokens=count_words))
+    monkeypatch.setattr(main_module, "create_app", lambda *a, **kw: seen.update(args=a, kw=kw) or "app")
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     main_module.main()
-    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "keep_warm": KEEP_WARM_S, "ground": "router"}
+    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "args": ("router", count_words), "kw": {}}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"
@@ -353,59 +313,10 @@ def test_main_stops_with_one_line_when_the_grounding_file_is_refused(monkeypatch
     def refuse():
         raise ConfigError("grounding.toml: cannot read the file")
     monkeypatch.setattr(main_module, "from_file", refuse)
-    monkeypatch.setattr(main_module, "create_app", lambda **kw: pytest.fail("the service started"))
+    monkeypatch.setattr(main_module, "create_app", lambda *a, **kw: pytest.fail("the service started"))
     with pytest.raises(SystemExit) as e:
         main_module.main()
     assert e.value.code == "knowledge: grounding.toml: cannot read the file"
-
-
-class WarmIndex:
-    """Counts searches; the first `fail` of them raise."""
-    passages = []
-
-    def __init__(self, fail: int = 0):
-        self.searches, self.fail, self.hit = 0, fail, threading.Event()
-
-    def __len__(self):
-        return 1
-
-    def search(self, query, tier, *a, **kw):
-        self.searches += 1
-        if self.searches <= self.fail:
-            raise RuntimeError("cold")
-        self.hit.set()
-
-
-def test_keep_warm_searches_the_live_index_and_survives_a_failure():
-    index = WarmIndex(fail=1)
-    app = create_app(index=index, callstate=FakeCallState(), keep_warm=0.01)
-    try:
-        assert index.hit.wait(2)   # the first search raised; the loop kept going
-        assert index.searches >= 2
-    finally:
-        app.state.stop_warm.set()
-
-
-def test_no_keep_warm_by_default():
-    index = WarmIndex()
-    app = create_app(index=index, callstate=FakeCallState())
-    assert not index.hit.wait(0.1)
-    app.state.stop_warm.set()
-
-
-def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
-    embedder, seen = FakeEmbedder(), []
-    real = embedder.embed
-    monkeypatch.setattr(embedder, "embed", lambda texts, **k: (seen.append(texts), real(texts, **k))[1])
-    index = Index.build(load_corpus(tmp_path, count_words), embedder)
-    seen.clear()
-    monkeypatch.setattr(search, "METHOD", "fused")
-    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
-    assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
-    assert seen == [["SWIFT payment fee"]]
 
 
 @pytest.mark.parametrize("status,score,low", [("ok", gate.GATE_THRESHOLD + 0.01, True), ("ok", gate.GATE_THRESHOLD + gate.LOW_CONFIDENCE_MARGIN + 0.01, False),
@@ -417,8 +328,7 @@ def test_low_confidence_is_a_thin_pass_only(status, score, low):
 
 
 def _http_app(tmp_path, transport):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
-    return TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=HttpCallState("http://callstate", transport=transport)))
+    return TestClient(knowledge_app(tmp_path, callstate=HttpCallState("http://callstate", transport=transport)))
 
 
 def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
@@ -439,11 +349,9 @@ def test_call_state_refusing_the_sid_means_no_search(tmp_path, status, answer):
 
 
 @pytest.mark.parametrize("status", [401, 403, 404])
-def test_a_call_state_refusal_is_one_bare_forbidden_never_bad_token(tmp_path, monkeypatch, status):
-    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
-    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
+def test_a_call_state_refusal_is_one_bare_forbidden_never_bad_token(tmp_path, status):
     t = httpx.MockTransport(lambda r: httpx.Response(status, json={"detail": "bad token", "why": "secret detail"}))
-    c = TestClient(create_app(index=index, callstate=HttpCallState("http://callstate", transport=t)))
+    c = TestClient(knowledge_app(tmp_path, callstate=HttpCallState("http://callstate", transport=t)))
     body = {"call_id": "v", "query": "fees", "tier": "verified"}
     r = c.post("/search", json=body, headers=auth("v"))
     assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})

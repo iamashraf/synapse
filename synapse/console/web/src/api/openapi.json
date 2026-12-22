@@ -5350,48 +5350,6 @@
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
-          "answer_cache": {
-            "default": true,
-            "title": "Answer Cache",
-            "type": "boolean"
-          },
-          "cache_similarity": {
-            "default": 0.95,
-            "maximum": 1.0,
-            "minimum": 0.9,
-            "title": "Cache Similarity",
-            "type": "number"
-          },
-          "chunk_overlap": {
-            "default": 60,
-            "maximum": 240.0,
-            "minimum": 0.0,
-            "title": "Chunk Overlap",
-            "type": "integer"
-          },
-          "chunk_tokens": {
-            "default": 320,
-            "maximum": 480.0,
-            "minimum": 64.0,
-            "title": "Chunk Tokens",
-            "type": "integer"
-          },
-          "embedding": {
-            "default": "bge-small-en-v1.5",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
-            "title": "Embedding",
-            "type": "string"
-          },
-          "method": {
-            "default": "fused",
-            "enum": [
-              "fused",
-              "vector",
-              "keyword"
-            ],
-            "title": "Method",
-            "type": "string"
-          },
           "min_score": {
             "anyOf": [
               {

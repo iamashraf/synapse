@@ -464,7 +464,7 @@ def test_reason_is_a_closed_set():
                             "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
                             "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
                             "invite_refused", "roles_changed", "team_created", "team_assigned", "change_failed",
-                            "demo_posture", "sampling_unsupported", "embedding_unknown",
+                            "demo_posture", "sampling_unsupported",
                             "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
                             "tool_config_invalid", "tool_bad_shape", "tool_breaker_open", "tool_gate_unavailable", "tool_no_flow", "tool_not_in_step", "tool_unavailable", "output_filtered", "first_token_deadline", "model_failed", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",

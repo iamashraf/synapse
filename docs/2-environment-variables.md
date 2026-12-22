@@ -17,7 +17,6 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `FLOW_EXEC` | `graph` with Postgres, else empty | Which engine runs a flow in call-state. `graph`: one compiled LangGraph graph per flow version, checkpointed in call-state's Postgres. Empty or `machine`: the state machine, with a LangGraph mirror in the worker. `graph` needs `STORE_BACKEND=postgres`, or call-state stops at start. The machine refuses a typed schema-2 flow (state, set, when or a call step) at publish and at call start. `scripts/stack.sh` reads it from `.env`; with `STORE_BACKEND=sqlite` and no `FLOW_EXEC` line it runs the machine. |
 | `GUARD_TIMEOUT_S` | `3.0` | Seconds the guard check may take before it counts as timed out. |
 | `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved knowledge entries. |
-| `KNOWLEDGE_BACKEND` | unset | `module:attr` spec of a plug-in knowledge index. Unset builds the built-in index. |
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
 | `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Raises the answer gate above the floor. A value below the floor stops start-up. |
 | `KNOWLEDGE_GROUNDING_FILE` | `deploy/grounding.toml` | The grounding file: providers and the routes that pick them. A missing or bad file stops start-up. See [ground-provider](tech/ground-provider.md). |

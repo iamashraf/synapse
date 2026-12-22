@@ -8,8 +8,7 @@ from synapse.console.retrieval_api import RetrievalConfig
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
-CHUNKING = {"chunk_tokens": 320, "chunk_overlap": 60, "embedding": "bge-small-en-v1.5"}
+OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "min_score": None}
 
 
 @pytest.fixture
@@ -33,8 +32,8 @@ def rows(env):
 def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
-    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95, **CHUNKING}
-    assert body["sampling"] is True and "bge-small-en-v1.5" in body["embeddings"]
+    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "min_score": None}
+    assert body["sampling"] is True and "embeddings" not in body
 
 
 def test_get_says_when_the_model_refuses_sampling(claude):
@@ -61,7 +60,7 @@ def test_without_sampling_the_rest_still_saves_and_clears_an_old_value(claude, t
 def test_put_is_stored_where_the_service_reads_it_and_listed(env, tmp_path):
     assert put(env.admin).status_code == 200
     assert load_settings(tmp_path / "knowledge_settings.json")["general_help"].top_k == 4
-    assert env.admin.get(URL).json()["items"][0]["settings"] == {**OK, **CHUNKING}
+    assert env.admin.get(URL).json()["items"][0]["settings"] == OK
 
 
 def test_put_keeps_other_scopes(env, tmp_path):
@@ -130,9 +129,20 @@ def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
     assert put(env.admin).status_code == 503 and "99" in p.read_text()
 
 
-def test_there_is_no_citation_switch_to_send(env, tmp_path):
-    assert put(env.admin, citation_required=False).status_code == 422
+@pytest.mark.parametrize("retired", [dict(citation_required=False), dict(method="fused"), dict(chunk_tokens=320), dict(chunk_overlap=60),
+                                     dict(embedding="bge-small-en-v1.5"), dict(answer_cache=True), dict(cache_similarity=0.95)])
+def test_a_removed_setting_cannot_be_sent(env, tmp_path, retired):
+    assert put(env.admin, **retired).status_code == 422
     assert not (tmp_path / "knowledge_settings.json").exists()
+
+
+def test_an_old_file_with_removed_settings_still_lists_and_saves(env, tmp_path):
+    p = tmp_path / "knowledge_settings.json"
+    p.write_text(json.dumps({"products_loans": {"top_k": 5, "method": "vector", "chunk_tokens": 200, "chunk_overlap": 40, "embedding": "x",
+                                                "answer_cache": False, "cache_similarity": 0.9, "citation_required": True}}))
+    assert env.admin.get(URL).json()["items"][1]["settings"]["top_k"] == 5
+    assert put(env.admin).status_code == 200
+    assert json.loads(p.read_text())["products_loans"] == {"top_k": 5, "temperature": None, "top_p": None, "min_score": None}
 
 
 def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
@@ -143,33 +153,8 @@ def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
     emitted = {n.args[5].value for n in calls}
-    assert len(calls) == 4 and emitted >= {"ok", "sampling_unsupported", "embedding_unknown"}
+    assert len(calls) == 3 and emitted >= {"ok", "sampling_unsupported"}
     assert emitted <= REASONS
-
-
-def test_chunking_change_is_stored_and_flagged_for_reindex(env, tmp_path):
-    r = put(env.admin, chunk_tokens=200, chunk_overlap=40)
-    assert r.status_code == 200 and r.json()["reindex"] is True
-    assert load_settings(tmp_path / "knowledge_settings.json")["general_help"].index_profile == (200, 40, "bge-small-en-v1.5")
-    assert put(env.admin, chunk_tokens=200, chunk_overlap=40, top_k=5).json()["reindex"] is False   # same profile: nothing to rebuild
-
-
-def test_default_chunking_needs_no_reindex(env):
-    assert put(env.admin).json()["reindex"] is False
-
-
-@pytest.mark.parametrize("over", [dict(chunk_tokens=63), dict(chunk_tokens=481), dict(chunk_overlap=-1), dict(chunk_tokens=100, chunk_overlap=51),
-                                  dict(embedding="../x"), dict(embedding="")])
-def test_bad_chunking_is_refused(env, tmp_path, over):
-    assert put(env.admin, **over).status_code == 422
-    assert not (tmp_path / "knowledge_settings.json").exists()
-
-
-def test_an_embedding_model_that_is_not_installed_is_refused(env, tmp_path):
-    r = put(env.admin, embedding="nope")
-    assert r.status_code == 422 and r.json()["error"]["code"] == "embedding_unknown"
-    assert rows(env)[-1] == ("retrieval.update", "scope:general_help", "refused", "embedding_unknown")
-    assert not (tmp_path / "knowledge_settings.json").exists()
 
 
 def test_two_saves_at_once_both_land(env, tmp_path, monkeypatch):

@@ -144,12 +144,13 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         span.set_attribute("synapse.knowledge.tag", tag or "")
         span.set_attribute("synapse.knowledge.passages", ",".join(ids))
         if by:
+            span.set_attribute("synapse.knowledge.route", route)
             span.set_attribute("synapse.knowledge.served", by)
             span.set_attribute("synapse.knowledge.provider_error", failed or "-")
 
     @app.get("/healthz")
     async def healthz():
-        return {"status": "ok", "providers": ground.caps_loaded()}
+        return {"status": "ok", "providers": ground.caps_loaded(), "mode": ground.mode}
 
     @app.post("/search")
     async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -199,7 +200,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         result = served.result
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,
              served.by, served.primary_error, route)
-        return response_body(result, body.query, count_tokens, settings=cfg)
+        return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route}
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
     add_document_routes(app, docstore, sync)

@@ -179,7 +179,7 @@ def test_a_document_goes_to_every_provider_of_its_route_and_the_status_is_per_pr
     x.approve("wire-fees")
     x.commit(["wire-fees"])
     st = x.engine.status()["wire-fees"]
-    assert [(p.provider, p.state) for p in st.providers] == [("p0", "synced"), ("p1", "read_only")] and st.state == "read_only"   # one provider cannot take it: never "synced"
+    assert [(p.provider, p.state) for p in st.providers] == [("p0", "synced"), ("p1", "read_only")] and st.state == "synced"   # p1 is only the fallback: read_only is for a primary that cannot take documents
     x.close()
     a.close()
     b.close()

@@ -18,7 +18,7 @@ class ProviderSync:
 
 @dataclass(frozen=True)
 class DocSync:
-    state: str   # failed > pending > read_only > synced; none when nothing is routed or the document is not tracked. Synced means every provider in step: one that cannot take documents keeps it read_only
+    state: str   # failed > pending > read_only (a primary takes no documents) > synced; none when nothing is routed or the document is not tracked
     providers: tuple[ProviderSync, ...] = ()
 
 
@@ -36,9 +36,15 @@ def _one(p: RemoteProvider, want: Want, row: Row | None) -> ProviderSync:
     return ProviderSync(p.name, FAILED_STATE if row.state in (FAILED, CONFLICT) else PENDING, row.code or None, version)
 
 
-def doc_sync(want: Want | None, chain: list[RemoteProvider], rows: dict[tuple[str, str], Row]) -> DocSync:
+def doc_sync(want: Want | None, chain: list[RemoteProvider], rows: dict[tuple[str, str], Row], primaries: set[str]) -> DocSync:
+    """read_only only when a primary cannot take documents: a read-only fallback leaves the answer to its primary, which is in step."""
     if want is None:
         return DocSync(NONE)
     each = tuple(_one(p, want, rows.get((want.id, p.name))) for p in chain)
     states = {e.state for e in each}
-    return DocSync(next((s for s in (FAILED_STATE, PENDING, READ_ONLY, IN_STEP) if s in states), NONE), each)
+    for s in (FAILED_STATE, PENDING):
+        if s in states:
+            return DocSync(s, each)
+    if any(e.state == READ_ONLY and e.provider in primaries for e in each):
+        return DocSync(READ_ONLY, each)
+    return DocSync(next((s for s in (IN_STEP, READ_ONLY) if s in states), NONE), each)

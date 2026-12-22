@@ -257,6 +257,7 @@ def test_the_search_log_line_carries_the_route_name(tmp_path, caplog):
         caplog.set_level("INFO", logger="synapse.knowledge")
         TestClient(app).post("/search", json={"call_id": "u", "query": "what does a SWIFT payment cost", "tier": "verified"}, headers={"Authorization": "Bearer tok-u"})
         assert "served=p0 provider_error=- route=-" in caplog.text
+        assert TestClient(app).get("/healthz").json()["mode"] == "routed"
     finally:
         f.close()
 
@@ -291,3 +292,29 @@ def test_the_shipped_files_keep_todays_behaviour():
         cfg = load_grounding(f)
         assert (cfg.mode, [(r.primary, r.fallback, r.tags) for r in cfg.route]) == ("routed", [("citetrail", [], None)])
         assert list(cfg.providers) == ["citetrail", "citemind"] and all(p.speaks for p in cfg.providers.values())
+
+
+def test_the_search_reply_and_span_carry_the_route_and_healthz_the_mode(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, call
+
+    from fastapi.testclient import TestClient
+    from test_ground_service import FakeCallState
+
+    from synapse.knowledge import app as knowledge_app_module
+    from synapse.knowledge.answerlog import AnswerLog
+    from synapse.knowledge.app import create_app
+    from synapse.redteam.ground_fakes import FakeProvider, count_words, grounding
+
+    span = MagicMock()
+    monkeypatch.setattr(knowledge_app_module, "trace", SimpleNamespace(get_current_span=lambda: span))   # only this module's span: the clients keep the real one
+    f = FakeProvider()
+    try:
+        router = from_file(grounding(tmp_path, f))
+        router.routes[0] = router.routes[0].model_copy(update={"name": "general"})
+        c = TestClient(create_app(router, count_words, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db")))
+        r = c.post("/search", json={"call_id": "u", "query": "what does a SWIFT payment cost", "tier": "verified"}, headers={"Authorization": "Bearer tok-u"})
+        assert r.json()["route"] == "general" and call("synapse.knowledge.route", "general") in span.set_attribute.call_args_list
+        assert c.get("/healthz").json()["mode"] == "routed"
+    finally:
+        f.close()

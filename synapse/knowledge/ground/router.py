@@ -210,8 +210,8 @@ class RemoteProvider:
 class GroundRouter:
     """Routes pick providers by the call's agent scope and tags; the first route in file order that matches wins, the last one matches all."""
 
-    def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic):
-        self.providers, self.routes, self.clock = providers, routes, clock
+    def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic, mode: str = "routed"):
+        self.providers, self.routes, self.clock, self.mode = providers, routes, clock, mode
         self.withdrawn: Callable[[], frozenset[str]] = frozenset   # the ids Synapse has withdrawn: no provider's evidence may name one (contract I3)
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
@@ -349,4 +349,4 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
                                          breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s)
-    return GroundRouter(providers, routes)
+    return GroundRouter(providers, routes, mode=cfg.mode)

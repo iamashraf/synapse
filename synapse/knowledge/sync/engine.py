@@ -34,6 +34,8 @@ LIST_PAGE_ASSUMED = 50   # a provider's list page is at least this big when its 
 MIN_LIST_PAGES = 100
 EVENT_RETENTION_DAYS = 30   # how long an acknowledged sync event is kept; the console has its own audit row by then
 EVENT_RETENTION_BOUNDS = (1, 3650)
+MASS_UNROUTE_MIN, MASS_UNROUTE_FRACTION = 5, 0.25   # a full pass that would unroute at least this many documents, and more than this share of what the provider holds, is refused
+ALLOW_MASS_UNROUTE = "KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE"   # set to 1 to let one through, for a route change that is meant
 
 
 def event_retention_s(env=os.environ) -> float:
@@ -102,9 +104,23 @@ class SyncEngine:
             self.outbox.note(want.id, p.name, want.op, want.fingerprint)
             return True
 
-    def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int) -> Plan:
+    def primaries(self, want: Want) -> set[str]:
+        """The names of the primaries of the routes the document belongs to: the providers whose read-only state keeps it from being synced."""
+        return {r.primary for r in self.router.routes_for_document(want.scope, want.tags)}
+
+    def _mass_unroute(self, p: RemoteProvider, pl: Plan, held: int) -> bool:
+        """Whether a full pass would unroute so much that a wrong route table is likelier than a meant change. Refused loudly: nothing is deleted."""
+        n = sum(1 for a in pl.actions if a.op == "unroute")
+        if n < MASS_UNROUTE_MIN or n <= MASS_UNROUTE_FRACTION * held or os.environ.get(ALLOW_MASS_UNROUTE) == "1":
+            return False
+        log.error("document.sync provider=%s result=mass_unroute_refused unroutes=%d held=%d: nothing deleted; check the routes, or set %s=1 to allow it", p.name, n, held, ALLOW_MASS_UNROUTE)
+        return True
+
+    def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
         pl = plan(wants, mine, remote)
+        if full and self._mass_unroute(p, pl, len(remote)):
+            pl.actions = [a for a in pl.actions if a.op != "unroute"]   # withdrawals and puts still go
         now = self.clock()
         for id, held in pl.synced.items():
             row = self.outbox.get(id, p.name)
@@ -131,10 +147,10 @@ class SyncEngine:
             self.sender.send(p, want, a)
         return pl
 
-    def _passes(self, p: RemoteProvider, wants: dict[str, Want], epoch: int, fetch) -> Plan:
+    def _passes(self, p: RemoteProvider, wants: dict[str, Want], epoch: int, fetch, full: bool = False) -> Plan:
         """Fetch what the provider holds, reconcile, and once more when sending something let a waiting old edition go (its edition's PUT withdrew it)."""
         for _ in range(2):
-            pl = self._reconcile(p, wants, fetch(), epoch)
+            pl = self._reconcile(p, wants, fetch(), epoch, full)
             if not (pl.waiting and pl.actions):
                 break
         return pl
@@ -152,7 +168,7 @@ class SyncEngine:
         with self._locks[p.name]:
             epoch, wants = self._read()   # inside the provider's lock: a pass never works from a snapshot older than the one before it
             try:
-                pl = self._passes(p, wants, epoch, lambda: {d.id: d for d in p.ingest.list_documents(max_pages=self._pages(p))})
+                pl = self._passes(p, wants, epoch, lambda: {d.id: d for d in p.ingest.list_documents(max_pages=self._pages(p))}, full=True)
             except IngestError as e:
                 self.sender.fault(p, e)
                 self.reconciler[p.name] = "incomplete" if e.code == "too_many_pages" else "unreachable"
@@ -220,7 +236,7 @@ class SyncEngine:
         """Per document, from the folders and the outbox. Never touches a provider or its lock."""
         wants = self.snapshot()
         rows = {(r.doc_id, r.provider): r for r in self.outbox.rows()}
-        return {id: doc_sync(w, self.chain(w), rows) for id, w in wants.items()}
+        return {id: doc_sync(w, self.chain(w), rows, self.primaries(w)) for id, w in wants.items()}
 
     def reconciler_status(self) -> dict[str, str]:
         """provider -> ok, incomplete (its list outgrew the page cap: drift is not repaired), unreachable or starting."""

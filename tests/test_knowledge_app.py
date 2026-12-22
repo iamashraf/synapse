@@ -63,15 +63,15 @@ def post(client, call, query, tier="unverified", token=None):
 
 
 def test_health_reports_each_providers_capabilities_state(client):
-    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}}   # nothing is contacted at start
+    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}, "mode": "routed"}   # nothing is contacted at start
     post(client, "v", "how much is a SWIFT payment", "verified")
-    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": True}}
+    assert client.get("/healthz").json() == {"status": "ok", "providers": {"p0": True}, "mode": "routed"}
 
 
 def test_a_provider_that_is_down_leaves_the_service_up(tmp_path):
     c = TestClient(knowledge_app(tmp_path, callstate=FakeCallState()))   # its URL answers nothing
     assert post(c, "v", "fees", "verified").status_code == 503
-    assert c.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}}
+    assert c.get("/healthz").json() == {"status": "ok", "providers": {"p0": False}, "mode": "routed"}
 
 
 def test_search_returns_numbered_passages(client, fake):
@@ -97,7 +97,7 @@ def test_long_passage_is_trimmed_to_the_cap(client, fake):
 def test_a_none_is_not_in_context(client, fake):
     fake.reply = Reply(payload=body("none", reason="not_in_corpus"))
     assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False,
-                                                                                    "settings": {}}
+                                                                                    "settings": {}, "route": "-"}
 
 
 def test_body_tier_cannot_raise_tier(client, fake):
@@ -380,6 +380,8 @@ def test_the_providers_budget_is_the_search_budget_less_the_call_state_time(tmp_
         async def search(self, ask, remaining_s):
             seen.append(remaining_s)
             return Served(gate.SearchResult("not_in_context", 0.0, []), "stub")
+
+        mode = "routed"
 
         def route_name(self, ask):
             return "-"

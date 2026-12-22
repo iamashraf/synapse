@@ -45,7 +45,7 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `mode` | top level | `routed` | `routed` uses the route table. `single` sends every question to one provider and ignores the routes |
 | `single` | top level | none | The provider for `mode = "single"`. It must exist and speak. Set with `routed`, it stops the start |
 | `name` | route | none | Logged as `route=` on the search line. Required once there are two routes, and unique |
-| `speaks` | provider | `true` | `false` means no route may name it, as primary or fallback |
+| `speaks` | provider | `true` | `false` means no route may name it, as primary or fallback. The design says `false`; `true` keeps today's files working |
 | `judges` | provider | `false` | Kept on the provider for the evidence rules that come later. Nothing reads it yet |
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
@@ -54,7 +54,13 @@ A route is a knowledge type. One route picks both the providers a document is se
 
 **Documents.** A document goes to the writers of every route it shares a tag with, and always to the default route's writers. The default provider therefore holds the whole corpus and can be every type's fallback. A document that leaves a route (a tag removed, a route edited) is deleted at that provider with `reason=unrouted` on the next pass. Ids Synapse has no folder for are never touched, and a withdrawn id is never put back.
 
-**Read-only providers.** A provider with no `write_secret_file`, or whose capabilities do not declare ingest, takes no documents. Any document routed to it has the overall state `read_only`, never `synced`, even when the other providers are in step. A pending or failed provider still shows as pending or failed.
+**Read-only providers.** A provider with no `write_secret_file`, or whose capabilities do not declare ingest, takes no documents. When such a provider is the primary of a route the document belongs to, the document's overall state is `read_only`, never `synced`, even when the other providers are in step. A read-only fallback does not change the state: its primary answers. A pending or failed provider still shows as pending or failed.
+
+**Mass unroute guard.** A full pass that would unroute at least 5 documents, and more than a quarter of what the provider holds, is refused: nothing is deleted, and an error line `document.sync provider=<name> result=mass_unroute_refused` says so every pass. Withdrawals and puts still go. A wrong route table is likelier than a meant change of that size. To allow a meant one, start knowledge with `KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE=1`, and unset it after the pass. Before a restart that changes routes, run `python -m synapse.knowledge.sync.bank --dry-run`: each provider's line ends `unrouted=N`, the documents a pass would delete there.
+
+**Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply. `/healthz` reports `mode`.
+
+**`speaks` default.** The spec default is `false`. It is `true` here so the providers in today's files keep answering with no edit. A provider that must not answer sets `speaks = false`.
 
 **Example: three types.** A commented block at the end of `deploy/grounding.toml` routes guides to citemind, fees to citesearch and the rest to citetrail, with citetrail as the fallback of both. A test loads it from a temporary copy.
 

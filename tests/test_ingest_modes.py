@@ -106,3 +106,73 @@ def test_a_withdrawn_document_is_never_resurrected_by_a_route_change(tmp_path):
     assert "guide" not in b.docs and "guide" not in a.docs and "guide" in b.tombstones   # the tombstone stays: nothing was put back
     assert len(b.calls("PUT")) + len(a.calls("PUT")) == puts
     close(x, a, b)
+
+
+def seeded(tmp_path, n, tagged=True):
+    """n documents tagged service, held by p1 (the guides route) and p0 (the default)."""
+    a, b = fakes(2)
+    x = Harness(tmp_path, a, b, routes=[Route(name="guides", tags=["service"], primary="p1", fallback=["p0"]), Route(name="general", primary="p0")])
+    ids = [f"doc-{i}" for i in range(n)]
+    for i in ids:
+        x.approve(i, extra="tags: service\n")
+    x.commit(ids)
+    assert len(b.docs) == n
+    return x, a, b, ids
+
+
+def test_an_unroute_of_a_large_share_of_a_providers_documents_is_refused_loudly_and_deletes_nothing(tmp_path, caplog):
+    x, a, b, ids = seeded(tmp_path, 10)
+    for i in ids:
+        x.approve(i)   # the route's tag is gone from every document: 10 of 10 would be unrouted from p1
+    with caplog.at_level("ERROR", logger="synapse.knowledge.sync"):
+        x.tick()
+    assert len(b.docs) == 10 and b.calls("DELETE") == []
+    assert "mass_unroute" in caplog.text and "provider=p1" in caplog.text and "KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE" in caplog.text
+    close(x, a, b)
+
+
+def test_the_allow_variable_lets_the_mass_unroute_through(tmp_path, monkeypatch):
+    x, a, b, ids = seeded(tmp_path, 10)
+    for i in ids:
+        x.approve(i)
+    monkeypatch.setenv("KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE", "1")
+    x.tick()
+    assert b.docs == {} and len(a.docs) == 10
+    close(x, a, b)
+
+
+def test_a_small_unroute_still_goes_through_below_the_minimum_and_below_the_fraction(tmp_path):
+    x, a, b, ids = seeded(tmp_path, 4)
+    for i in ids:
+        x.approve(i)   # 4 of 4, under the minimum of 5
+    x.tick()
+    assert b.docs == {}
+    close(x, a, b)
+    (tmp_path / "big").mkdir()
+    x, a, b, ids = seeded(tmp_path / "big", 24)
+    for i in ids[:5]:
+        x.approve(i)   # 5 of 24 is under a quarter
+    x.tick()
+    assert set(b.docs) == set(ids[5:])
+    close(x, a, b)
+
+
+def test_a_refused_pass_still_sends_withdrawals(tmp_path):
+    x, a, b, ids = seeded(tmp_path, 10)
+    for i in ids:
+        x.approve(i)
+    x.withdraw("doc-0")
+    x.commit(["doc-0"])
+    x.tick()
+    assert "doc-0" in b.tombstones and len(b.docs) == 9   # the nine unroutes wait; the withdrawal went
+    close(x, a, b)
+
+
+def test_a_read_only_fallback_does_not_make_the_document_read_only(tmp_path):
+    a, b = IngestFake(), IngestFake(caps={"supports": {"ingest": False}})
+    x = Harness(tmp_path, a, b, routes=[Route(name="cards", tags=["cards"], primary="p0", fallback=["p1"]), Route(name="general", primary="p0")])
+    x.approve("card-fees", extra="tags: cards\n")
+    x.commit(["card-fees"])
+    st = x.engine.status()["card-fees"]
+    assert [(p.provider, p.state) for p in st.providers] == [("p0", "synced"), ("p1", "read_only")] and st.state == "synced"
+    close(x, a, b)

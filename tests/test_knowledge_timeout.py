@@ -38,7 +38,7 @@ def test_the_error_names_the_floor(monkeypatch):
 
 def test_the_derived_budgets_follow_it():
     # a fresh interpreter: reloading these modules would leave other tests holding stale classes
-    code = ("from synapse.knowledge.ground import router; from synapse.tools import spec; from synapse.workers import knowledge;"
-            "print(knowledge.TIMEOUT, knowledge.PREFETCH_BUDGET, round(router.SEARCH_BUDGET_S, 3), spec.TIMEOUTS['search_knowledge'])")
+    code = ("from synapse.knowledge.ground import router; from synapse.tools import spec; from synapse.workers import knowledge_search;"
+            "print(knowledge_search.TIMEOUT, knowledge_search.PREFETCH_BUDGET, round(router.SEARCH_BUDGET_S, 3), spec.TIMEOUTS['search_knowledge'])")
     out = subprocess.run([sys.executable, "-c", code], env={**os.environ, "KNOWLEDGE_TIMEOUT_S": "5"}, capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["5.0", "5.5", "4.8", "5.0"]

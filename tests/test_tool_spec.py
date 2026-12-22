@@ -63,8 +63,8 @@ def test_builtins_retry_nothing():
 
 
 def test_knowledge_timeout_matches_the_client():
-    from synapse.workers import knowledge
-    assert TIMEOUTS["search_knowledge"] == knowledge.TIMEOUT == builtin_specs()["search_knowledge"].timeout_s
+    from synapse.workers import knowledge_client
+    assert TIMEOUTS["search_knowledge"] == knowledge_client.TIMEOUT == builtin_specs()["search_knowledge"].timeout_s
 
 
 def test_import_pulls_no_worker_module():

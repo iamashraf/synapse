@@ -23,7 +23,7 @@ from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
 from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
 from synapse.knowledge.quote import format_passages
-from synapse.workers import knowledge, knowledge_offer
+from synapse.workers import knowledge, knowledge_offer, knowledge_record
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.base import INSTRUCTIONS_ID
 from seed_agents import FrontDoor
@@ -545,8 +545,8 @@ def test_each_reply_is_one_record_posted_by_the_next_reply_or_exit(tmp_path):
 
 def test_currency_check_fails_only_for_a_superseded_passage_on_a_current_question():
     old, new = {"superseded_by": "fees-cards"}, {"superseded_by": None}
-    assert knowledge.currency_check([old], past=False) == "fail"
-    assert knowledge.currency_check([old], past=True) == "pass" and knowledge.currency_check([new], past=False) == "pass"
+    assert knowledge_record.currency_check([old], past=False) == "fail"
+    assert knowledge_record.currency_check([old], past=True) == "pass" and knowledge_record.currency_check([new], past=False) == "pass"
 
 
 def test_current_question_records_no_superseded_passage(tmp_path):
@@ -1223,7 +1223,7 @@ def parked_answer(stored):
             await go.wait()
             stored.append(rec["answer_id"])
     a = knowledge.Grounding.__new__(knowledge.Grounding)
-    a._open, a._flushing, a._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), knowledge._no_tokens()
+    a._open, a._flushing, a._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), knowledge_record._no_tokens()
     a._deps = SimpleNamespace(knowledge=Client())
     return a, go
 

@@ -12,7 +12,7 @@ import pytest
 from fake_llm import call, say
 from test_knowledge_agents import PREMIER, PREMIER_P, FakeKnowledge, Q, SWIFT, kharness, tool_out
 
-from synapse.workers import knowledge, knowledge_client, lines
+from synapse.workers import knowledge, knowledge_client, knowledge_search, lines
 
 ANSWER = "A SWIFT payment costs £15 [1]."
 SPOKEN = "A SWIFT payment costs £15."
@@ -120,7 +120,7 @@ def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
 
 
 def test_a_prefetch_past_its_budget_says_the_fixed_down_line(tmp_path, monkeypatch):
-    monkeypatch.setattr(knowledge, "PREFETCH_BUDGET", 0.2)
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.2)
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.8), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
     assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN + " " + lines.HUMAN_OFFER and h.llm.requests == []

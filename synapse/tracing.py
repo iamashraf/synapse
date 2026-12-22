@@ -266,7 +266,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
           # a knowledge reply's status code (workers.knowledge._record)
           "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"),
-          # where a knowledge search started (workers.knowledge.prefetch): the final transcript, the commit, the turn, the reply
+          # where a knowledge search started (workers.knowledge_search.prefetch): the final transcript, the commit, the turn, the reply
           "synapse.knowledge.search_from": re.compile(r"transcript|commit|turn|reply"),
           # a commit (short or full; one with a letter, so a run of digits is never exported) or "unknown"; a closed environment
           RELEASE_KEY: re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{7,40}|unknown"), ENVIRONMENT_KEY: re.compile(r"stack|demo|test"),

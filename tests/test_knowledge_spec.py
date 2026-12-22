@@ -13,7 +13,7 @@ from livekit.agents import StopResponse, llm, stt
 from test_knowledge_agents import SWIFT, Ordered, Q, kharness
 
 from synapse.guard import cue_state
-from synapse.workers import base, knowledge
+from synapse.workers import base, knowledge_search
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_engine import PositionView
 from synapse.workers.knowledge_client import KnowledgeClient
@@ -146,7 +146,7 @@ def spoken_turn(tmp_path, heard: list[str], text: str, *, hold=1.0, eot=1.5, mod
     agent = h.session.current_agent
     loop = h.runner.get_loop()
     if monkeypatch is not None:  # the stage's wall times on the skipping clock
-        monkeypatch.setattr(knowledge, "time", types.SimpleNamespace(time=loop.time, monotonic=loop.time))
+        monkeypatch.setattr(knowledge_search, "time", types.SimpleNamespace(time=loop.time, monotonic=loop.time))
 
     async def go():
         loop.skip = True

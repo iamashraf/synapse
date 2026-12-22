@@ -43,11 +43,14 @@ def _bool(v):
     return True if v in (True, "true", "True") else False if v in (False, "false", "False") else None
 
 
+def _text(v):
+    return v if isinstance(v, str) else None
+
+
 def _attrs(meta):
     """The attributes waterfall.py reads, typed; None when one is present but unreadable."""
     out = {}
-    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
-    for prefix, names, conv in (("turn.", NUM_ATTRS, _num), ("turn.", BOOL_ATTRS, _bool), ("turn.", STR_ATTRS, text), ("knowledge.", KNOWLEDGE_ATTRS, text)):
+    for prefix, names, conv in (("turn.", NUM_ATTRS, _num), ("turn.", BOOL_ATTRS, _bool), ("turn.", STR_ATTRS, _text), ("knowledge.", KNOWLEDGE_ATTRS, _text)):
         for k in names:
             if (key := "attributes.synapse." + prefix + k) in meta:
                 if (v := conv(meta[key])) is None:

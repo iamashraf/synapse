@@ -80,6 +80,9 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # so a CA made before them signs both
     _spec("recovery", ip=True, server=True),
     _spec("recovery-agent", client=True),
+    # the host-native grounding provider's own server certificate (docs/tech/ground-provider.md). Last, and only names the stt identity already
+    # holds (host.containers.internal, 127.0.0.1): a CA made before it signs it. Its own key and SPIFFE URI, so the ground client can pin it.
+    _spec("ground-provider", ("host.containers.internal",), ip=True, server=True),
 )}
 
 

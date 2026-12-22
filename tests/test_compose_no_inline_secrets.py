@@ -42,7 +42,8 @@ def test_every_compose_file_secret_under_secrets_dir_is_made_by_ensure_secrets()
     under = {v["file"].split("}/", 1)[1] for v in secrets.values() if v["file"].startswith("${SECRETS_DIR")}
     assert under and under == _stack_files()
     used = {s for f in COMPOSE for d in (yaml.load(f.read_text(), Loader=_Loader).get("services") or {}).values() for s in d.get("secrets", [])}
-    assert set(secrets) == used
+    overlay = {s for f in COMPOSE if f.name != "compose.yaml" for s in (yaml.load(f.read_text(), Loader=_Loader).get("secrets") or {})}  # an opt-in overlay declares its own
+    assert set(secrets) == used - overlay
 
 
 def test_every_app_service_with_a_secret_requires_secret_files():

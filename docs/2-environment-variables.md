@@ -21,6 +21,8 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
 | `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Raises the answer gate above the floor. A value below the floor stops start-up. |
 | `KNOWLEDGE_GROUND_FALLBACK` | `builtin` | `builtin` or `none`: what answers when the grounding provider is unavailable. Only read when `KNOWLEDGE_GROUND_URL` is set. |
+| `KNOWLEDGE_GROUND_PORT` | `8720` | Read by `deploy/compose.ground.yaml` (`STACK_GROUND=1`): the host port of the grounding provider and of the relay's forward. |
+| `KNOWLEDGE_GROUND_SERVER_NAME` | unset | The name the provider's certificate is checked for, when the URL names a relay in front of it. Needs an https URL. `STACK_GROUND=1` sets `host.containers.internal`. Blank is an error. |
 | `KNOWLEDGE_GROUND_TOKEN_FILE` | unset | Mode 600 file with the grounding provider's bearer token. Required when `KNOWLEDGE_GROUND_URL` is set. |
 | `KNOWLEDGE_GROUND_URL` | unset | Base URL of a grounding provider (`POST /v1/ground`). Unset: the built-in index answers. See [ground-provider](tech/ground-provider.md). |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |

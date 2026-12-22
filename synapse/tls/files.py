@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 from synapse.tls.certdates import validity
+from synapse.tls.identity import peer_identity
 
 FILES = ("tls.crt", "tls.key", "ca.crt")
 
@@ -66,13 +67,27 @@ def server_context(folder: Path, *, require_client_cert: bool) -> ssl.SSLContext
     return ctx
 
 
-def client_context(folder: Path, *, trust: Path | None = None) -> ssl.SSLContext:
-    """A client that presents the folder's certificate and trusts `trust` (default: the folder's ca.crt). Host names are checked."""
+def _pin(ctx: ssl.SSLContext, peer: str) -> None:
+    """Fail the handshake unless the server's SPIFFE name is `peer`: the CA signs many servers, and the host name alone does not tell them apart."""
+    class Obj(ssl.SSLObject):
+        def do_handshake(self) -> None:
+            super().do_handshake()
+            if peer_identity(self.getpeercert()) != peer:
+                raise ssl.SSLCertVerificationError(f"the server is not the {peer} identity")
+
+    ctx.sslobject_class = Obj  # the async clients (httpcore over anyio) wrap a memory BIO
+
+
+def client_context(folder: Path, *, trust: Path | None = None, peer: str | None = None) -> ssl.SSLContext:
+    """A client that presents the folder's certificate and trusts `trust` (default: the folder's ca.crt). Host names are checked.
+    `peer`: also require this SPIFFE name on the server (async clients only)."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     _load_folder(ctx, folder)
     if trust is not None:
         ctx.load_verify_locations(cafile=str(trust))
+    if peer is not None:
+        _pin(ctx, peer)
     return ctx
 
 

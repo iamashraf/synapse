@@ -22,22 +22,22 @@ GRACE_SECONDS = 180.0  # httpx timeouts apply per phase: the longest request (a 
 class ClientTls:
     """The current client context. Rebuilt as a new object when the folder changes, checked at most every `interval` seconds."""
 
-    def __init__(self, folder: Path, *, interval: float | None = None) -> None:
-        self.folder = TlsFolder(folder)
+    def __init__(self, folder: Path, *, interval: float | None = None, peer: str | None = None) -> None:
+        self.folder, self._peer = TlsFolder(folder), peer
         self.interval = reload_interval() if interval is None else interval
         self.version = 0
         self._lock = threading.Lock()
         self._fingerprint = self.folder.fingerprint()
         self._refused: tuple | None = None
-        self._context = client_context(self.folder.path)
+        self._context = client_context(self.folder.path, peer=peer)
         self._checked = time.monotonic()
 
     @classmethod
-    def from_env(cls) -> "ClientTls":
+    def from_env(cls, peer: str | None = None) -> "ClientTls":
         folder = os.environ.get("TLS_CLIENT_DIR")
         if not folder:
             raise ValueError("TLS_CLIENT_DIR is required")
-        return cls(Path(folder))
+        return cls(Path(folder), peer=peer)
 
     def context(self) -> ssl.SSLContext:
         return self.current()[0]
@@ -55,7 +55,7 @@ class ClientTls:
         if fingerprint == self._fingerprint or fingerprint == self._refused:
             return
         try:
-            self._context = client_context(self.folder.path)
+            self._context = client_context(self.folder.path, peer=self._peer)
         except ValueError as e:
             self._refused = fingerprint
             log.warning("tls reload refused for client %s: %s", self.folder.path.name, e)

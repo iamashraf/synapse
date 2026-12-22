@@ -5,13 +5,14 @@ text holds the query, a label or a response body."""
 import asyncio
 import json
 import logging
+import ssl
 import weakref
 from datetime import date
 
 import httpx
 
 from synapse.knowledge.ground.mapping import Grounded, Unavailable, labels_for, parse
-from synapse.tls.clients import _check, async_transport
+from synapse.tls.clients import _check, async_transport, sni_hook
 from synapse.tracing import inject_headers
 
 log = logging.getLogger("synapse.knowledge.ground")
@@ -19,20 +20,25 @@ MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
 GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
 RETRY_AFTER_CAP_S = 30.0
 NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refused
+GROUND_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) the provider must hold: another server with the same host name is refused
 
 
 class GroundClient:
-    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
-        self.url, self._token, self._transport = url.rstrip("/"), token, transport
-        _check(self.url)   # the https-only rule is checked at start, not on the first call
+    def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None, server_name: str | None = None):
+        if server_name is not None and not (server_name := server_name.strip()):
+            raise ValueError("KNOWLEDGE_GROUND_SERVER_NAME is set but blank")   # silently checking the URL host instead would fail every call
+        self.url, self._token, self._transport, self.server_name = url.rstrip("/"), token, transport, server_name
+        if not _check(self.url) and server_name:   # the https-only rule is checked at start, not on the first call
+            raise ValueError("a server name needs an https URL")
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
     def _client(self) -> httpx.AsyncClient:
         """One client per running loop: an async client must not outlive the loop that opened its connections."""
         loop = asyncio.get_running_loop()
         if (client := self._clients.get(loop)) is None:
-            self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url),
-                                                             follow_redirects=False)
+            self._clients[loop] = client = httpx.AsyncClient(base_url=self.url, transport=self._transport or async_transport(self.url, GROUND_PEER),
+                                                             follow_redirects=False,
+                                                             event_hooks={"request": [sni_hook(self.server_name)]} if self.server_name else None)
         return client
 
     async def aclose(self) -> None:
@@ -62,8 +68,10 @@ class GroundClient:
                     return bytes(data)
         except (TimeoutError, httpx.TimeoutException):
             raise Unavailable("timeout") from None
-        except httpx.HTTPError:
-            raise Unavailable("transport") from None
+        except httpx.HTTPError as e:
+            # three codes, none with the cause's text: "tls" a handshake or certificate failure (ours to fix), "closed" the peer dropped the connection
+            # before any response (TLS 1.3 reports a client certificate the provider refuses this way), "transport" the rest
+            raise Unavailable("tls" if _is_tls(e) else "closed" if isinstance(e, (httpx.ReadError, httpx.RemoteProtocolError)) else "transport") from None
 
     async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
                      prefix: str) -> Grounded:
@@ -84,6 +92,15 @@ class GroundClient:
         if not isinstance(caps, dict):
             raise Unavailable("schema")
         return caps
+
+
+def _is_tls(e: BaseException) -> bool:
+    """A handshake or certificate failure, from either end (a client certificate the provider refuses arrives as an alert on a later read)."""
+    while e is not None:
+        if isinstance(e, ssl.SSLError):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 
 
 def _retry_after(r: httpx.Response) -> float:

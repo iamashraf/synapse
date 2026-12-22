@@ -97,7 +97,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, lines, live_transcript, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, lines, live_transcript, output, pace, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -114,8 +114,8 @@ def current() -> dict[str, object]:
         "min_clause_chars": output.MIN_CLAUSE_CHARS, "clause_lookahead": output.CLAUSE_LOOKAHEAD, "max_hold_chars": output.MAX_HOLD_CHARS,
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,
         "filler_delay": s.filler_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
-        "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge.TIMEOUT,
-        "knowledge_retry_after": knowledge.RETRY_AFTER, "prefetch_budget": knowledge.PREFETCH_BUDGET,
+        "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge_client.TIMEOUT,
+        "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge.PREFETCH_BUDGET,
         "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
         "task_poll": flow_steps.TASK_POLL, "spoken_wait": flow_direct.SPOKEN_WAIT,
         "num_idle_processes": agent.server._num_idle_processes, "load_threshold": agent.server._load_threshold,

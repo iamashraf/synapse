@@ -4,7 +4,7 @@ from fake_llm import call, say
 from session_harness import harness
 from test_knowledge_agents import Q, SWIFT, SWIFT_P, kharness, tool_out
 
-from synapse.workers import closing, knowledge
+from synapse.workers import closing, knowledge, knowledge_client
 
 DONE = "That's all, thanks."
 
@@ -52,7 +52,7 @@ def test_a_search_with_no_knowledge_service_writes_unavailable(tmp_path, monkeyp
 
     async def down(q, **kw):
         if q == "fee list":
-            raise knowledge.KnowledgeUnavailable("down")
+            raise knowledge_client.KnowledgeUnavailable("down")
         return await plain(q, **kw)
     h.deps.knowledge.search = down
     h.run(Q)

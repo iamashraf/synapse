@@ -23,11 +23,11 @@ from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
 from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
 from synapse.knowledge.quote import format_passages
-from synapse.workers import knowledge
+from synapse.workers import knowledge, knowledge_offer
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.base import INSTRUCTIONS_ID
 from seed_agents import FrontDoor
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+from synapse.workers.knowledge_client import KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
                                    KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)
 
@@ -972,13 +972,13 @@ def test_no_speech_handle_arms_nothing(tmp_path):
 def test_the_private_speech_handle_symbol_exists_in_the_pinned_library():
     """Fails loudly on a livekit-agents upgrade that renames it; the worker then arms no offer (next test) until this is fixed."""
     import importlib
-    module, name = knowledge._SPEECH_VAR
+    module, name = knowledge_offer._SPEECH_VAR
     assert callable(getattr(getattr(importlib.import_module(module), name), "get", None))
 
 
 def test_a_missing_speech_handle_symbol_arms_no_offer_and_the_reply_completes(tmp_path, monkeypatch):
-    monkeypatch.setattr(knowledge, "_SPEECH_VAR", ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVarRenamed"))
-    monkeypatch.setattr(knowledge, "_WARNED_NO_SPEECH_HANDLE", False)
+    monkeypatch.setattr(knowledge_offer, "_SPEECH_VAR", ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVarRenamed"))
+    monkeypatch.setattr(knowledge_offer, "_WARNED_NO_SPEECH_HANDLE", False)
     knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
     try:
         h = kharness(tmp_path, knowledge={Q: LOW}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
@@ -994,8 +994,8 @@ def test_a_missing_speech_handle_symbol_arms_no_offer_and_the_reply_completes(tm
 
 
 def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tmp_path, monkeypatch):
-    monkeypatch.setattr(knowledge, "_SPEECH_VAR", ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVarRenamed"))
-    monkeypatch.setattr(knowledge, "_WARNED_NO_SPEECH_HANDLE", False)
+    monkeypatch.setattr(knowledge_offer, "_SPEECH_VAR", ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVarRenamed"))
+    monkeypatch.setattr(knowledge_offer, "_WARNED_NO_SPEECH_HANDLE", False)
     h = kharness(tmp_path, knowledge={"who won the football last night": NOT_IN_CONTEXT})
     h.run("who won the football last night")
     assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]

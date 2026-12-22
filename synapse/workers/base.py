@@ -39,6 +39,7 @@ from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, 
                                     keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
 from synapse.workers.caller_data import caller_data_text, with_caller_data
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
+from synapse.workers.knowledge_offer import _reply_speech
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
 from synapse.workers.output import CodeSaysOffer, FirstClause, MaskCheck, SentenceCheck, TeamNames, checked_text
@@ -47,7 +48,7 @@ from synapse.workers.waiting import gate
 
 if TYPE_CHECKING:
     from synapse.voiceprint.embedder import Embedder
-    from synapse.workers.knowledge import KnowledgeClient
+    from synapse.workers.knowledge_client import KnowledgeClient
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT_HEAD = "No such agent"  # every refusal of a transfer target starts with this
@@ -480,7 +481,6 @@ class SynapseAgent(Agent):
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle
         (agent_activity.py:4197 passes it on, :987 sets it in the context), so the sentence cap and a topic refusal carry
         across tool rounds; a new reply gets new checks. No handle (a direct llm_node call): new checks each time."""
-        from synapse.workers.knowledge import _reply_speech  # lazy: knowledge imports this module
         if (speech := _reply_speech()) is None:
             return self.make_checks()
         made = self.__dict__.setdefault("_reply_checks", weakref.WeakKeyDictionary())

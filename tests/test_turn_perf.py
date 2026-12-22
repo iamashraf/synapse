@@ -23,7 +23,7 @@ from fake_llm import FakeLLM, Response, call, say
 from session_harness import harness, lost_card_harness
 from test_knowledge_agents import Q, SWIFT, FakeKnowledge, kharness
 
-from synapse.workers.knowledge import KnowledgeClient
+from synapse.workers.knowledge_client import KnowledgeClient
 from synapse.workers.lines import CONTINUE
 
 pytestmark = [pytest.mark.timing, pytest.mark.slow]

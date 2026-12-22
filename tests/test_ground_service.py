@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.redteam.ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+from synapse.workers.knowledge_client import KnowledgeClient, KnowledgeUnavailable
 
 
 class FakeCallState:

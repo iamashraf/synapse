@@ -26,7 +26,7 @@ from synapse.tls.switch import require_tls
 
 log = logging.getLogger("synapse.knowledge.ground")
 REPLY_S = 0.2   # the reply's own hop back to the worker
-SEARCH_BUDGET_S = knowledge_timeout_s() - REPLY_S   # the worker's knowledge timeout (workers/knowledge.py TIMEOUT) less the reply's hop
+SEARCH_BUDGET_S = knowledge_timeout_s() - REPLY_S   # the worker's knowledge timeout (workers/knowledge_client.py TIMEOUT) less the reply's hop
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this

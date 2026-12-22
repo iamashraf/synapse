@@ -4,19 +4,14 @@ Passages are untrusted data. They reach the model only through format_passages (
 message or a tool result, and live for one reply. The model never decides whether a fixed line is spoken: code does."""
 import asyncio
 import functools
-import importlib
 import json
 import logging
 import math
 import os
-import re
 import time
 import uuid
-from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import NamedTuple
 
-import httpx
 from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
@@ -28,36 +23,29 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_P
 from synapse.guard import KEEP_MAX, mask_display, public_numbers
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
-from synapse.knowledge.settings import MAX_TOP_K, RetrievalSettings
-from synapse.knowledge.timeout import knowledge_timeout_s
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
-from synapse.tls.clients import async_transport
-from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import ESCALATION, escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.output import CodeSaysOffer
 from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
-from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, audit_rows, record_dropped
+from synapse.workers.knowledge_client import NOT_IN_CONTEXT, TIMEOUT, KnowledgeClient, KnowledgeUnavailable
+from synapse.workers.knowledge_offer import _Offer, _is_no, _is_yes, _reply_speech, _speech_var
 
 log = logging.getLogger(__name__)
-TIMEOUT = knowledge_timeout_s()
-RETRY_AFTER = 0.2
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 # A waiting line is about 1.8 s of audio and the answer queues behind it (1.83 s at the median, n10d): said before a
 # reply that starts sooner than this, it only makes the answer later
 FILLER_WORTH_S = 1.5
-MAX_PASSAGES = MAX_TOP_K  # an agent's top_k may be set up to this on the Answer search page
-MAX_ANSWER_BYTES = 65536
-RECORD_TIMEOUT = 2.0
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
-PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. If that is all they say, do not search and do not "
                    "repeat an earlier answer: call end_call. If they ask a new question, answer it and do not call end_call.")
-NOT_IN_CONTEXT, UNAVAILABLE = "not_in_context", "unavailable"
+UNAVAILABLE = "unavailable"
 
 
 def placement(value: str) -> str:
@@ -67,83 +55,6 @@ def placement(value: str) -> str:
 
 
 PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))
-
-
-class KnowledgeUnavailable(Exception):
-    pass
-
-
-class KnowledgeClient:
-    def __init__(self, call_id: str, worker_token: str, *, agent: str, base_url: str | None = None,
-                 transport: httpx.AsyncBaseTransport | None = None, caller_sid: Callable[[], str | None] = lambda: None):
-        self.call_id = call_id
-        self._sid = caller_sid
-
-        async def sid_header(request: httpx.Request) -> None:
-            if sid := self._sid():
-                request.headers["X-Caller-Sid"] = sid
-        base_url = base_url or os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8802")
-        self._http = httpx.AsyncClient(
-            base_url=base_url,
-            headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport or async_transport(base_url), timeout=TIMEOUT)
-
-    async def aclose(self) -> None:
-        await self._http.aclose()
-
-    def set_agent(self, label: str) -> None:
-        self._http.headers[AGENT_HEADER] = label
-
-    async def record(self, r: dict) -> None:
-        """Post one answer record. Never raises: a record that cannot be stored is logged and the reply is unharmed.
-        One retry on a transport error, which is safe because the service adds each answer_id once."""
-        try:
-            for attempt in range(2):
-                try:
-                    resp = await self._http.post("/answers", json=r, timeout=RECORD_TIMEOUT)
-                    break
-                except httpx.TransportError:
-                    if attempt:
-                        raise
-            if resp.status_code != 200:
-                log.warning("call %s: answer record not stored: status %d", self.call_id, resp.status_code)
-        except Exception as e:
-            log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
-
-    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = ()) -> dict:
-        """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
-        real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line."""
-        body = {"call_id": self.call_id, "query": query, "tier": "verified"}
-        if tag:
-            body["tag"] = tag
-        if tags:
-            body["tags"] = list(tags)
-        for attempt in range(2):
-            try:
-                r = await self._http.post("/search", json=body)  # the request hook adds X-Caller-Sid
-                break
-            except httpx.TransportError as e:
-                if attempt or not isinstance(e, httpx.ConnectError):
-                    raise KnowledgeUnavailable("transport error") from None
-                await asyncio.sleep(RETRY_AFTER)
-        if r.status_code == 422:
-            raise ValueError("the knowledge service refused the request")
-        if r.status_code != 200 or len(r.content) > MAX_ANSWER_BYTES:
-            raise KnowledgeUnavailable(f"status {r.status_code}")
-        try:
-            data = r.json()
-            if data["status"] not in ("ok", NOT_IN_CONTEXT):
-                raise KeyError("status")
-            passages = data["passages"]
-            if len(passages) > MAX_PASSAGES:
-                raise ValueError("too many passages")
-            for p in passages:
-                if any(k not in p for k in PASSAGE_KEYS) or not all(isinstance(p[k], str) for k in ("passage_id", "document", "heading_path", "text")):
-                    raise KeyError("passage")
-                date.fromisoformat(p["effective_date"])
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise KnowledgeUnavailable("bad answer") from None
-        return data
 
 
 def currency_check(shown, past: bool) -> str:
@@ -164,59 +75,6 @@ LABEL = {"refused_in_code": "refused_below_floor", "replaced": "uncited", "model
 def _no_tokens() -> dict[str, int]:
     return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
 
-
-_SPEECH_VAR = ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVar")
-_WARNED_NO_SPEECH_HANDLE = False
-
-
-def _speech_var():
-    """The library's private context variable that holds the reply's speech handle, or None (one warning) when a library
-    upgrade removed or changed it."""
-    global _WARNED_NO_SPEECH_HANDLE
-    try:
-        module, name = _SPEECH_VAR
-        return getattr(importlib.import_module(module), name)
-    except Exception as e:
-        if not _WARNED_NO_SPEECH_HANDLE:
-            _WARNED_NO_SPEECH_HANDLE = True
-            log.warning("no offer is armed: the library's speech handle lookup failed: %s", type(e).__name__)
-        return None
-
-
-def _reply_speech():
-    """The speech handle of the reply being generated. Not session.current_speech: the model starts before the reply's
-    speech does. None when the library's private symbol is gone: no offer is armed."""
-    var = _speech_var()
-    return None if var is None else var.get(None)
-
-
-_YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",
-        "okay yes", "ok yes", "yes okay", "yes ok"}
-
-
-# "yes, pass the question", "go ahead please": a yes that names only the offer itself, never another request
-_YES_PASS = re.compile(r"(?:(?:yes|yeah|yep|sure|ok|okay|please) )*(?:(?:pass|send|give) (?:it|that|the question|my question)"
-                       r"(?: on| over| along)?(?: to (?:them|the team|your team))?|go ahead|do that)(?: please)?")
-
-
-def _is_yes(text: str) -> bool:
-    words = " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'")))
-    return words in _YES or _YES_PASS.fullmatch(words) is not None
-
-
-_NO = {"no", "no thanks", "no thank you", "nope", "not now", "no please"}
-
-
-def _is_no(text: str) -> bool:
-    return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _NO
-
-
-class _Offer(NamedTuple):
-    trigger: str
-    reason: str
-    attachment: dict
-    speech: object
-    answer_id: str
 
 
 class Grounding:

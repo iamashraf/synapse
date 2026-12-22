@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from synapse.workers import knowledge
+from synapse.workers import knowledge, knowledge_client
 from test_knowledge_agents import CARDS, NOT_IN_CONTEXT, SWIFT, FakeKnowledge, kharness
 
 Q, TOPIC = "can i check how much it is for me", "How much is a SWIFT payment"
@@ -41,7 +41,7 @@ class Gated(FakeKnowledge):
     parallel = True
 
     def client(self, call_id, agent):
-        return knowledge.KnowledgeClient(call_id, "tok", agent=agent, base_url="http://k", transport=httpx.MockTransport(self.ahandle))
+        return knowledge_client.KnowledgeClient(call_id, "tok", agent=agent, base_url="http://k", transport=httpx.MockTransport(self.ahandle))
 
 
 def _prefetch(tmp_path, fake, topic=TOPIC, cancel_after_send=False):

@@ -74,7 +74,7 @@ def test_http_is_legacy_until_the_switch(with_client_dir, monkeypatch):
 
 def test_worker_clients_default_transport_follows_the_url(with_client_dir, monkeypatch):
     from synapse.workers.common import CallStateClient, MemoryClient
-    from synapse.workers.knowledge import KnowledgeClient
+    from synapse.workers.knowledge_client import KnowledgeClient
     for cls in (CallStateClient, MemoryClient, KnowledgeClient):
         assert isinstance(cls("c", "t", agent="a", base_url="https://h:1")._http._transport, AsyncRotatingTransport)
         assert not isinstance(cls("c", "t", agent="a", base_url="http://h:1")._http._transport, AsyncRotatingTransport)
@@ -105,7 +105,7 @@ def test_worker_client_reaches_a_live_mtls_service(with_client_dir, server):
 
 def test_knowledge_client_default_url_gets_mtls_and_reaches_a_live_service(with_client_dir, server, monkeypatch):
     """The live-run bug: no transport, so no client certificate reached https://knowledge:8802."""
-    from synapse.workers.knowledge import KnowledgeClient
+    from synapse.workers.knowledge_client import KnowledgeClient
     monkeypatch.setenv("KNOWLEDGE_URL", f"https://127.0.0.1:{server.ports['internal']}")  # the path agent.py takes
 
     async def go():

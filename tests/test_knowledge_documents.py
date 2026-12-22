@@ -493,6 +493,29 @@ def test_a_withdrawn_document_cannot_be_withdrawn_again_or_rejected(env):
     assert (env.withdrawn / "wire-fees.md").exists()
 
 
+def _state(env) -> tuple:
+    """Everything a repeated write could change: the listing and the bytes of every file in the store's folders."""
+    files = {str(p.relative_to(env.drafts.parent)): p.read_bytes() for d in (env.drafts, env.approved, env.withdrawn) if d.exists() for p in d.rglob("*") if p.is_file()}
+    return env("GET", "/documents").json(), files
+
+
+def test_approving_the_same_draft_again_changes_nothing(env):
+    approved_doc(env)
+    before = _state(env)
+    r = env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    assert (r.status_code, r.json()) == (404, {"detail": "not found"})
+    assert _state(env) == before
+
+
+def test_withdrawing_the_same_document_again_changes_nothing(env):
+    approved_doc(env)
+    assert withdraw(env).status_code == 200
+    before = _state(env)
+    r = withdraw(env)
+    assert (r.status_code, r.json()) == (404, {"detail": "not found"})
+    assert _state(env) == before
+
+
 def test_withdrawn_by_is_a_plain_name(env):
     approved_doc(env)
     for bad in ("", "Admin One", "a" * 80, "x\nfoo: bar", "../x", 7):

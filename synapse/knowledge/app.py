@@ -12,9 +12,9 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from starlette.concurrency import run_in_threadpool
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.concurrency import run_in_threadpool
 
 from synapse.knowledge import result as gate
 from synapse.knowledge.answer_routes import add_answer_routes
@@ -22,7 +22,15 @@ from synapse.knowledge.answerlog import AnswerLog, db_path
 from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
 from synapse.knowledge.docstore import DocStore
-from synapse.knowledge.gates import MAX_TOKEN, BearerShape, ReadGate, RouteBodyLimit, WriteGate, read_token_from_env, write_token_from_env
+from synapse.knowledge.gates import (
+    MAX_TOKEN,
+    BearerShape,
+    ReadGate,
+    RouteBodyLimit,
+    WriteGate,
+    read_token_from_env,
+    write_token_from_env,
+)
 from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable

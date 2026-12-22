@@ -30,6 +30,7 @@ from synapse.guard import KEEP_MAX, mask_display, public_numbers
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import MAX_TOP_K, RetrievalSettings
+from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tls.clients import async_transport
@@ -43,9 +44,9 @@ from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
 
 log = logging.getLogger(__name__)
-TIMEOUT = 2.5
+TIMEOUT = knowledge_timeout_s()
 RETRY_AFTER = 0.2
-PREFETCH_BUDGET = 3.0  # the whole prefetch, follow-up search included: two 2.5 s searches must not stack
+PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 # A waiting line is about 1.8 s of audio and the answer queues behind it (1.83 s at the median, n10d): said before a
 # reply that starts sooner than this, it only makes the answer later
 FILLER_WORTH_S = 1.5

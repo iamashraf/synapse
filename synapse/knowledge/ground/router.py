@@ -18,10 +18,11 @@ from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.search import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
+from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.providers.secrets import read_secret_file
 
 log = logging.getLogger("synapse.knowledge.ground")
-SEARCH_BUDGET_S = 2.3   # the worker's 2.5 s knowledge timeout (workers/knowledge.py TIMEOUT) less the reply's own hop
+SEARCH_BUDGET_S = knowledge_timeout_s() - 0.2   # the worker's knowledge timeout (workers/knowledge.py TIMEOUT) less the reply's own hop
 FALLBACK_RESERVE_S = 0.4   # kept back from the primary (its grace included) so a primary that times out still leaves the built-in search its turn
 MIN_FALLBACK_S = 0.1
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0

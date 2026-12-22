@@ -379,6 +379,7 @@ services:
       KNOWLEDGE_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
+      KNOWLEDGE_TIMEOUT_S: ${KNOWLEDGE_TIMEOUT_S:-2.5}  # the same value as the agent's; the router keeps 0.2 s of it for the reply
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
@@ -440,6 +441,7 @@ services:
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
       SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-40}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
+      KNOWLEDGE_TIMEOUT_S: ${KNOWLEDGE_TIMEOUT_S:-2.5}  # one search's cap; the knowledge service reads the same value
       CONTEXT_HISTORY_BUDGET: ${CONTEXT_HISTORY_BUDGET:-4000}  # history tokens before a long call is compacted (600 or more)
       SYNAPSE_REQUIRE_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-1}  # 1: refuse a live definition whose model eval has not passed
       FLOW_ENGINE: ${FLOW_ENGINE:-langgraph}  # direct or langgraph; an empty value is refused at start, so the default is spelled out

@@ -26,6 +26,7 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `KNOWLEDGE_GROUND_TOKEN_FILE` | unset | Mode 600 file with the grounding provider's bearer token. Required when `KNOWLEDGE_GROUND_URL` is set. |
 | `KNOWLEDGE_GROUND_URL` | unset | Base URL of a grounding provider (`POST /v1/ground`). Unset: the built-in index answers. See [ground-provider](tech/ground-provider.md). |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |
+| `KNOWLEDGE_TIMEOUT_S` | `2.5` | Seconds one knowledge search may take. Set it on `knowledge` and `agent` (compose does). Above 0, or start-up stops. The worker's prefetch budget is this plus 0.5 s and the router keeps 0.2 s of it for the reply. A provider's own timeout only helps below it. |
 | `KNOWLEDGE_WITHDRAWN` | `<data>/withdrawn` | Folder of withdrawn knowledge entries. |
 | `MEMORY_PORT` | `8801` | Listen port of the memory service. |
 | `OBSERVER_QUEUE_MAX` | `100` | Length of each observer job queue. |

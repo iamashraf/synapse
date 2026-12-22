@@ -97,7 +97,7 @@ def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], ca
     The question's agent is the route scope and the agent label, as the service takes them from call state. Every search runs on `loop`, the
     one the preflight probed on, so the provider's background refresh tasks and connections stay on the loop that made them.
     An outage is retried once after RETRY_PAUSE_S; a second one raises Unavailable, as it is no verdict on the answers. The budget is the
-    worker's own, KNOWLEDGE_TIMEOUT_S. `on_served` is told which provider answered ("cache" for a cached answer); it may raise to refuse the answer."""
+    worker's own, KNOWLEDGE_TIMEOUT_S. `on_served` is told which provider answered (a cached answer counts as the provider that gave it); it may raise to refuse the answer."""
     async def served(ask: Ask):
         try:
             return await router.search(ask, SEARCH_BUDGET_S)
@@ -111,7 +111,7 @@ def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], ca
         ask = Ask(query, "verified", tuple(tags) or None, agent or SHARED, RetrievalSettings(), agent)
         got = loop.run_until_complete(served(ask))
         if on_served:
-            on_served(got.by)
+            on_served(got.provider or got.by)   # a cached answer counts as its provider's
         return response_body(got.result, query, count_tokens, cap)
     return search
 

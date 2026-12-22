@@ -42,6 +42,7 @@ class Served:
     result: SearchResult
     by: str
     primary_error: str = "-"
+    provider: str = ""   # the provider whose answer it is, also when `by` is "cache"
 
 
 @dataclass(frozen=True)
@@ -239,7 +240,7 @@ class GroundRouter:
         for i, p in enumerate(chain):
             try:
                 if (hit := self._cache.get(self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
-                    return Served(self._screen(p, hit[1])[0], "cache", first_error)
+                    return Served(self._screen(p, hit[1])[0], "cache", first_error, p.name)
                 deadline = remaining_s - (self.clock() - start) - GRACE_S
                 result, cacheable = await p.search(ask, min(deadline, p.timeout_s or deadline))
                 result, whole = self._screen(p, result)
@@ -258,7 +259,7 @@ class GroundRouter:
                 self._cache.move_to_end(key)
                 while len(self._cache) > CACHE_MAX:
                     self._cache.popitem(last=False)
-            return Served(result, p.name, first_error)
+            return Served(result, p.name, first_error, p.name)
         raise last
 
     async def probe(self) -> list[str]:

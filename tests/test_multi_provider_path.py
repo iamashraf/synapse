@@ -171,7 +171,8 @@ def test_provider_search_tells_on_served_who_answered_and_the_hook_may_refuse_th
         seen = []
         search = provider_search(r, count_words, 300, asyncio.new_event_loop(), seen.append)
         search("what does a SWIFT payment cost")
-        assert seen == ["p1"]
+        search("what does a SWIFT payment cost")   # the second is a cache hit: still p1's answer
+        assert seen == ["p1", "p1"] and len(b.calls) == 1   # p1 was asked once: the second answer came from the cache
 
         def refuse(by):
             raise Unavailable("fallback_answered")
@@ -179,3 +180,19 @@ def test_provider_search_tells_on_served_who_answered_and_the_hook_may_refuse_th
             provider_search(r, count_words, 300, asyncio.new_event_loop(), refuse)("what does a SWIFT payment abroad cost")
     finally:
         a.close(), b.close()
+
+
+DOC = (DEFAULT_FILE.parent.parent / "docs" / "tech" / "ground-provider.md").read_text()
+ENABLE = DOC.split("### Enable the citemind fallback")[1].split("### Order and latency")[0]
+
+
+def test_the_enable_steps_name_commands_and_settings_that_exist():
+    root = DEFAULT_FILE.parent.parent
+    assert "scripts/stack.sh recreate knowledge ground-relay" in ENABLE and "scripts/stack.sh ingest-bank" in ENABLE
+    assert "ingest-bank) ingest_bank ;;" in TEXT and "recreate)" in TEXT
+    assert "--dry-run" in (root / "synapse/knowledge/sync/bank.py").read_text()
+    assert "KNOWLEDGE_DOCS" in (root / "synapse/knowledge/doc_routes.py").read_text() and "KNOWLEDGE_DOCS=" in ENABLE
+    served = re.search(r"\$\{KNOWLEDGE_CORPUS_DIR:-\.\./([^}]+)}", (root / "deploy/compose.yaml").read_text()).group(1)
+    assert served in ENABLE   # the served corpus the doc seeds from is the one compose mounts
+    assert 'primary = "citemind"' in ENABLE   # the seeding route holds citemind alone: nothing goes to citetrail
+    assert "--allow-fallback" in (root / "scripts/eval_gate.py").read_text() and "--set heldout" in DOC

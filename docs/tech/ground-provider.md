@@ -113,13 +113,14 @@ A test turns the block on in a temporary copy and loads it, so a block that stop
 citemind starts empty, and an empty index answers none. A none is final and is cached for 60 s, so an empty citemind as a fallback turns "search is down" into a refusal for a question the bank answers. The route therefore ships with the fallback line commented out: `# fallback = ["citemind"]`. Enable it in this order:
 
 1. Start citemind on port 8730 and give it the two values in `.secrets/knowledge/citemind_token` and `citemind_write_token`.
-2. Seed it from the host, with a copy of `deploy/grounding.host.toml` that has the fallback line enabled (the service's own file is unchanged, so no search reaches citemind yet): `KNOWLEDGE_GROUNDING_FILE=<copy> TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python -m synapse.knowledge.sync.bank`. Run it again with `--dry-run` to check.
-3. Check. The `--dry-run` output must have a `citemind:` line (it appears only when citemind's capabilities loaded and declare ingest), with `pending=0 failed=0` and `synced` equal to `wanted`. Any other result: do not enable.
-4. Uncomment the line in `deploy/grounding.toml` and `deploy/grounding.host.toml`, then recreate knowledge.
+2. Seed it from the host. Copy `deploy/grounding.host.toml` and change the route to `primary = "citemind"` alone, so nothing is sent to citetrail. Point `KNOWLEDGE_DOCS` at the corpus the service serves, `results/stack/knowledge/docs` (the host's default is `seed/sample-bank/knowledge/docs`, which can differ): `KNOWLEDGE_DOCS="$PWD/results/stack/knowledge/docs" KNOWLEDGE_GROUNDING_FILE=<copy> TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python -m synapse.knowledge.sync.bank`. The host sees the bank folder only, not documents approved in the console.
+3. Check with the same command plus `--dry-run`. The output must have a `citemind:` line (it appears only when citemind's capabilities loaded and declare ingest), with `pending=0 failed=0` and `synced` equal to `wanted`. Any other result: do not enable.
+4. Uncomment the line in `deploy/grounding.toml` and `deploy/grounding.host.toml`, then `scripts/stack.sh recreate knowledge ground-relay`. The relay must be recreated too: without it port 8730 is not forwarded and citemind fails as unavailable. Do this in a quiet window. The relay recreate drops knowledge's open connections for a few seconds, searches in that time say "search is down", and three failures in a row open citetrail's breaker for 10 s.
+5. Run `scripts/stack.sh ingest-bank`. It must exit 0. It syncs the service's own view, including documents approved in the console, to citemind.
 
 citemind's capabilities load on its first fallback call, not at start. That call spends up to about 0.5 s of citemind's 1.1 s deadline on them, and a failed load keeps citemind unusable for 10 s. Step 3 proves they load, so the cost is paid once.
 
-The answer gate (`scripts/eval_gate.py`) builds no fallback and refuses a run in which a non-primary provider answered. `--allow-fallback` lets fallbacks answer and records which provider answered in the `answered_by` field of the results file.
+The answer gate (`scripts/eval_gate.py`) grades one provider. Without `--allow-fallback` it builds no fallback, so none can answer; that is the protection. It also aborts if a non-primary answer ever arrives, as a second guard. `--allow-fallback` lets fallbacks answer, is refused for `--set heldout`, and is for tuning only. Every run prints `answered by {...}` on the `gate:` line, and a cached answer counts as the provider that gave it. The `answered_by` field is also in the `--json` file.
 
 ### Order and latency
 

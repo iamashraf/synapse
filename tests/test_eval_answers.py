@@ -676,9 +676,21 @@ def test_preflight_builds_no_fallback_unless_allowed_and_a_fallback_that_is_down
 
 def test_preflight_a_primary_that_is_down_refuses_even_with_a_fallback_allowed(env, monkeypatch, with_fallback, capsys):
     env.down = ["citetrail"]
-    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / NEVER_READ)
-    code, sdk = run(env, "--set", "heldout", "--allow-fallback", json_out=False)
+    code, sdk = run(env, "--set", "tune", "--allow-fallback", json_out=False)
     assert code == 2 and sdk.calls == [] and "citetrail" in capsys.readouterr().out
+
+
+def test_heldout_refuses_allow_fallback_before_anything_is_built_or_read(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / NEVER_READ)
+    monkeypatch.setattr(eval_gate, "from_file", lambda **_: pytest.fail("built the provider layer for a refused held-out run"))
+    code, sdk = run(env, "--set", "heldout", "--allow-fallback", json_out=False)
+    assert code == 1 and sdk.calls == [] and "--allow-fallback" in capsys.readouterr().out
+
+
+def test_the_gate_line_prints_who_answered_for_every_set_even_with_no_json(env, monkeypatch, with_fallback, capsys):
+    monkeypatch.setattr(eval_gate, "provider_search", answered_by("citetrail"))
+    run(env, "--set", "tune", "--no-judge", json_out=False, replies=[text_reply("A SWIFT payment costs £15 [1].")] * 2)
+    assert "answered by {'citetrail': 3}" in capsys.readouterr().out
 
 
 def answered_by(name):

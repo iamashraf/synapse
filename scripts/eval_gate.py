@@ -13,8 +13,9 @@ released answers is ungraded too), or the preflight or the search pass refused t
   Stage 2: the Claude judge, unless --no-judge.
 
   --set tune      the tuning questions (default); --sample N takes the first N in id order
-  --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap and --json are refused
-  --allow-fallback  let a route's fallbacks answer. Without it a search that a non-primary provider answered aborts the run (exit 2)
+  --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap, --json and --allow-fallback are refused
+  --allow-fallback  let a route's fallbacks answer (tuning only). Without it no fallback is built, so none can answer; the abort on a non-primary
+                  answer is a second guard. Every run prints answered_by on the gate line
   --estimate      print the request and token estimate for the full tuning run and stop (reads the tuning file only)
   --client fake   tests only: the caller injects the SDK; a real client is built only without this flag
   --channel voice a closable voice call: below the floor the model sees a "no passages" note (it may end_call) instead of
@@ -157,9 +158,9 @@ def main(argv: list[str], sdk=None) -> int:
     heldout = args.set == "heldout"
     commit = None
     if heldout:
-        if args.no_judge or args.sample or args.cap != PASSAGE_TOKEN_CAP or args.json:
-            print("refused: --no-judge, --sample and --cap are tuning knobs, and --json would write held-out text out; "
-                  "the held-out read is whole, judged and printed only")
+        if args.no_judge or args.sample or args.cap != PASSAGE_TOKEN_CAP or args.json or args.allow_fallback:
+            print("refused: --no-judge, --sample and --cap are tuning knobs, --json would write held-out text out, and --allow-fallback would "
+                  "spend the one read on a mix of providers; the held-out read is whole, judged, from the primary alone and printed only")
             return 1
         try:
             commit = frozen_commit()
@@ -178,7 +179,7 @@ def main(argv: list[str], sdk=None) -> int:
         from synapse.evals.regate import graded_client
         client = graded_client(None, args.budget)
     answered: Counter[str] = Counter()
-    primaries = {r.primary for r in load_grounding(grounding_file()).route} | {"cache"}
+    primaries = {r.primary for r in load_grounding(grounding_file()).route}
 
     def note(by: str) -> None:
         answered[by] += 1
@@ -224,7 +225,7 @@ def main(argv: list[str], sdk=None) -> int:
         print(f"UNGRADED: {ungraded} cases (judge or Claude unavailable{', or not judged' if args.no_judge else ''}); not a pass")
     code = gate_exit(metrics, results)
     hard = sum(r.status == "hard_fail" or r.judged == Outcome.HARD_FAIL for r in results)
-    print(f"gate: exit {code}; hard fails {hard}; tokens used {client.used} of {args.budget}")
+    print(f"gate: exit {code}; hard fails {hard}; tokens used {client.used} of {args.budget}; answered by {dict(answered)}")
     return finish(code, answered_by=dict(answered), metrics=metrics, tokens_used=client.used, budget=args.budget, ungraded=ungraded,
                   cases=[case_record(r, run_id) for r in results + goodbyes])
 

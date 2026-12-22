@@ -10,12 +10,13 @@ from dataclasses import dataclass
 
 import httpx
 
-from synapse.knowledge.ground.client import DEFAULT_PEER, MAX_BODY, RETRY_AFTER_CAP_S, _is_tls
+from synapse.knowledge.ground.client import DEFAULT_PEER, MAX_BODY, _is_tls
 from synapse.knowledge.ground.ingest_wire import CODE, Doc, RemoteDoc, WireError, state_of
 from synapse.tls.clients import _check, sni_hook_sync, sync_transport
 from synapse.tracing import inject_headers
 
 log = logging.getLogger("synapse.knowledge.ground")
+RETRY_AFTER_CAP_S = 300.0   # a write is not on a caller's clock: a provider's Retry-After is honoured far longer than a search's 30 s
 ERROR_BODY = 1 << 14   # the part of an error reply that is read, to find its code
 KNOWN = frozenset({"invalid", "unsupported_field", "unauthorized", "forbidden", "too_large", "overloaded", "busy", "unavailable", "stale_revision",
                    "revision_conflict", "withdrawn", "sha_mismatch", "label_not_allowed"})   # the contract's list: any other code is only its status

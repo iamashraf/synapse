@@ -75,12 +75,12 @@ def test_delete_unrouted_keeps_nothing_and_the_id_may_return(fake):
     assert c.put(DOC).doc.state == "indexed"
 
 
-def test_a_429_carries_its_retry_after_capped(fake):
+def test_a_429_carries_its_retry_after_capped_at_five_minutes(fake):
     fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "7"}))
     e = raised(lambda: client(fake).put(DOC))
     assert (e.status, e.retry_after_s, e.retryable, e.per_document) == (429, 7.0, True, False)
     fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "9999"}))
-    assert raised(lambda: client(fake).put(DOC)).retry_after_s == 30.0
+    assert raised(lambda: client(fake).put(DOC)).retry_after_s == 300.0
     fake.fault("PUT", "/v1/documents", err(429, "overloaded", **{"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
     assert raised(lambda: client(fake).put(DOC)).retry_after_s == 0.0
 

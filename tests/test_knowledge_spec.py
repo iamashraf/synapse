@@ -470,6 +470,6 @@ def test_a_first_final_the_whole_line_would_mask_more_is_held_for_the_rest(tmp_p
 
 def test_a_plain_question_is_still_searched_on_its_final(tmp_path, caplog):
     caplog.set_level(logging.INFO)
-    log, _, h = spoken_turn(tmp_path, ["How much does a SWIFT payment cost"], "How much does a SWIFT payment cost")
+    log, _, _ = spoken_turn(tmp_path, ["How much does a SWIFT payment cost"], "How much does a SWIFT payment cost")
     assert log[0] == "search" and log.index("commit") > 0
     assert [json.loads(r.getMessage())["outcome"] for r in caplog.records if '"knowledge_spec"' in r.getMessage()] != ["held"]

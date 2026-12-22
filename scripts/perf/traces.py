@@ -34,6 +34,28 @@ def _num(v):
         return None
 
 
+STAGE_ATTRS = {"first_token_s": "first_token_s", "ttfb_s": "ttfb_s", "answer": "answer"}  # span attribute (after synapse.turn.) -> key
+STAGE_NAMES = ("eot_wait", "stt", "turn_hook", "llm", "tts", "playout", "knowledge")
+
+
+def stage_spans(turn, obs):
+    """The turn span's stage spans at any depth (a tool or the search may sit inside the hook), for scripts/perf/waterfall.py:
+    name, start, end (epoch s) and the few attributes it reads."""
+    kids = {}
+    for x in obs:
+        kids.setdefault(x.get("parentObservationId"), []).append(x)
+    out, todo = [], list(kids.get(turn["id"], []))
+    while todo:
+        x = todo.pop()
+        todo += kids.get(x["id"], [])
+        s, lat = _t(x["startTime"]), _num(x.get("latency"))
+        if s is not None and lat is not None and (x["name"] in STAGE_NAMES or x["name"].startswith("tool ")):
+            a = x.get("metadata") or {}
+            out.append({"n": x["name"], "s": s, "e": s + lat,
+                        "a": {k: a["attributes.synapse.turn." + v] for k, v in STAGE_ATTRS.items() if "attributes.synapse.turn." + v in a}})
+    return sorted(out, key=lambda x: x["s"])
+
+
 def rows_from_turns(obs):
     """One row per `turn N: <class>` span (workers/turn_trace.py): its latency.* attributes, timed from the caller's stop
     (the span's start). Turn 0, before the first caller line, has no caller."""
@@ -44,7 +66,7 @@ def rows_from_turns(obs):
         ts, e2e, has_user = _t(t["startTime"]), lat("e2e_server"), attr(t, "class") != "opening"
         rows.append({"agent": (t.get("metadata") or {}).get("agent"), "t0": ts, "has_user": has_user, "ceiling_hit": attr(t, "eot.ceiling_hit"),
                      "first_speak": ts + e2e if has_user and e2e is not None else None, "e2e_server": e2e,
-                     "user_end": ts if has_user else None, "class": attr(t, "class"),
+                     "user_end": ts if has_user else None, "class": attr(t, "class"), "spans": stage_spans(t, obs),
                      **{k: lat(k) for k in ("eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap")}})
     return rows
 
@@ -121,7 +143,8 @@ def join(driver_turns, rows):
             else:
                 used.add(v)
                 x = voice[v]
-                r.update({k: x.get(k) for k in ("agent", "ceiling_hit", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server")})
+                r.update({k: x.get(k) for k in ("agent", "ceiling_hit", "eot", "llm1", "llm2", "tool", "tts_ttfb", "handoff_span", "transfer_line_gap", "new_agent_gap", "e2e_server", "spans")})
+                r["vad_end"] = x["t0"]  # the turn span starts at the caller's stop as the worker's VAD saw it
                 r["class"] = d.get("class") or x["class"]
                 r["playout"] = r["e2e_client"] - x["e2e_server"] if x.get("e2e_server") is not None else None
                 if r["playout"] is not None and r["playout"] < 0:

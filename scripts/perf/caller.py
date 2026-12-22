@@ -14,6 +14,7 @@ import wave
 from pathlib import Path
 
 from scripts.perf.core import HANDOFF_LINES, LINES
+from scripts.perf.waterfall import onsets
 
 GATEWAY, ORIGIN = os.environ.get("SYNAPSE_GATEWAY", "http://127.0.0.1:8901"), "http://help.localhost:8901"
 RATE, FRAME = 16000, 320  # 16 kHz mono, 10 ms of 16-bit samples per frame sent
@@ -159,6 +160,7 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
         rec["greeting"] = loud[0] - t_conn
         await settle(GAP)
         for j, name in enumerate(spec["script"]):
+            first_turn = len(turns)
             await nap(spec["think"][j])
             t_stop = await say(src, name)
             n = len(loud)
@@ -181,6 +183,9 @@ async def one_call(rtc, np, spec, to_number, pcms, t0, stop):
                                   "t_first": next(x for x in loud[n:] if x > t_stop), "barge_stop": cut - t_barge})
             await asyncio.sleep(0.5)
             await settle(HANDOFF_GAP if name in HANDOFF_LINES else GAP)
+            mine = turns[first_turn:]
+            for tt, nxt in zip(mine, [x["t_stop"] for x in mine[1:]] + [float("inf")], strict=True):  # each turn's loud runs, up to the next turn's stop
+                tt["segments"] = onsets([x for x in loud if tt["t_stop"] < x < nxt])
     except Failed as e:
         rec["failure"], rec["detail"] = e.kind, e.detail
     except asyncio.CancelledError:

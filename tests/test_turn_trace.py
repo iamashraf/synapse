@@ -187,6 +187,22 @@ def test_a_hand_off_a_tool_turn_and_a_ceiling_hit_turn_each_get_one_turn_span_wi
         assert r["first_speak"] == pytest.approx(r["user_end"] + t.attributes["synapse.turn.latency.e2e_server"])
 
 
+def test_a_filler_playout_is_marked_not_an_answer_so_the_waterfall_can_tell_it_from_the_answer(spans):
+    """scripts/perf/waterfall.py reads synapse.turn.answer on playout spans: false for a waiting line, true for the first answer."""
+    tt = TurnTrace("front_door")
+    now = time.time()
+    user = SimpleNamespace(id="u1", role="user", type="message", metrics={"stopped_speaking_at": now - 0.2, "end_of_turn_delay": 0.2}, interrupted=False)
+    agent = lambda at: SimpleNamespace(id=f"a{at}", role="assistant", type="message", metrics={"started_speaking_at": now + at, "stopped_speaking_at": now + at + 0.5},
+                                       interrupted=False, created_at=now + at)
+    tt.message(user, "front_door", {"role": "user"}, None)
+    tt.message(agent(1.0), "front_door", {"role": "assistant"}, None)  # the filler: no evidence taken
+    tt.message(agent(3.0), "front_door", {"role": "assistant"}, {})  # the answer
+    tt.close(final=True)
+    turns, kids, _ = tree(spans)
+    flags = [(p.attributes["synapse.turn.answer"], p.start_time) for t in turns for p in kids(t) if p.name == "playout"]
+    assert [f[0] for f in flags] == [False, True] and flags[0][1] < flags[1][1]
+
+
 def test_a_knowledge_turn_is_classed_by_its_search(tmp_path, spans):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, llm=Scripted({Q: say(Q, "A SWIFT payment costs £15 [1].")}), audio=0.4)
     wire(h)

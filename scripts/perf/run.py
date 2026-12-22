@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from scripts.perf import core, sampler, traces
+from scripts.perf import core, sampler, traces, waterfall
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "results" / "perf"
@@ -145,6 +145,8 @@ def analyze(d, outdir):
             j = [dict(t, e2e_client=t["t_first"] - t["t_stop"]) for t in mine]
             if c.get("call_id"):
                 warns.append(f"call {c['call']}: no Langfuse trace for session {c['call_id']}")
+        for t in j:
+            waterfall.annotate(t)
         turns += j
         if c.get("barge_missed"):
             warns.append(f"call {c['call']}: barge-in missed, {c['barge_missed']}")
@@ -165,8 +167,9 @@ def analyze(d, outdir):
            "env": d.get("env", {}), "cost": cost, "generator": d["generator"], "warnings": warns,
            "resources": {"peaks": sampler.peaks(d["samples"], d["t_start"]), "samples": d["samples"]}, "calls": calls, "turns": turns}
     (outdir / "step.json").write_text(json.dumps(res, indent=1))
-    (outdir / "report.md").write_text(core.step_report(res))
-    print(core.step_report(res))
+    report = core.step_report(res) + waterfall.section(res)
+    (outdir / "report.md").write_text(report)
+    print(report)
     return res
 
 

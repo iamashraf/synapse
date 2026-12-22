@@ -133,8 +133,8 @@ PLAIN = GOOD.replace('url = "https://ground-relay:8720"', 'url = "http://ground.
 
 
 def test_it_builds_one_provider_per_entry_with_the_entrys_peer_name_and_timeout(tmp_path, token):
-    write(tmp_path, GOOD.replace('timeout_s = 5.0', 'timeout_s = 2.0\npeer = "stt"'), token)
-    r = from_file(env=env_for(tmp_path, TLS_CLIENT_DIR="/x"))
+    write(tmp_path, GOOD.replace('timeout_s = 5.0', 'timeout_s = 2.0\npeer = "stt"').replace("http://search.local:9000", "https://search.local:9000"), token)
+    r = from_file(env=env_for(tmp_path, TLS_CLIENT_DIR="/x"))   # every entry is https here
     a, b = r.providers["citetrail"], r.providers["citesearch"]
     assert (a.client.peer, a.client.server_name, a.timeout_s, a.max_query_chars) == ("stt", "host.containers.internal", 2.0, 300)
     assert (b.client.peer, b.timeout_s) == ("ground-provider", None) and r.routes[0].fallback == ["citesearch"]
@@ -193,8 +193,15 @@ def test_an_https_entry_on_a_stack_with_no_client_certificates_stops_the_start(t
 
 def test_a_plain_http_url_under_require_tls_stops_the_start(tmp_path, token):
     write(tmp_path, PLAIN, token)
-    with pytest.raises(ConfigError, match=r"grounding.toml: providers.citetrail: a plain http URL is refused because SYNAPSE_REQUIRE_TLS=1") as e:
+    with pytest.raises(ConfigError, match=r"grounding.toml: providers.citetrail: a plain http URL is refused: this stack uses mutual TLS") as e:
         from_file(env=env_for(tmp_path, SYNAPSE_REQUIRE_TLS="1"))
+    assert "ground.local" not in str(e.value)
+
+
+def test_a_plain_http_url_is_refused_whenever_the_stack_has_client_certificates(tmp_path, token):
+    write(tmp_path, PLAIN, token)
+    with pytest.raises(ConfigError, match=r"grounding.toml: providers.citetrail: a plain http URL is refused: this stack uses mutual TLS") as e:
+        from_file(env=env_for(tmp_path, TLS_CLIENT_DIR="/x"))
     assert "ground.local" not in str(e.value)
 
 

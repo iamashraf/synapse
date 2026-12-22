@@ -228,8 +228,8 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ) -> 
         if e.url.startswith("https://"):
             if not env.get("TLS_CLIENT_DIR"):
                 raise ConfigError(f"{where}: an https URL needs client certificates (TLS_CLIENT_DIR), and this stack has none")
-        elif require_tls(env):
-            raise ConfigError(f"{where}: a plain http URL is refused because SYNAPSE_REQUIRE_TLS=1")
+        elif require_tls(env) or env.get("TLS_CLIENT_DIR"):   # the bearer and the caller's question must not cross a TLS stack in cleartext
+            raise ConfigError(f"{where}: a plain http URL is refused: this stack uses mutual TLS (TLS_CLIENT_DIR or SYNAPSE_REQUIRE_TLS=1)")
         token = read_secret_file(e.secret_file, entry=f"{path.name} providers.{name}").reveal()
         try:
             client = GroundClient(e.url, token, server_name=e.server_name, peer=e.peer)

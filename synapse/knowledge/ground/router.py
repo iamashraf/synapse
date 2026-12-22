@@ -8,7 +8,7 @@ import logging
 import os
 import time
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -191,6 +191,7 @@ class GroundRouter:
 
     def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic):
         self.providers, self.routes, self.clock = providers, routes, clock
+        self.withdrawn: Callable[[], frozenset[str]] = frozenset   # the ids Synapse has withdrawn: no provider's evidence may name one (contract I3)
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
     def route_for(self, scope: str, tags: set[str]) -> Route:
@@ -205,6 +206,18 @@ class GroundRouter:
         return (p.name, p.index_version, labels_for(ask.tier, ask.agent), ask.as_of,
                 tuple(sorted(p.sent_tags(ask.tag))), ask.cfg.top_k, normal(ask.query).casefold())
 
+    def _screen(self, p: RemoteProvider, result: SearchResult) -> tuple[SearchResult, bool]:
+        """(result, whole). Evidence whose document is withdrawn is dropped, fail closed and loudly: a provider that still serves it is faulty.
+        Nothing left is Unavailable, never a none: it says nothing about the corpus."""
+        gone = self.withdrawn()
+        kept = [(ps, s) for ps, s in result.passages if ps.doc_id not in gone]
+        if len(kept) == len(result.passages):
+            return result, True
+        log.error("ground provider=%s served %d evidence items of withdrawn documents: dropped", p.name, len(result.passages) - len(kept))
+        if not kept:
+            raise Unavailable("withdrawn_evidence")
+        return SearchResult(result.status, result.gate_score, kept), False
+
     async def search(self, ask: Ask, remaining_s: float) -> Served:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises the last Unavailable when nothing in the route answered."""
         route = self._route(ask)
@@ -213,11 +226,13 @@ class GroundRouter:
             p.kick_refresh()   # also when the answer is in the cache: that is how a changed index version is noticed
         start, first_error, last = self.clock(), "-", None
         for i, p in enumerate(chain):
-            if (hit := self._cache.get(self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
-                return Served(hit[1], "cache", first_error)
-            deadline = remaining_s - (self.clock() - start) - GRACE_S
             try:
+                if (hit := self._cache.get(self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
+                    return Served(self._screen(p, hit[1])[0], "cache", first_error)
+                deadline = remaining_s - (self.clock() - start) - GRACE_S
                 result, cacheable = await p.search(ask, min(deadline, p.timeout_s or deadline))
+                result, whole = self._screen(p, result)
+                cacheable = cacheable and whole
             except Unavailable as e:
                 if e.reason == "query_too_long":   # no provider's answer to that, and no outage: the question is refused, never truncated
                     log.info("ground provider=%s refused the query as too long", p.name)

@@ -130,7 +130,7 @@ def test_a_capabilities_body_that_is_too_deep_does_not_end_the_task_silently(fak
 
 # ---- M3: evidence ids are bounded and namespaced ----
 
-def test_an_id_that_collides_with_a_built_in_passage_is_namespaced():
+def test_an_id_is_namespaced_by_the_provider_once():
     g = parse(raw(body(evidence=[ev(id="savings-x#0")])), LABELS, 3, False)
     assert g.result.passages[0][0].passage_id == "fake:savings-x#0"
     assert parse(raw(body(evidence=[ev(id="fake:fees@1")])), LABELS, 3, False).result.passages[0][0].passage_id == "fake:fees@1"

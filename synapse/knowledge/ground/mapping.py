@@ -76,7 +76,7 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Pass
     title, heading, tags = item.get("title", ""), item.get("heading_path", ""), item.get("tags", [])
     if not (isinstance(title, str) and isinstance(heading, str) and isinstance(tags, list) and all(isinstance(t, str) for t in tags)):
         raise Unavailable("schema")
-    # namespaced, so a provider's id can never be a built-in passage's id
+    # namespaced, so two providers' ids never collide in a reply, the cache or the answer record
     return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
                    title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
                    text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS))   # the answer record accepts only the closed tag set

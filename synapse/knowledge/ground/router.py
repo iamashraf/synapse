@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from synapse.knowledge.ground.client import GRACE_S, GroundClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
 from synapse.knowledge.idtokens import normal
-from synapse.knowledge.search import SearchResult
+from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.providers.secrets import read_secret_file

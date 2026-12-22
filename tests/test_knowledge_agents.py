@@ -21,6 +21,7 @@ from livekit.agents import StopResponse, llm
 from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
@@ -411,7 +412,7 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     q = "what loyalty rate on loans for existing customers"
     h = harness(tmp_path, start=ProductsLoans, active="products_loans", verified=verified,
                 responses=[say(q, "We offer a loyalty rate of 4.9 percent [1].")])

@@ -9,7 +9,7 @@ import json
 import pytest
 
 from scripts.eval_retrieval import evaluate, load_questions
-from synapse.knowledge.embed import BgeEmbedder, model_dir
+from synapse.memory.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from test_knowledge_corpus import DOCS, ROOT as KNOWLEDGE

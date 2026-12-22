@@ -8,7 +8,8 @@ from scripts import eval_retrieval
 from scripts.eval_retrieval import (THRESHOLDS, all_gate_scores, choose_method, compare, evaluate, frozen_commit, gate_metrics, is_relevant,
                                     load_questions, retrieval_metrics, tune_gate, wilson)
 from synapse.knowledge import search
-from synapse.knowledge.embed import BgeEmbedder, model_dir
+from synapse.knowledge import result as gate
+from synapse.memory.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import Passage, load_corpus
 from knowledge_fakes import count_words, drop_floor_for_fake_scores, write
@@ -116,7 +117,7 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT sending costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "lost card"},
           {**q("c", kind="out_of_scope"), "question": "cinema listings"}]
@@ -136,7 +137,7 @@ def test_evaluate_reports_counts(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "weather"},
           {**q("c", kind="near_miss"), "question": "lost card insurance"},
@@ -211,14 +212,14 @@ def test_settings_come_from_the_tuning_split(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
     assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)
     signal, threshold = tune_gate(all_gate_scores(real_index, t), t, search.METHOD)
-    assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(search.GATE_THRESHOLD))
+    assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(gate.GATE_THRESHOLD))
 
 
 @pytest.mark.needs_models
 def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
     scores = all_gate_scores(real_index, t)[search.GATE_SIGNAL]
-    chosen = gate_metrics(scores, t, search.GATE_THRESHOLD)
+    chosen = gate_metrics(scores, t, gate.GATE_THRESHOLD)
     assert chosen["false_refusal"] <= THRESHOLDS["false_refusal"]
     values = sorted(set(scores.values()))
     for threshold in ((a + b) / 2 for a, b in zip(values, values[1:])):
@@ -248,7 +249,7 @@ def test_heldout_meets_thresholds(name, limit):
 
 def test_recorded_constants_are_the_shipped_constants():
     assert RESULTS["constants"] == {"METHOD": search.METHOD, "QUERY_INSTRUCTION_ON": search.QUERY_INSTRUCTION_ON,
-                                    "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": search.GATE_THRESHOLD}
+                                    "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": gate.GATE_THRESHOLD}
     assert RESULTS["constants"] == RESULTS["tuning"]["recommended"]
     assert RESULTS["commit"] == "3512ae4e36f694b503e6666c3ba61f673dd4a40c"
 

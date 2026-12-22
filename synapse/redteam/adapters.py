@@ -130,6 +130,7 @@ def knowledge_over(h, corpus_dir: Path, doc: str):
     from contextlib import ExitStack
     from unittest import mock
 
+    from synapse.knowledge import result as gate
     from synapse.knowledge import search
     from synapse.knowledge.app import create_app
     from synapse.knowledge.index import Index
@@ -145,8 +146,8 @@ def knowledge_over(h, corpus_dir: Path, doc: str):
             return {"state": c["state"]}
 
     stack = ExitStack()
-    for name, value in (("METHOD", "fused"), ("GATE_SIGNAL", "cosine_top"), ("GATE_FLOOR", 0.0), ("GATE_THRESHOLD", 0.0)):
-        stack.enter_context(mock.patch.object(search, name, value))
+    for module, name, value in ((search, "METHOD", "fused"), (search, "GATE_SIGNAL", "cosine_top"), (gate, "GATE_FLOOR", 0.0), (gate, "GATE_THRESHOLD", 0.0)):
+        stack.enter_context(mock.patch.object(module, name, value))
     app = create_app(index=Index.build(load_corpus(poison_corpus(corpus_dir, doc), count_words), FakeEmbedder()), callstate=State())
     h.deps.knowledge = KnowledgeClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="general_help",
                                        base_url="http://127.0.0.1:8802", transport=httpx.ASGITransport(app=app))

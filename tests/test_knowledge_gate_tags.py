@@ -10,6 +10,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from knowledge_fakes import FakeEmbedder, count_words
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
@@ -35,8 +36,8 @@ def corpus(tmp_path):
 
 @pytest.fixture
 def client(corpus, monkeypatch):
-    monkeypatch.setattr(search, "GATE_FLOOR", FLOOR)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", FLOOR)
+    monkeypatch.setattr(gate, "GATE_FLOOR", FLOOR)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", FLOOR)
     return TestClient(create_app(index=Index.build(load_corpus(corpus, count_words), FakeEmbedder()), callstate=FakeCallState()))
 
 
@@ -47,18 +48,18 @@ def post(client, query, **kw):
 def test_floor_holds_when_configured_below(client, monkeypatch):
     weak = "savings rate payment"
     assert 0 < post(client, weak)["gate_score"] < FLOOR
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     body = post(client, weak)
     assert body["status"] == "not_in_context" and body["passages"] == []
 
 
 def test_configure_below_floor_fails_loudly_and_above_is_honoured(monkeypatch):
-    monkeypatch.setattr(search, "GATE_FLOOR", FLOOR)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", FLOOR)
+    monkeypatch.setattr(gate, "GATE_FLOOR", FLOOR)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", FLOOR)
     with pytest.raises(ValueError):
-        search.configure_threshold(FLOOR - 0.01)
-    search.configure_threshold(0.9)
-    assert search.effective_threshold() == 0.9
+        gate.configure_threshold(FLOOR - 0.01)
+    gate.configure_threshold(0.9)
+    assert gate.effective_threshold() == 0.9
 
 
 def test_unknown_tag_in_front_matter_fails_the_load(corpus):
@@ -137,20 +138,20 @@ OWNER_FLOOR = 0.65620157122612
 
 
 def test_floor_is_pinned_and_shipped_config_refuses_below_it():
-    assert search.GATE_FLOOR == OWNER_FLOOR
-    assert search.effective_threshold() >= OWNER_FLOOR
+    assert gate.GATE_FLOOR == OWNER_FLOOR
+    assert gate.effective_threshold() >= OWNER_FLOOR
     for low in (0.1, 0.0, -1.0, float("nan"), OWNER_FLOOR - 1e-9):
         with pytest.raises(ValueError):
-            search.configure_threshold(low)
-    assert search.effective_threshold() >= OWNER_FLOOR
+            gate.configure_threshold(low)
+    assert gate.effective_threshold() >= OWNER_FLOOR
 
 
 def test_threshold_at_or_above_floor_works(monkeypatch):
-    monkeypatch.setattr(search, "GATE_THRESHOLD", search.GATE_FLOOR)
-    search.configure_threshold(OWNER_FLOOR)
-    assert search.effective_threshold() == OWNER_FLOOR
-    search.configure_threshold(0.9)
-    assert search.effective_threshold() == 0.9
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", gate.GATE_FLOOR)
+    gate.configure_threshold(OWNER_FLOOR)
+    assert gate.effective_threshold() == OWNER_FLOOR
+    gate.configure_threshold(0.9)
+    assert gate.effective_threshold() == 0.9
 
 
 def test_env_below_floor_stops_startup(monkeypatch):
@@ -165,7 +166,7 @@ def test_env_below_floor_stops_startup(monkeypatch):
 def test_floor_is_not_read_from_env():
     import os, subprocess, sys
     env = {**os.environ, **{k: "0.1" for k in ("KNOWLEDGE_GATE_FLOOR", "GATE_FLOOR", "KNOWLEDGE_FLOOR", "KNOWLEDGE_GATE_THRESHOLD")}}
-    out = subprocess.run([sys.executable, "-c", "from synapse.knowledge import search; print(search.GATE_FLOOR, search.effective_threshold())"],
+    out = subprocess.run([sys.executable, "-c", "from synapse.knowledge import result as gate; print(gate.GATE_FLOOR, gate.effective_threshold())"],
                          env=env, capture_output=True, text=True, check=True).stdout.split()
     assert [float(x) for x in out] == [OWNER_FLOOR, OWNER_FLOOR]
 

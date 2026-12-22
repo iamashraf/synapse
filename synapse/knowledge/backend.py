@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     import numpy as np
 
     from synapse.knowledge.passages import Passage
-    from synapse.knowledge.search import SearchResult
+    from synapse.knowledge.result import SearchResult
 
 
 @runtime_checkable

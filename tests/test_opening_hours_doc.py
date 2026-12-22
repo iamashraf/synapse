@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from synapse.knowledge.embed import DEFAULT_DIR, BgeEmbedder
+from synapse.memory.embed import DEFAULT_DIR, BgeEmbedder
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.search import search

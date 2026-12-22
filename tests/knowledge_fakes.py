@@ -59,5 +59,5 @@ def psg(passage_id: str, heading_path: str = "H", text: str = "x", **kw) -> dict
 
 def drop_floor_for_fake_scores(monkeypatch) -> None:
     """Test-only: FakeEmbedder scores sit far below the owner's hard floor, so fixtures lower it. Never for production paths."""
-    from synapse.knowledge import search
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)
+    from synapse.knowledge import result as gate
+    monkeypatch.setattr(gate, "GATE_FLOOR", 0.0)

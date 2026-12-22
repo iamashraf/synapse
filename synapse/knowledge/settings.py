@@ -38,6 +38,9 @@ def available_embeddings() -> list[str]:
 MAX_TOP_K = 6  # the answer record holds at most 6 passages; the agent's client accepts as many
 
 
+RETIRED_KEYS = frozenset({"citation_required"})   # citations were locked on
+
+
 class RetrievalSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     top_k: int = Field(3, ge=1, le=MAX_TOP_K)
@@ -53,9 +56,9 @@ class RetrievalSettings(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _citation_is_not_a_setting(cls, data):
-        """Files written before citations were locked on still hold the key."""
-        return {k: v for k, v in data.items() if k != "citation_required"} if isinstance(data, dict) else data
+    def _drop_retired_keys(cls, data):
+        """A saved file written before a setting was removed still holds its key; any other unknown key is still an error."""
+        return {k: v for k, v in data.items() if k not in RETIRED_KEYS} if isinstance(data, dict) else data
 
     @model_validator(mode="after")
     def _one_sampler(self):

@@ -7,7 +7,7 @@ from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_score
 from test_answerlog import rec
 
 from synapse.guard import mask_display
-from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
@@ -31,8 +31,8 @@ class Calls:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    monkeypatch.setattr(search, "LOW_CONFIDENCE_MARGIN", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "LOW_CONFIDENCE_MARGIN", 0.0)
     write(tmp_path, "fees", "public", "# Fees\n\n## Cards\n\nA lost card replacement costs five pounds.")
     write(tmp_path, "members", "verified", "# Fees\n\n## Cards\n\nA lost card replacement is free for members.")
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())

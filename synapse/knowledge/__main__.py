@@ -1,6 +1,6 @@
 import os
 
-from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.logsetup import configure_logging
 from synapse.providers.secrets import check_secret_env
 from synapse.knowledge.app import KEEP_WARM_S, create_app
@@ -25,7 +25,7 @@ def main() -> None:
     configure_logging()
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
-        search.configure_threshold(float(value))   # below the hard floor stops startup
+        gate.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()
     app = create_app(keep_warm=KEEP_WARM_S)
     if listeners:

@@ -1,8 +1,9 @@
 """A non-default retrieval profile keeps its embedder and vector cache across rebuilds: a document change embeds only new passages."""
 from knowledge_fakes import FakeEmbedder, count_words, write
 
-from synapse.knowledge import embed, search
+from synapse.knowledge import search
 from synapse.knowledge.app import _build_index
+from synapse.memory import embed
 
 
 def test_profile_rebuild_reuses_the_embedder_and_embeds_only_new_passages(tmp_path, monkeypatch):

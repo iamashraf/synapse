@@ -2,10 +2,12 @@
 import re
 from collections.abc import Callable
 
-from synapse.knowledge.index import STOPWORDS
 from synapse.knowledge.passages import render_units, split_units
 
 PASSAGE_TOKEN_CAP = 160
+STOPWORDS = frozenset(
+    "a an and are at be can do does for from get have how i if in is it me my of on or the there this to what when where which will with you your".split()
+)
 
 
 def _words(text: str) -> set[str]:

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from ground_fakes import FakeProvider, Reply, body, ev
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 
+from synapse.knowledge import result as gate
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
@@ -51,7 +52,7 @@ def env(tmp_path, monkeypatch, fake):
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.3)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.3)
     return Index.build(load_corpus(docs, count_words), FakeEmbedder())
 
 

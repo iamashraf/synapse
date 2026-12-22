@@ -9,13 +9,13 @@ import time
 import pytest
 from ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
-from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import MAX_BODY, GroundClient
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import Passage
-from synapse.knowledge.search import SearchResult
+from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
 
 LABELS = frozenset({"public"})
@@ -71,7 +71,7 @@ def test_verified_label_makes_a_verified_passage():
 def test_low_confidence_and_degraded_sit_at_the_gate():
     for flag in ("low_confidence", "degraded"):
         g = parse(raw(body(**{flag: True})), LABELS, 3, False)
-        assert g.result.gate_score == search.effective_threshold()
+        assert g.result.gate_score == gate.effective_threshold()
     assert not parse(raw(body(degraded=True)), LABELS, 3, False).cacheable
 
 

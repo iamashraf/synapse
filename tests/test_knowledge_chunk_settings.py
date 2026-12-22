@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
@@ -37,7 +38,7 @@ def test_the_default_embedding_is_always_offered_and_a_half_installed_one_is_not
 @pytest.fixture
 def service(tmp_path, monkeypatch):
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     write(tmp_path, "policy", "public", BODY)
     built = []

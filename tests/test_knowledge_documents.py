@@ -636,7 +636,7 @@ class _ModelFree(FakeEmbedder):
 
 def test_withdrawn_not_loaded_after_restart(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from synapse.knowledge import embed
+    from synapse.memory import embed
     for name in ("BgeEmbedder", "TokenCounter"):
         monkeypatch.setattr(embed, name, _ModelFree)
     monkeypatch.setattr(embed, "model_dir", lambda: tmp_path)
@@ -658,7 +658,7 @@ def test_withdrawn_not_loaded_after_restart(tmp_path, monkeypatch):
 def test_a_crash_after_the_move_before_the_rebuild_never_loads_it(tmp_path, monkeypatch):
     """The move is the commit point: once the file is in withdrawn/ (sidecar already beside it) a restart never loads it."""
     from fastapi.testclient import TestClient
-    from synapse.knowledge import embed
+    from synapse.memory import embed
     for name in ("BgeEmbedder", "TokenCounter"):
         monkeypatch.setattr(embed, name, _ModelFree)
     monkeypatch.setattr(embed, "model_dir", lambda: tmp_path)

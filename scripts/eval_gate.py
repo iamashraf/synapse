@@ -47,7 +47,7 @@ BAR = {True: "<=", False: ">="}
 
 
 def _counter():
-    from synapse.knowledge.embed import TokenCounter, model_dir   # the service's own counter: passages trim as they do there
+    from synapse.memory.embed import TokenCounter, model_dir   # the service's own counter: passages trim as they do there
     return TokenCounter(model_dir()).count_tokens
 
 
@@ -64,7 +64,7 @@ def estimate() -> int:
 
 
 def _embedder():
-    from synapse.knowledge.embed import BgeEmbedder, model_dir
+    from synapse.memory.embed import BgeEmbedder, model_dir
     return BgeEmbedder(model_dir())
 
 

@@ -209,7 +209,7 @@ def _crash_state(tmp_path, new_approved: bool, old_moved: bool):
 def _restart(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from synapse.knowledge import embed
+    from synapse.memory import embed
     for name in ("BgeEmbedder", "TokenCounter"):
         monkeypatch.setattr(embed, name, _ModelFree)
     monkeypatch.setattr(embed, "model_dir", lambda: tmp_path)

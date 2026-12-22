@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 import synapse.knowledge.__main__ as main_module
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.app import KEEP_WARM_S, HttpCallState, create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
@@ -41,7 +42,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.3)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.3)
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     return TestClient(create_app(index=index, callstate=FakeCallState()))
 
@@ -76,7 +77,7 @@ def test_long_passage_is_trimmed_to_the_cap(tmp_path, monkeypatch):
     filler = " ".join(f"Filler sentence number {i} about nothing." for i in range(60))
     write(tmp_path, "fees", "public", f"# Fees\n## Abroad\n{filler} A SWIFT payment costs £20.")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder()),
                               callstate=FakeCallState(), count_tokens=count_words))
     p = post(c, "u", "SWIFT payment", "unverified").json()["passages"][0]
@@ -88,7 +89,7 @@ def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
     (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\napproved_by: compliance\neffective_date: 2026-01-01\n---\n# Fees (2025, superseded)\n## Abroad\n"
                                            "A SWIFT payment cost £25.")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=FakeCallState()))
     labels = {p["passage_id"]: p["superseded_by"] for p in post(c, "u", "SWIFT payment", "unverified").json()["passages"]}
     assert labels == {"fees#0": None, "fees-2025#0": "fees"}
@@ -279,7 +280,7 @@ def test_http_callstate_bad_body_is_connection_error():
 def test_unreachable_callstate_answers_503_quickly(tmp_path, monkeypatch, clock_bound):
     write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     c = TestClient(create_app(index=index, callstate=HttpCallState("http://127.0.0.1:1")))
     start = time.perf_counter()
@@ -390,17 +391,17 @@ def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
     assert seen == [["SWIFT payment fee"]]
 
 
-@pytest.mark.parametrize("status,score,low", [("ok", search.GATE_THRESHOLD + 0.01, True), ("ok", search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN + 0.01, False),
-                                              ("not_in_context", search.GATE_THRESHOLD - 0.1, False)])
+@pytest.mark.parametrize("status,score,low", [("ok", gate.GATE_THRESHOLD + 0.01, True), ("ok", gate.GATE_THRESHOLD + gate.LOW_CONFIDENCE_MARGIN + 0.01, False),
+                                              ("not_in_context", gate.GATE_THRESHOLD - 0.1, False)])
 def test_low_confidence_is_a_thin_pass_only(status, score, low):
     from synapse.knowledge.app import response_body
-    assert search.LOW_CONFIDENCE_MARGIN == 0.05
-    assert response_body(search.SearchResult(status, score, []), "q", count_words)["low_confidence"] is low
+    assert gate.LOW_CONFIDENCE_MARGIN == 0.05
+    assert response_body(gate.SearchResult(status, score, []), "q", count_words)["low_confidence"] is low
 
 
 def _http_app(tmp_path, transport):

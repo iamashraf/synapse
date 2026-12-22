@@ -267,7 +267,7 @@
 "tests/test_knowledge_docparse.py": 0.3,
 "tests/test_knowledge_documents.py": 22.7,
 "tests/test_knowledge_editions.py": 19.5,
-"tests/test_knowledge_embed.py": 1.5,
+"tests/test_memory_embed.py": 1.5,
 "tests/test_knowledge_eval.py": 25.5,
 "tests/test_knowledge_filler.py": 8.1,
 "tests/test_knowledge_gate_tags.py": 0.5,

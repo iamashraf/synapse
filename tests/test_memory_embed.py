@@ -7,9 +7,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
-from synapse.knowledge.embed import QUERY_INSTRUCTION, BgeEmbedder, model_dir
 from scan_roots import KNOWLEDGE, package_files
+
+from synapse.memory.embed import QUERY_INSTRUCTION, BgeEmbedder, model_dir
 
 ROOT = Path(__file__).resolve().parent.parent
 HUB_CALLS = re.compile(r"from_pretrained|hf_hub_download|snapshot_download|huggingface_hub")
@@ -81,7 +81,7 @@ def test_model_dir_reads_env_at_call_time(monkeypatch, tmp_path):
 
 
 def test_offline_and_telemetry_settings_in_process():
-    code = ("import os, sys; import synapse.knowledge.embed; "
+    code = ("import os, sys; import synapse.memory.embed; "
             "print(os.environ.get('HF_HUB_OFFLINE'), os.environ.get('TOKENIZERS_PARALLELISM'), "
             "os.environ.get('ORT_DISABLE_TELEMETRY'), 'huggingface_hub' in sys.modules)")
     env = {k: v for k, v in os.environ.items() if k not in {"HF_HUB_OFFLINE", "TOKENIZERS_PARALLELISM", "ORT_DISABLE_TELEMETRY"}}
@@ -90,7 +90,7 @@ def test_offline_and_telemetry_settings_in_process():
 
 
 def test_no_hub_calls_in_source():
-    sources = package_files(KNOWLEDGE)
+    sources = package_files(KNOWLEDGE) + [ROOT / "synapse" / "memory" / "embed.py"]   # the embedder moved out of the knowledge package
     eval_script = ROOT / "scripts" / "eval_retrieval.py"
     sources += [eval_script] if eval_script.exists() else []
     hits = [f"{p.relative_to(ROOT)}:{n}" for p in sources for n, line in enumerate(p.read_text().splitlines(), 1) if HUB_CALLS.search(line)]

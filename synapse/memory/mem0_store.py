@@ -63,7 +63,7 @@ class NoLLM(LLMBase):
 
 
 class BgeAdapter(EmbeddingBase):
-    """Our embedder (synapse/knowledge/embed.py's interface) as Mem0's: a search is a query (bge query prefix), an add or
+    """Our embedder (synapse/memory/embed.py's interface) as Mem0's: a search is a query (bge query prefix), an add or
     update is a passage. `passage` makes a search embed its text as a passage too (the near-duplicate check)."""
 
     def __init__(self, inner, dims: int = DIMS):

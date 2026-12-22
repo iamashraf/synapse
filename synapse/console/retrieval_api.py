@@ -34,8 +34,8 @@ class SettingsIn(RetrievalSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def _citation_is_not_a_setting(cls, data):
-        return data  # the API refuses the key; only an old settings file may still hold it
+    def _drop_retired_keys(cls, data):
+        return data  # the API refuses a retired key; only an old settings file may still hold one
 
 
 def build_router(cfg: RetrievalConfig) -> APIRouter:

@@ -151,7 +151,7 @@ def test_no_cache_builds_as_before(bank):
 
 
 def test_model_id_covers_the_model_files_and_is_none_without_them(tmp_path):
-    from synapse.knowledge.embed import model_id
+    from synapse.memory.embed import model_id
     assert model_id(tmp_path) is None
     (tmp_path / "model.onnx").write_bytes(b"m1")
     (tmp_path / "tokenizer.json").write_bytes(b"t")
@@ -164,7 +164,7 @@ def test_the_service_approve_and_withdraw_embed_only_the_changed_document(tmp_pa
     """The production wiring (_build_index): an approve embeds the new document's passages only, and a restart reuses the file."""
     import base64
     from fastapi.testclient import TestClient
-    from synapse.knowledge import embed
+    from synapse.memory import embed
     from synapse.knowledge.app import create_app
 
     seen: list[str] = []

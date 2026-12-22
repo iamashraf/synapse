@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.evals.stats import wilson  # noqa: E402,F401  (moved to synapse.evals.stats; tests import it from here)
+from synapse.knowledge import result as verdict  # noqa: E402
 from synapse.knowledge import search  # noqa: E402
 from synapse.knowledge.index import Index  # noqa: E402
 from synapse.knowledge.passages import Passage, load_corpus  # noqa: E402
@@ -158,12 +159,12 @@ def evaluate(index: Index, qs: list[dict]) -> dict:
     """Score the constants in search.py: ranking metrics, gate metrics, a per-kind breakdown and p50 latency."""
     rankings = {q["id"]: [p for p, _ in search.rank(index, q["question"], TIER, 10)] for q in _answerable(qs)}
     scores = {q["id"]: search.gate_score(index, q["question"], TIER, search.GATE_SIGNAL) for q in qs}
-    report = {**retrieval_metrics(rankings, qs), **gate_metrics(scores, qs, search.GATE_THRESHOLD), "n": len(qs)}
+    report = {**retrieval_metrics(rankings, qs), **gate_metrics(scores, qs, verdict.GATE_THRESHOLD), "n": len(qs)}
     report["by_kind"] = {}
     by_id = {q["id"]: q for q in qs}
     for kind in KINDS:
         sub = [q for q in qs if q["kind"] == kind]
-        row = {"n": len(sub), "refused": _rate([scores[q["id"]] < search.GATE_THRESHOLD for q in sub])}
+        row = {"n": len(sub), "refused": _rate([scores[q["id"]] < verdict.GATE_THRESHOLD for q in sub])}
         if kind not in UNANSWERABLE:
             row.update(retrieval_metrics(rankings, sub))
             row["misses_at_3"] = [q["id"] for q in sub if retrieval_metrics(rankings, [q])["recall_at_3"] < 1]
@@ -180,7 +181,7 @@ def evaluate(index: Index, qs: list[dict]) -> dict:
         timings.append((time.perf_counter() - start) * 1000)
     report["p50_search_ms"] = round(statistics.median(timings), 2)
     report["counts"] = {"recall_at_3": [round(report["recall_at_3"] * len(_answerable(qs))), len(_answerable(qs))],
-                        **gate_counts(scores, qs, search.GATE_THRESHOLD)}
+                        **gate_counts(scores, qs, verdict.GATE_THRESHOLD)}
     return report
 
 
@@ -223,7 +224,7 @@ def tuning_run(index: Index, qs: list[dict]) -> dict:
 
 
 def _build() -> tuple[Index, float]:
-    from synapse.knowledge.embed import BgeEmbedder, model_dir   # the embedder stays for this script whatever ships
+    from synapse.memory.embed import BgeEmbedder, model_dir   # the embedder stays for this script whatever ships
     bge = BgeEmbedder(model_dir())
     start = time.perf_counter()
     index = Index.build(load_corpus(DOCS, bge.count_tokens), bge)
@@ -256,7 +257,7 @@ def main(argv: list[str]) -> int:
     status = 0
     if args.split == "heldout":
         current = {"METHOD": search.METHOD, "QUERY_INSTRUCTION_ON": search.QUERY_INSTRUCTION_ON,
-                   "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": search.GATE_THRESHOLD}
+                   "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": verdict.GATE_THRESHOLD}
         report = evaluate(index, [q for q in qs if q["split"] == "heldout"])
         out.update({"commit": commit, "constants": current, "heldout": report, "thresholds": THRESHOLDS, "missed": misses(report)})
         print("constants:", json.dumps(current))

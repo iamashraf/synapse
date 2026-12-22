@@ -30,6 +30,7 @@ from synapse.ids import HEX32 as ANSWER_ID
 from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
@@ -305,7 +306,7 @@ def _tier(body_tier: str, state: str) -> str:
     return "verified" if body_tier == state_tier == "verified" else "unverified"
 
 
-def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP,
+def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP,
                   settings: RetrievalSettings = RetrievalSettings()) -> dict:
     """The /search answer: each passage trimmed to `cap` tokens around the query."""
     passages = []
@@ -316,7 +317,7 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
             "settings": settings.model_kwargs(),
-            "low_confidence": result.status == "ok" and result.gate_score < max(search.effective_threshold(), settings.min_score or 0.0) + search.LOW_CONFIDENCE_MARGIN}
+            "low_confidence": result.status == "ok" and result.gate_score < max(gate.effective_threshold(), settings.min_score or 0.0) + gate.LOW_CONFIDENCE_MARGIN}
 
 
 def answer_view(a: dict, full: bool) -> dict:
@@ -356,7 +357,7 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index], Ca
         if not search.needs_embedder():
             return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved))
         return Index.build(load_corpus(docs, tool.count_tokens, tokens, overlap, extra=approved), tool, cache=cache)
-    from synapse.knowledge import embed   # a missing model file stops startup
+    from synapse.memory import embed   # a missing model file stops startup
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
         # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
@@ -536,7 +537,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
         return scope, current_settings().get(scope, RetrievalSettings())
 
-    def builtin_search(ask: ground_router.Ask) -> search.SearchResult:
+    def builtin_search(ask: ground_router.Ask) -> gate.SearchResult:
         return index_for(ask.cfg).search(ask.query, ask.tier, ask.tag, ask.scope, ask.cfg.top_k, ask.cfg.method, ask.cfg.min_score)
 
     ground = ground_router.from_env(builtin_search)   # None unless KNOWLEDGE_GROUND_URL is set: then every path below is as it was
@@ -567,7 +568,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         return await run_in_threadpool(answer_body, body, state, started, scope, cfg, served.result, None, served)   # trimming tokenizes the evidence
 
-    def answer_body(body: SearchBody, state: dict, started: float, scope: str, cfg: RetrievalSettings, result: search.SearchResult,
+    def answer_body(body: SearchBody, state: dict, started: float, scope: str, cfg: RetrievalSettings, result: gate.SearchResult,
                     live: KnowledgeBackend | None, served: ground_router.Served | None = None):
         """The /search answer. No live index (the provider layer served it): no semantic answer cache, which needs its embedder."""
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,

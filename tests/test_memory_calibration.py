@@ -5,7 +5,7 @@ distinct pairs (debit vs credit card, petrol station vs supermarket) up to 0.887
 relevant fact scored 0.816-0.826 for its question, unrelated facts 0.366-0.622."""
 import pytest
 
-from synapse.knowledge.embed import DEFAULT_DIR, BgeEmbedder
+from synapse.memory.embed import DEFAULT_DIR, BgeEmbedder
 from synapse.memory.app import NEAR_DUP, RECALL_MIN
 from synapse.memory.mem0_store import Mem0Store
 

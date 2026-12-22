@@ -9,15 +9,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from synapse.knowledge.passages import SHARED, Passage
+from synapse.knowledge.trim import STOPWORDS
 
 if TYPE_CHECKING:
-    from synapse.knowledge.embed import Embedder
+    from synapse.memory.embed import Embedder
     from synapse.knowledge.vectorcache import VectorCache
 
 TIER_AUDIENCES = {"unverified": ("public",), "verified": ("public", "verified")}
-STOPWORDS = frozenset(
-    "a an and are at be can do does for from get have how i if in is it me my of on or the there this to what when where which will with you your".split()
-)
 
 
 def match_expression(query: str) -> str:

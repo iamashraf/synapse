@@ -9,9 +9,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from synapse.knowledge import search
 from synapse.knowledge.passages import DOMAIN_TAGS, Passage
-from synapse.knowledge.search import SearchResult
+from synapse.knowledge.result import SearchResult, effective_threshold
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
 TRANSIENT = frozenset({"deadline", "step_limit"})   # a none that says nothing about the corpus
@@ -119,5 +118,5 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
     if len({p.passage_id for p in passages}) != len(passages):
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human
-    score = search.effective_threshold() if degraded or low else 1.0
+    score = effective_threshold() if degraded or low else 1.0
     return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded)

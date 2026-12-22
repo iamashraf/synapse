@@ -1,4 +1,5 @@
 """Scoped indexes and the per-agent retrieval settings."""
+import json
 import os
 
 import pytest
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 from synapse.knowledge import search
+from synapse.knowledge import result as gate
 from synapse.knowledge.app import create_app
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.index import Index
@@ -69,7 +71,7 @@ def test_shared_text_is_embedded_once(scoped):
 
 def test_search_scope_reaches_the_gate_and_the_ranking(tmp_path, monkeypatch):
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     index = Index.build(corpus(tmp_path), FakeEmbedder())
     r = search.search(index, "loans team representative rate", "unverified", scope="cards")
     assert "loans-only#0" not in ids(r.passages)
@@ -78,17 +80,17 @@ def test_search_scope_reaches_the_gate_and_the_ranking(tmp_path, monkeypatch):
 def test_floor_holds_through_search_when_threshold_is_configured_below_it(tmp_path, monkeypatch):
     """The gate must use effective_threshold(), not the raw GATE_THRESHOLD, or a threshold below the floor lets weak matches through."""
     index = Index.build(corpus(tmp_path), FakeEmbedder())
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     q = "rate"
     r = search.search(index, q, "unverified", scope="loans")
-    assert 0 < r.gate_score < search.GATE_FLOOR and r.status == "not_in_context" and not r.passages
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)
+    assert 0 < r.gate_score < gate.GATE_FLOOR and r.status == "not_in_context" and not r.passages
+    monkeypatch.setattr(gate, "GATE_FLOOR", 0.0)
     assert search.search(index, q, "unverified", scope="loans").status == "ok"
 
 
 def test_tagged_gate_keeps_the_scope(tmp_path, monkeypatch):
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     pas = [Passage("a#0", "a", "A", "A", "public", "loans team representative rate", tags=("lending",), scope="loans"),
            Passage("b#0", "b", "B", "B", "public", "complaint answered eight weeks", tags=("service",))]
     index = Index.build(pas, FakeEmbedder())
@@ -126,7 +128,7 @@ def test_settings_file_loads_and_validates(tmp_path):
 
 def _client(tmp_path, monkeypatch, settings):
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    monkeypatch.setattr(gate, "GATE_THRESHOLD", 0.0)
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     return TestClient(create_app(index=Index.build(corpus(tmp_path), FakeEmbedder()), callstate=FakeCallState(), settings=settings))
@@ -174,6 +176,15 @@ def test_an_uncited_answer_is_always_refused():
 def test_an_old_settings_file_that_turned_citations_off_still_loads():
     assert RetrievalSettings(top_k=2, citation_required=False).model_dump() == {"top_k": 2, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "chunk_tokens": 320, "chunk_overlap": 60,
                                                                        "embedding": "bge-small-en-v1.5", "answer_cache": True, "cache_similarity": 0.95}
+
+
+def test_a_saved_file_with_a_retired_key_loads_and_an_unknown_key_does_not(tmp_path):
+    f = tmp_path / "knowledge_settings.json"
+    f.write_text(json.dumps({"general_help": {"top_k": 2, "citation_required": False}}))
+    assert load_settings(f) == {"general_help": RetrievalSettings(top_k=2)}
+    f.write_text(json.dumps({"general_help": {"top_k": 2, "never_a_setting": 1}}))
+    with pytest.raises(ValidationError):
+        load_settings(f)
 
 
 def _file_client(tmp_path, monkeypatch, body):

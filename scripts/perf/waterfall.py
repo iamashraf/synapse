@@ -20,7 +20,7 @@ MIN_N, MIN_N90 = 30, 10  # a p95 under 30 turns, a p90 under 10, is the maximum:
 GAP_S = 0.4  # s of caller-side quiet that separates two loud runs
 NEAR_S = 0.4  # how far a caller onset may sit from the worker's answer start, offset-corrected, to be taken as it
 SKEW_S = 0.05  # a cross-clock leg below -SKEW_S means the clocks disagree
-STAGE_ORDER = ("input_lag", "eot_wait", "stt", "retrieval", "tool", "hook", "llm", "to_tts", "tts_ttfb", "tts_to_play", "to_caller")
+STAGE_ORDER = ("input_lag", "eot_wait", "stt", "retrieval", "tool", "hook", "llm", "to_tts", "tts_ttfb", "tts_to_play", "other_speech", "to_caller")
 MARKS = ("vad_end", "commit", "hook_end", "retr_start", "retr_end", "llm_req", "first_token", "tts_req", "tts_byte", "server_audio",
          "filler", "answer")
 
@@ -86,13 +86,16 @@ def _onset(turn, ans, first, srv0):
 
 
 def _model_and_tts(spans, ans, srv0):
-    """(live model requests, the one feeding the answer, the answer's TTS request): cancelled requests are neither."""
+    """(live model requests, the one feeding the answer, the answer's TTS request): cancelled requests are neither. A feeder
+    with no first token leaves the TTS request unknown (None): any earlier one may be a filler's."""
     end = ans["s"] if ans else srv0
     llms = [x for x in spans if x["n"] == "llm" and not x["a"].get("cancelled")]
     feeder = next((x for x in reversed(llms) if x["s"] <= end), None)
     token = _token(feeder) if feeder else None
     ttss = [x for x in spans if x["n"] == "tts" and x["s"] <= end]
-    cand = [x for x in ttss if token is None or x["s"] >= token] if feeder else ttss[-1:]
+    if feeder and token is None:
+        return llms, feeder, None
+    cand = [x for x in ttss if x["s"] >= token] if feeder else ttss[-1:]
     return llms, feeder, cand[0] if cand else None
 
 
@@ -130,6 +133,9 @@ def _stages(turn, parts):
     if tts is not None and byte is not None:
         claim("tts_ttfb", tts["s"], byte)
         claim("tts_to_play", byte, hi)
+    for x in spans:  # the speech of earlier lines (a transfer line, a filler) and its synthesis hold their time too
+        if (x["n"] == "tts" and x is not tts) or (x["n"] == "playout" and x is not ans):
+            claim("other_speech", x["s"], x["e"])
     residual = (hi - lo) - sum(out.values())
     out["input_lag"] = lo - turn["t_stop"]
     out["to_caller"] = parts["target"] - hi
@@ -158,7 +164,8 @@ def annotate(turn):
     rel = lambda v: None if v is None else round(v - t_stop, 3)  # noqa: E731
     skew = min(stages["input_lag"], stages["to_caller"]) < -SKEW_S
     turn["wf"] = {"t_stop": t_stop, "marks": {k: rel(v) for k, v in _marks(turn, parts).items()}, "stages": stages, "residual": residual,
-                  "answer_src": src, "skew": skew}
+                  "answer_src": src, "skew": skew,
+                  "no_token": parts["feeder"] is not None and _token(parts["feeder"]) is None}
     turn["answer_start"], turn["filler_start"], turn["residual"] = rel(answer), rel(parts["fill"] and turn["t_first"]), residual
 
 
@@ -174,22 +181,11 @@ def _row(name, rows, key):
     return f"| {name} | {_cell(xs, 50)} | {p90} | {p95} | {len(xs)} |"
 
 
-def delay_arm(env, turns):
-    """The provider delay arm as declared (PERF_PROVIDER_DELAY_S) and whether the observed retrieval stage bears it out: the
-    label alone applies no sleep, so a retrieval p50 under the declared delay marks the arm unverified."""
+def delay_arm(env):
+    """The provider delay arm as declared (PERF_PROVIDER_DELAY_S). The provider contract carries no field saying what delay
+    it applied, and a retrieval time says nothing (a real search takes longer than the delay anyway), so it is never verified."""
     raw = env.get("PERF_PROVIDER_DELAY_S")
-    if not raw:
-        return "none declared"
-    try:
-        declared = float(raw)
-    except ValueError:
-        return f"declared {raw}, UNVERIFIED: not a number"
-    seen = pct([t["wf"]["stages"]["retrieval"] for t in turns if "retrieval" in t["wf"]["stages"]], 50)
-    if seen is None:
-        return f"declared {declared:g} s, UNVERIFIED: no retrieval stage observed (arm unverified)"
-    if seen < declared:
-        return f"declared {declared:g} s, UNVERIFIED: retrieval p50 {seen:.2f} s is below it (arm unverified)"
-    return f"declared {declared:g} s, verified (retrieval p50 {seen:.2f} s)"
+    return f"declared {raw} s, not applied (provider does not report)" if raw else "none declared"
 
 
 def section(res):
@@ -202,11 +198,13 @@ def section(res):
                 "read). Run `analyze` again with Langfuse up; the report then has it.\n")
     fast, hld = split(res)
     skewed = [t for t in turns if t["wf"]["skew"]]
-    L = ["", "## Waterfall", f"Commit: {(res.get('meta') or {}).get('git') or 'not recorded'}. Provider delay arm: {delay_arm(res.get('env') or {}, turns)}.",
+    L = ["", "## Waterfall", f"Commit: {(res.get('meta') or {}).get('git') or 'not recorded'}. Provider delay arm: {delay_arm(res.get('env') or {})}.",
          f"Held turns: {len(hld)} of {len(fast) + len(hld)} ({len(hld) / max(1, len(fast) + len(hld)):.0%}); turns with a waterfall: {len(turns)}."]
     if skewed:
         L.append(f"WARNING: Clock skew suspected in {len(skewed)} of {len(turns)} turns (a cross-clock leg is negative, marked skew below): "
                  "input_lag and to_caller are unreliable alone, their sum is not.")
+    if no_token := [t for t in turns if t["wf"]["no_token"]]:
+        L.append(f"WARNING: answering model request had no first_token_s in {len(no_token)} of {len(turns)} turns: its TTS stages are skipped.")
     L += ["Seconds from the caller's last sample. e2e_client = first loud audio (a filler counts). answer_start = first audio after the "
           "filler/answer boundary (answer == e2e_client when no filler). residual = time in the worker's window no span holds. "
           "p90 needs n >= 10 and p95 n >= 30 per class.", "", "### Per class", "| class / measure | p50 | p90 | p95 | n |", "|---|---|---|---|---|"]

@@ -112,7 +112,7 @@ def test_p95_is_not_printed_under_30_turns_and_is_with_30():
 
 def test_the_report_names_the_arm_the_held_share_and_the_delay_arm():
     r = waterfall.section(step())
-    assert "Provider delay arm: declared 0.2 s, verified (retrieval p50 1.80 s)" in r and "Held turns: 2 of 32 (6%)" in r and "Commit: abc1234" in r
+    assert "Provider delay arm: declared 0.2 s, not applied (provider does not report)" in r and "Held turns: 2 of 32 (6%)" in r and "Commit: abc1234" in r
     assert "Provider delay arm: none declared" in waterfall.section({**step(), "env": {}})
     assert "Arm env" not in r  # core.step_report prints it
 
@@ -212,11 +212,29 @@ def test_a_cancelled_model_request_sets_no_mark():
     assert t["wf"]["marks"]["llm_req"] == pytest.approx(.70) and t["wf"]["marks"]["first_token"] == pytest.approx(1.10)
 
 
-def test_a_declared_provider_delay_is_verified_against_the_observed_retrieval():
-    low = step()
-    for t in low["turns"]:
-        if t["class"] == "knowledge":
-            t["wf"]["stages"]["retrieval"] = 0.05
-    assert "declared 0.2 s, UNVERIFIED: retrieval p50 0.05 s is below it" in waterfall.section(low)
-    none = step(n_know=0)
-    assert "declared 0.2 s, UNVERIFIED: no retrieval stage observed" in waterfall.section(none)
+def test_a_declared_provider_delay_is_never_verified_from_a_p50_comparison():
+    r = waterfall.section(step())  # a natural 1.8 s search is above the 0.2 s declared: that proves nothing
+    assert "declared 0.2 s, not applied (provider does not report)" in r and "verified" not in r.replace("not verified", "")
+    assert "Provider delay arm: none declared" in waterfall.section({**step(), "env": {}})
+
+
+def test_a_hand_off_turns_transfer_line_is_its_own_stage_not_residual():
+    b = 600.0
+    t = {"call": 5, "turn": 0, "class": "handoff", "t_stop": b, "t_first": b + 1.9, "vad_end": b + .05, "segments": [b + 1.9, b + 5.02],
+         "spans": [sp("eot_wait", b + .05, b + .5), sp("turn_hook", b + .5, b + .6), sp("llm", b + .6, b + 1.4, first_token_s=0.3),
+                   sp("tool transfer", b + 1.4, b + 1.6), sp("tts", b + 1.6, b + 1.8, ttfb_s=0.1),
+                   sp("playout", b + 1.8, b + 3.6, answer=True, line="transfer"), sp("llm", b + 3.6, b + 4.4, first_token_s=0.5),
+                   sp("tts", b + 4.5, b + 4.7, ttfb_s=0.2), sp("playout", b + 4.9, b + 6.0, answer=True)]}
+    waterfall.annotate(t)
+    assert t["residual"] == pytest.approx(0, abs=1e-6) and t["wf"]["stages"]["other_speech"] == pytest.approx(2.0)
+    assert t["wf"]["marks"]["tts_req"] == pytest.approx(4.5)
+
+
+def test_an_answering_request_without_a_first_token_skips_the_tts_stages_with_a_warning():
+    t = plain()
+    t["spans"][4] = sp("llm", 100.70, 101.40)  # no first_token_s
+    t["spans"].insert(0, sp("tts", 100.20, 100.30, ttfb_s=0.05))  # a filler's request
+    waterfall.annotate(t)
+    st = t["wf"]["stages"]
+    assert not {"to_tts", "tts_ttfb", "tts_to_play"} & set(st) and t["wf"]["marks"]["tts_req"] is None and t["wf"]["no_token"] is True
+    assert "answering model request had no first_token_s in 1 of 1 turns" in waterfall.section({"label": "s", "turns": [t]})

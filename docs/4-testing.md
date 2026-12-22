@@ -257,7 +257,7 @@ Comparing arms of one setting:
 - Two bases add an A/A check. A result is "within A/A noise" when its band includes 0 or it is smaller than the A/A difference.
 - `--assume KEY=VAL` fills env for old runs that recorded none.
 - Read an arm on the stage it changes. Do not use class p50 `e2e_client` as the decision metric.
-- A provider delay arm (the provider sleeps before it answers): set `PERF_PROVIDER_DELAY_S` in the run's env, or pass `--arm PERF_PROVIDER_DELAY_S=0.2`. The report prints it. Nothing in this repo applies the sleep: the provider must read the key. The report therefore prints the delay as declared and checks it against the observed retrieval stage: "verified" when the retrieval p50 is at least the delay, "UNVERIFIED (arm unverified)" when it is below or no retrieval was seen.
+- A provider delay arm (the provider sleeps before it answers): set `PERF_PROVIDER_DELAY_S` in the run's env, or pass `--arm PERF_PROVIDER_DELAY_S=0.2`. The report prints it. Nothing in this repo applies the sleep: the provider must read the key. The provider reports no applied delay, and a retrieval time cannot show one, so the report prints "declared X s, not applied (provider does not report)" and never "verified". Speech of earlier lines (transfer line, fillers) is the `other_speech` stage.
 
 The report ends with a per-turn waterfall (`scripts/perf/waterfall.py`):
 

@@ -144,9 +144,6 @@ class Grounding:
 
     async def on_exit(self) -> None:
         self._spec.reset()
-        if self._spoken is not None:
-            self._spoken.task.cancel()
-            self._spoken = None
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
@@ -405,6 +402,8 @@ class Grounding:
     def _may_search_early(self, raw: str) -> bool:
         """The final transcript's search: only where the turn's own early search would start for the same words."""
         deps: CallDeps = self.session.userdata
+        if (engine := getattr(deps, "engine", None)) is not None and engine.may_take():  # a collect step's answer never leaves
+            return False
         return self.agent.may_search_early(raw, deps) and self._worth_early(raw, self._closes and getattr(deps, "closing", "") == "asked")
 
     def transcribed(self, text: str) -> None:
@@ -428,7 +427,7 @@ class Grounding:
         self._early = new_message.id, task, asyncio.get_running_loop().time(), "commit"
         return task
 
-    def turn_start(self, new_message) -> None:
+    def turn_start(self, new_message) -> asyncio.Task | None:
         raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
         try:
@@ -436,9 +435,10 @@ class Grounding:
         except RuntimeError:
             answering = False
         self._heard = raw, answering
-        if self._spoken is not None:  # a turn dropped before the screen never took it
-            self._spoken.task.cancel()
-        self._spoken = self._spec.take(raw, self._topic)
+        self._spoken, outcome = self._spec.take(raw, self._topic)
+        if outcome != "none":  # ids only: the hit rate of the search begun on the transcript
+            log.info(json.dumps({"event": "knowledge_spec", "call_id": self.session.userdata.call_id, "agent": self.label, "outcome": outcome}))
+        return self._spoken.task if self._spoken else None  # a turn dropped before screened takes it cancels it
 
     async def before_turn(self, turn_ctx, new_message) -> None:
         try:

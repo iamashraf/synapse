@@ -23,32 +23,41 @@ def _read(task: asyncio.Task) -> None:
         task.exception()  # an unused search's error is not "never retrieved"; the turn that uses it logs it
 
 
+MAX_STARTS = 2  # per turn: a caller who pauses mid-question costs one replaced search, then the commit searches as before
+
+
 class Speculation:
-    """At most one search in flight: each final transcript replaces the last one's search with one for the whole text so far."""
+    """At most one search in flight: each final transcript replaces the last one's search with one for the whole text so
+    far, up to MAX_STARTS a turn. Every search costs the knowledge service a call-state read, so a turn never makes more."""
 
     def __init__(self, may: Callable[[str], bool], search: Callable[[str], Coroutine]):
         self._may, self._search = may, search
         self._text = ""
         self._live: Started | None = None
+        self._starts = 0
 
     def transcribed(self, text: str, topic: str) -> None:
         # joined as the library joins a turn's finals (audio_recognition: transcript += f" {t}", then lstrip)
         self._text = f"{self._text} {text}".lstrip()
         self.cancel()
-        if self._may(self._text):
+        if self._starts < MAX_STARTS and self._may(self._text):
+            self._starts += 1
             task = asyncio.create_task(self._search(self._text))
             task.add_done_callback(_read)
             self._live = Started(self._text, topic, task, asyncio.get_running_loop().time())
 
-    def take(self, text: str, topic: str) -> Started | None:
-        """At the commit: the search for exactly this text and topic, or None (any other is cancelled). The next turn starts empty."""
-        live, self._live, self._text = self._live, None, ""
+    def take(self, text: str, topic: str) -> tuple[Started | None, str]:
+        """At the commit: the search for exactly this text and topic, or None (any other is cancelled), and the outcome:
+        kept, changed (other words or topic), dropped (started, then capped or gated) or none (none started).
+        The next turn starts empty."""
+        live, starts = self._live, self._starts
+        self._live, self._text, self._starts = None, "", 0
         if live is None:
-            return None
+            return None, "dropped" if starts else "none"
         if live.text == text and live.topic == topic and not live.task.cancelled():
-            return live
+            return live, "kept"
         live.task.cancel()
-        return None
+        return None, "changed"
 
     def cancel(self) -> None:
         if self._live is not None:

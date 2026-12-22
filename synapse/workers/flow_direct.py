@@ -405,6 +405,10 @@ class DirectEngine:
             except Exception as e:
                 log.warning("call %s: flow post failed: %s", self.client.call_id, type(e).__name__)
 
+    def may_take(self) -> bool:
+        """A collect step waits or is about to ask: the caller's next words may be the step's, which only the classifier hears."""
+        return not self._stopped and (self.realiser.listening or (self.view is not None and self.view.type == "collect"))
+
     def turn_completed(self, text: str | None = None) -> bool:
         """A caller turn ended: counted in call-state, in order, never awaited on the reply path. With the caller's
         words, a waiting collect step takes them (True: the model gets no reply for this turn). The words go to the

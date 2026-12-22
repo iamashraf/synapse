@@ -703,14 +703,13 @@ class SynapseAgent(Agent):
 
     @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message):
-        for hook in self._hooks.get("turn_start", ()):
-            hook(new_message)
+        begun = [t for hook in self._hooks.get("turn_start", ()) if (t := hook(new_message)) is not None]
         try:
             await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
             for hook in self._hooks.get("before_turn", ()):
                 await hook(turn_ctx, new_message)
         finally:
-            for task in self._early:  # done once a hook used it; a dropped turn's search is stopped here
+            for task in (*begun, *self._early):  # done once a hook used it; a dropped turn's search is stopped here
                 task.cancel()
 
     async def _sync_policy(self) -> dict | Exception | None:

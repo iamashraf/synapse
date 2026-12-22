@@ -10,6 +10,7 @@ from synapse.studio import catalogue
 
 # facts: async, returns data for the caller-data block (untrusted); each hook quotes or checks its own text. rules: sync, returns code constants only, for the system text.
 # screened: sync, on a turn the screen passed, before the record read; may return a task the turn cancels if it goes unused.
+# turn_start: sync, first on every caller turn; may return a task the turn cancels if it goes unused.
 # transcribed: sync, each non-empty final transcript of the agent's own STT, before the turn commits; must not block.
 HOOKS = frozenset({"facts", "rules", "turn_start", "screened", "before_turn", "llm_node", "on_enter", "on_exit", "transcribed"})
 

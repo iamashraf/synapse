@@ -1,6 +1,8 @@
 """The knowledge search begun on the final transcript (workers.knowledge_spec): used only for the exact words and topic the
 turn commits, cancelled otherwise, and started only where the turn's own early search would start."""
 import asyncio
+import json
+import logging
 import types
 
 import pytest
@@ -32,8 +34,8 @@ def test_the_turns_words_take_the_search_their_final_started():
         await asyncio.sleep(0)
         s.transcribed("a SWIFT payment", "")  # joined as the library joins the turn's finals
         await asyncio.sleep(0)
-        got = s.take("How much is a SWIFT payment", "")
-        assert got is not None and not got.task.cancelled() and got.at <= asyncio.get_running_loop().time()
+        got, outcome = s.take("How much is a SWIFT payment", "")
+        assert outcome == "kept" and got is not None and not got.task.cancelled() and got.at <= asyncio.get_running_loop().time()
         assert searched == ["How much is", "How much is a SWIFT payment"]  # each final replaces the last search
         got.task.cancel()
     run(go())
@@ -45,10 +47,10 @@ def test_other_words_or_another_topic_cancel_the_search(text, topic):
         s, _ = spec()
         s.transcribed("How much is a SWIFT payment", "")
         live = s._live
-        assert s.take(text, topic) is None
+        assert s.take(text, topic) == (None, "changed")
         await asyncio.sleep(0)
         assert live.task.cancelled()
-        assert s.take("How much is a SWIFT payment", "") is None  # the next turn starts empty
+        assert s.take("How much is a SWIFT payment", "") == (None, "none")  # the next turn starts empty
     run(go())
 
 
@@ -71,7 +73,21 @@ def test_one_search_in_flight_and_none_the_gate_refuses():
     run(go())
 
 
-def spoken_turn(tmp_path, heard: list[str], text: str, *, hold=1.0, eot=1.5, mode="active", monkeypatch=None):
+def test_a_turn_starts_at_most_two_searches_then_leaves_it_to_the_commit():
+    async def go():
+        s, searched = spec()
+        for word in ("How", "much is", "a SWIFT payment"):
+            s.transcribed(word, "")
+            await asyncio.sleep(0)
+        assert searched == ["How", "How much is"] and s._live is None  # the third final cancels the second and starts none
+        assert s.take("How much is a SWIFT payment", "") == (None, "dropped")
+        s.transcribed("next turn", "")
+        assert s._live is not None  # the count is per turn
+        s.reset()
+    run(go())
+
+
+def spoken_turn(tmp_path, heard: list[str], text: str, *, hold=1.0, eot=1.5, mode="active", monkeypatch=None, engine=None):
     """The caller's finals reach the agent's transcribed hook 0.3 s apart, the turn commits `eot` s after the last (the
     end-of-turn wait) on `text`: what happened, in order, on the harness's skipping clock."""
     log: list = []
@@ -83,6 +99,8 @@ def spoken_turn(tmp_path, heard: list[str], text: str, *, hold=1.0, eot=1.5, mod
         log.append("read")
         return await plain_read()
     client.get_record, h.deps.mode = get_record, mode
+    if engine is not None:
+        h.deps.engine = engine
     agent = h.session.current_agent
     loop = h.runner.get_loop()
     if monkeypatch is not None:  # the stage's wall times on the skipping clock
@@ -128,6 +146,48 @@ def test_words_the_turn_did_not_commit_are_searched_again_at_the_commit(tmp_path
 def test_no_search_leaves_before_the_commit_where_the_turn_would_not_search_early(tmp_path, heard, mode):
     log, _ = spoken_turn(tmp_path, heard, heard[0], mode=mode)
     assert "search" not in log[:log.index("commit")]
+
+
+class Collecting:
+    """A flow engine whose collect step waits for the caller (DirectEngine.may_take and turn_completed, as they answer then)."""
+
+    def __init__(self, waits: bool, takes: bool | None = None):
+        self.waits, self.takes = waits, waits if takes is None else takes
+
+    def may_take(self):
+        return self.waits
+
+    def turn_completed(self, text=None):
+        return self.takes
+
+
+@pytest.mark.parametrize("stopped, listening, step, takes", [(False, True, "agent", True), (False, False, "collect", True),
+                                                            (False, False, "agent", False), (True, True, "collect", False)])
+def test_the_engine_may_take_the_next_words_while_a_collect_step_waits_or_is_about_to_ask(stopped, listening, step, takes):
+    from synapse.workers.flow_direct import DirectEngine
+    engine = types.SimpleNamespace(_stopped=stopped, realiser=types.SimpleNamespace(listening=listening), view=types.SimpleNamespace(type=step))
+    assert DirectEngine.may_take(engine) is takes
+    assert DirectEngine.may_take(types.SimpleNamespace(_stopped=False, realiser=types.SimpleNamespace(listening=False), view=None)) is False
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_a_collect_steps_answer_is_never_searched_before_the_commit(tmp_path, waits):
+    log, _ = spoken_turn(tmp_path, [Q], Q, engine=Collecting(waits))
+    assert ("search" in log[:log.index("commit")]) is not waits
+    if waits:
+        assert "dropped" in log and "search" not in log  # the step took the turn: nothing searched at all
+
+
+def test_a_search_the_turn_did_not_take_is_cancelled_with_the_dropped_turn(tmp_path):
+    log, _ = spoken_turn(tmp_path, [Q], Q, hold=3.0, engine=Collecting(False, takes=True))  # the step began listening meanwhile
+    assert log[:2] == ["search", "commit"] and "dropped" in log and "search cancelled" in log
+
+
+def test_each_turns_outcome_is_logged_with_ids_only(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    spoken_turn(tmp_path, ["How much is a SWIFT"], Q, hold=2.0)
+    (line,) = [json.loads(r.getMessage()) for r in caplog.records if '"knowledge_spec"' in r.getMessage()]
+    assert line["outcome"] == "changed" and set(line) == {"event", "call_id", "agent", "outcome"}
 
 
 async def _events(*evs):

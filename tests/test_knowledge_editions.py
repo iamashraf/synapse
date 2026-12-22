@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from knowledge_fakes import write
-from test_knowledge_documents import OLD, TOKEN, _prod_app, b64, boom, build
+from test_knowledge_documents import OLD, TOKEN, _prod_app, b64, build, fail_sync
 
 from synapse.knowledge import docstore
 
@@ -78,28 +78,45 @@ def test_a_malformed_supersedes_is_refused_at_the_route(env, target):
 def test_the_store_checks_the_target_name_itself(env):
     for target in ("../approved/wire-fees", "wire-fees.md", "wire-fees\n"):
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.approve("wire-fees-v2", "admin.two", lambda: None, supersedes=target)
+            env.store.approve("wire-fees-v2", "admin.two", supersedes=target)
         assert x.value.reason == "not found"
     unchanged(env)
 
 
 def test_an_edition_of_a_document_in_use_is_refused_before_anything_moves(env):
     (env.bank / "old-fees.md").write_text(OLD, encoding="utf-8")
-    calls = []
     with pytest.raises(docstore.DocRefused) as x:
-        env.store.approve("wire-fees-v2", "admin.two", lambda: calls.append(1), supersedes="wire-fees")
-    assert x.value.reason == "in use" and calls == []
+        env.store.approve("wire-fees-v2", "admin.two", supersedes="wire-fees")
+    assert x.value.reason == "in use"
     assert approve(env).json() == {"detail": "in use"}
     (env.bank / "old-fees.md").unlink()
     unchanged(env)
 
 
-def test_a_failed_rebuild_undoes_both_moves(env):
+def test_an_edition_only_moves_the_files(env):
+    assert env.store.approve("wire-fees-v2", "admin.two", supersedes="wire-fees")["status"] == "approved"
+    assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
+
+
+def test_a_failed_folder_sync_undoes_both_moves(env, monkeypatch):
+    fail_sync(monkeypatch, nth=2)   # the first sync makes the sidecar durable, before the commit point
     with pytest.raises(docstore.DocRefused) as x:
-        env.store.approve("wire-fees-v2", "admin.two", boom, supersedes="wire-fees")
+        env.store.approve("wire-fees-v2", "admin.two", supersedes="wire-fees")
     assert x.value.reason == "write failed"
     unchanged(env)
     assert env("GET", "/documents/wire-fees").json()["status"] == "approved"
+
+
+def test_an_old_file_that_cannot_move_undoes_the_edition(env, monkeypatch):
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst) == env.withdrawn / "wire-fees.md":
+            raise PermissionError("no")
+        return real(src, dst)
+    monkeypatch.setattr(docstore.os, "replace", replace)
+    assert approve(env).json() == {"detail": "write failed"}
+    unchanged(env)
 
 
 def test_a_failed_sidecar_write_moves_nothing(env, monkeypatch):
@@ -114,25 +131,36 @@ def test_a_failed_sidecar_write_moves_nothing(env, monkeypatch):
     unchanged(env)
 
 
-def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_approved_and_the_old_one_withdrawn(env, monkeypatch):
+def test_a_sync_and_move_back_double_fault_keeps_the_edition_approved_and_the_old_one_withdrawn(env, monkeypatch):
     real = os.replace
 
     def replace(src, dst):
         if Path(dst) == env.approved / "wire-fees.md":
             raise PermissionError("no")
         return real(src, dst)
-
-    def fail():
-        monkeypatch.setattr(docstore.os, "replace", replace)
-        raise RuntimeError("boom")
+    fail_sync(monkeypatch, nth=2, before=lambda: monkeypatch.setattr(docstore.os, "replace", replace))
     with pytest.raises(docstore.DocRefused) as x:
-        env.store.approve("wire-fees-v2", "admin.two", fail, supersedes="wire-fees")
+        env.store.approve("wire-fees-v2", "admin.two", supersedes="wire-fees")
     assert x.value.reason == "rollback failed"
     assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
     assert json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())["superseded_by"] == "wire-fees-v2"
     assert not (env.drafts / "wire-fees-v2.md").exists()
     assert env("GET", "/documents/wire-fees-v2").json()["status"] == "approved"
     assert [d["status"] for d in env("GET", "/documents").json()["documents"] if d["id"] == "wire-fees-v2"] == ["approved"]
+
+
+def test_an_edition_double_fault_through_the_route_is_503_and_logged_once(env, monkeypatch, caplog):
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst) == env.approved / "wire-fees.md":
+            raise PermissionError("no")
+        return real(src, dst)
+    fail_sync(monkeypatch, nth=2, before=lambda: monkeypatch.setattr(docstore.os, "replace", replace))
+    with caplog.at_level("INFO", logger="synapse.knowledge"):
+        r = approve(env)
+    assert (r.status_code, r.json()) == (503, {"detail": "rollback failed"})
+    assert [x.getMessage() for x in caplog.records if x.levelname == "ERROR"] == ["document edition rollback failed id=wire-fees-v2 supersedes=wire-fees"]
 
 
 def test_refusals_never_log_the_caller_text(env, caplog):

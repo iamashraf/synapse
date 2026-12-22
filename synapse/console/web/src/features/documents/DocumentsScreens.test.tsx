@@ -191,7 +191,7 @@ describe('withdraw', () => {
   it('states the consequence and enables confirm only for the typed name', async () => {
     const dialog = await openDialog();
     expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
-    expect(within(dialog).getByText('The agent stops finding it at once. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
+    expect(within(dialog).getByText('It leaves the approved source. The agent stops finding it after the search provider\'s next ingest. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
@@ -328,7 +328,7 @@ describe('new edition (K1)', () => {
   });
   it('a plain approve sends no edition and withdraws nothing', async () => {
     const dialog = await openApprove();
-    expect(within(dialog).getByText(/It becomes searchable now for Verified callers\. The approval/)).toBeTruthy();
+    expect(within(dialog).getByText(/It joins the approved source for Verified callers\. Callers hear it/)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await screen.findByText(/Approved\. The knowledge agent can now find it/);
@@ -347,7 +347,7 @@ describe('new edition (K1)', () => {
     fixtureControl.scenario = 'needsAttention';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.')).toBeTruthy();
+    expect(await screen.findByText('Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.')).toBeTruthy();
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
   });
   it('an edition refusal keeps the dialog open with the reason', async () => {

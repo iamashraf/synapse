@@ -1,4 +1,4 @@
-"""Test helpers for the knowledge service. Test-only; nothing in synapse/ imports this."""
+"""Test helpers for the knowledge service. Test-only; synapse/ imports it only from the red team's test adapters."""
 from pathlib import Path
 
 

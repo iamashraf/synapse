@@ -72,7 +72,7 @@ export const documentsLayer = routeLayer([
     d.approved_by = 'ari';
     if (old !== undefined) Object.assign(old, { status: 'withdrawn', withdrawn_by: 'ari', withdrawn_at: '2026-11-27T10:00:00Z', superseded_by: d.id });
     if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');
-    if (old !== undefined && fixtureControl.scenario === 'needsAttention') throw new ApiError('http', 'Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.', 503, 'edition_needs_attention', 'e-2a61f0', undefined, 'Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.');
+    if (old !== undefined && fixtureControl.scenario === 'needsAttention') throw new ApiError('http', 'Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.', 503, 'edition_needs_attention', 'e-2a61f0', undefined, 'Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.');
     return d;
   }) },
   { method: 'POST', path: /^\/api\/documents\/([^/]+)\/withdraw$/, make: (r, m) => serve(r.signal, () => {

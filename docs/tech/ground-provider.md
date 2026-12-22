@@ -97,6 +97,12 @@ The layer keeps found and none answers for 60 s. The key is the serving provider
 
 The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early.
 
+## Documents
+
+The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
+
+Synapse does not search these files. The provider ingests an export of the approved folder and the bank's own documents, so a change reaches callers after the provider's next ingest and a new `index_version`.
+
 ## Not in the first cut
 
 - No `as_of` on `/search`: a provider serves current editions only.

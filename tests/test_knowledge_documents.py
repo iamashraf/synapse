@@ -149,12 +149,22 @@ def test_only_a_draft_can_be_approved_or_rejected(env):
     assert (env.bank / "bank-doc.md").exists() and (env.approved / "wire-fees.md").exists()
 
 
-def test_a_failed_rebuild_approves_nothing(tmp_path):
+def test_approve_and_withdraw_only_move_the_file(env):
+    """Nothing is rebuilt: the provider ingests an export of the approved folder, Synapse never searches it."""
+    env.up()
+    assert env.store.approve("wire-fees", "admin.one")["status"] == "approved"
+    assert (env.approved / "wire-fees.md").exists() and not (env.drafts / "wire-fees.md").exists()
+    assert env.store.withdraw("wire-fees", "admin.one")["status"] == "withdrawn"
+    assert (env.withdrawn / "wire-fees.md").exists() and not (env.approved / "wire-fees.md").exists()
+
+
+def test_a_failed_folder_sync_approves_nothing(tmp_path, monkeypatch):
     e = build(tmp_path)
     e.up()
     store = DocStore(e.bank, e.drafts, e.approved, e.withdrawn)
+    fail_sync(monkeypatch)
     with pytest.raises(docstore.DocRefused) as x:
-        store.approve("wire-fees", "admin.one", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+        store.approve("wire-fees", "admin.one")
     assert x.value.reason == "write failed"
     assert (e.drafts / "wire-fees.md").exists() and not (e.approved / "wire-fees.md").exists()
 
@@ -366,7 +376,7 @@ def test_a_draft_marker_never_approves(env):
     assert env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "draft"}).status_code == 422
     assert not env.approved.exists()
     with pytest.raises(docstore.DocRefused):
-        DocStore(env.bank, env.drafts, env.approved, env.withdrawn).approve("wire-fees", "draft", lambda: None)
+        DocStore(env.bank, env.drafts, env.approved, env.withdrawn).approve("wire-fees", "draft")
 
 
 def test_child_limits_and_env(env, monkeypatch):
@@ -422,14 +432,25 @@ def test_withdraw_moves_the_file_and_records_who(env):
     assert {k: env("GET", "/documents/bank-doc").json()[k] for k in ("withdrawn_by", "withdrawn_at")} == {"withdrawn_by": None, "withdrawn_at": None}
 
 
-def boom():
-    raise RuntimeError("boom")
+def fail_sync(monkeypatch, nth: int = 1, before=None) -> None:
+    """The nth folder sync raises: a disk error after the commit point, which the store must undo. `before` runs just ahead of it."""
+    calls, real = [], docstore._sync_dirs
+
+    def sync(*dirs):
+        calls.append(dirs)
+        if len(calls) == nth:
+            if before:
+                before()
+            raise OSError("disk")
+        real(*dirs)
+    monkeypatch.setattr(docstore, "_sync_dirs", sync)
 
 
-def test_withdraw_rebuild_failure_rolls_back(env):
+def test_withdraw_sync_failure_rolls_back(env, monkeypatch):
     approved_doc(env)
+    fail_sync(monkeypatch)
     with pytest.raises(docstore.DocRefused) as x:
-        env.store.withdraw("wire-fees", "admin.one", boom)
+        env.store.withdraw("wire-fees", "admin.one")
     assert x.value.reason == "write failed"
     assert (env.approved / "wire-fees.md").exists() and not (env.withdrawn / "wire-fees.md").exists()
     assert not env.withdrawn.exists() or list(env.withdrawn.iterdir()) == []
@@ -442,10 +463,9 @@ def test_withdraw_in_use_refused_before_any_move(env):
     env.drafts.mkdir(exist_ok=True)
     for folder in (env.approved, env.bank, env.drafts):
         (folder / "old-fees.md").write_text(OLD, encoding="utf-8")
-        calls = []
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.withdraw("wire-fees", "admin.one", lambda: calls.append(1))
-        assert x.value.reason == "in use" and calls == []
+            env.store.withdraw("wire-fees", "admin.one")
+        assert x.value.reason == "in use"
         r = withdraw(env)
         assert r.status_code == 422 and r.json() == {"detail": "in use"}
         assert (env.approved / "wire-fees.md").exists() and not env.withdrawn.exists()
@@ -459,7 +479,7 @@ def test_withdraw_draft_bank_or_missing_is_not_found(env):
         assert r.status_code == 404 and r.json() == {"detail": "not found"}
     for doc_id in ("../bank/bank-doc", "../drafts/wire-fees", "/etc/passwd", "bank-doc.md", ""):
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.withdraw(doc_id, "admin.one", lambda: None)
+            env.store.withdraw(doc_id, "admin.one")
         assert x.value.reason == "not found"
     assert (env.bank / "bank-doc.md").exists() and (env.drafts / "wire-fees.md").exists() and not env.withdrawn.exists()
 
@@ -479,15 +499,16 @@ def test_withdrawn_by_is_a_plain_name(env):
     assert env("POST", "/documents/wire-fees/withdraw", json_body={"withdrawn_by": "admin.one", "path": "/x"}).status_code == 422
     for bad in ("", "Admin One", "x\nfoo: bar", None):
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.withdraw("wire-fees", bad, lambda: None)
+            env.store.withdraw("wire-fees", bad)
         assert x.value.reason == "invalid document"
     assert (env.approved / "wire-fees.md").exists()
 
 
-def test_withdraw_holds_the_store_lock(env):
+def test_withdraw_holds_the_store_lock(env, monkeypatch):
     approved_doc(env)
-    held = []
-    env.store.withdraw("wire-fees", "admin.one", lambda: held.append(env.store.lock.locked()))
+    held, real = [], docstore._sync_dirs
+    monkeypatch.setattr(docstore, "_sync_dirs", lambda *dirs: (held.append(env.store.lock.locked()), real(*dirs)))
+    env.store.withdraw("wire-fees", "admin.one")
     assert held == [True]
 
 
@@ -570,21 +591,30 @@ def test_a_leftover_draft_does_not_hide_the_approved_file_from_withdraw(env):
     assert (env.withdrawn / "wire-fees.md").exists()
 
 
-def test_a_rebuild_and_rollback_double_fault_leaves_the_file_withdrawn(env):
-    """The rebuild fails and the move back fails (approved/ read-only): the file stays withdrawn."""
+def test_a_sync_and_rollback_double_fault_leaves_the_file_withdrawn(env, monkeypatch):
+    """The folder sync fails and the move back fails (approved/ read-only): the file stays withdrawn."""
     approved_doc(env)
-
-    def lock_then_fail():
-        env.approved.chmod(0o500)
-        raise RuntimeError("boom")
+    fail_sync(monkeypatch, before=lambda: env.approved.chmod(0o500))
     try:
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.withdraw("wire-fees", "admin.one", lock_then_fail)
+            env.store.withdraw("wire-fees", "admin.one")
     finally:
         env.approved.chmod(0o700)
     assert x.value.reason == "rollback failed"
     g = env("GET", "/documents/wire-fees").json()
     assert g["status"] == "withdrawn" and g["withdrawn_by"] == "admin.one"
+
+
+def test_a_withdraw_double_fault_through_the_route_is_503_and_logged_once(env, monkeypatch, caplog):
+    approved_doc(env)
+    fail_sync(monkeypatch, before=lambda: env.approved.chmod(0o500))
+    try:
+        with caplog.at_level("INFO", logger="synapse.knowledge"):
+            r = withdraw(env)
+    finally:
+        env.approved.chmod(0o700)
+    assert (r.status_code, r.json()) == (503, {"detail": "rollback failed"})
+    assert [x.getMessage() for x in caplog.records if x.levelname == "ERROR"] == ["document withdraw rollback failed id=wire-fees"]
 
 
 def _durability_trace(env, monkeypatch):
@@ -604,16 +634,16 @@ def _durability_trace(env, monkeypatch):
     return seen
 
 
-def test_withdraw_and_approve_sync_the_file_then_the_folders_before_the_rebuild(env, monkeypatch):
+def test_withdraw_and_approve_sync_the_file_then_the_folders(env, monkeypatch):
     env.up()
     env.withdrawn.mkdir(parents=True)
     env.approved.mkdir(parents=True)
     seen = _durability_trace(env, monkeypatch)
-    env.store.approve("wire-fees", "admin.one", lambda: seen.append("rebuild"))
-    assert seen == ["fsync file", "replace wire-fees.md", "fsync approved/", "rebuild"]
+    env.store.approve("wire-fees", "admin.one")
+    assert seen == ["fsync file", "replace wire-fees.md", "fsync approved/"]
     seen.clear()
-    env.store.withdraw("wire-fees", "admin.one", lambda: seen.append("rebuild"))
-    assert seen == ["fsync file", "replace wire-fees.withdrawn.json", "replace wire-fees.md", "fsync withdrawn/", "fsync approved/", "rebuild"]
+    env.store.withdraw("wire-fees", "admin.one")
+    assert seen == ["fsync file", "replace wire-fees.withdrawn.json", "replace wire-fees.md", "fsync withdrawn/", "fsync approved/"]
 
 
 def test_withdraw_ids_are_never_paths_even_when_they_reach_a_real_file(env):
@@ -623,7 +653,7 @@ def test_withdraw_ids_are_never_paths_even_when_they_reach_a_real_file(env):
     for doc_id in ("../../bank/bank-doc", "../drafts/spare", "../approved/wire-fees", "./wire-fees"):
         assert (env.approved / f"{doc_id}.md").is_file(), doc_id
         with pytest.raises(docstore.DocRefused) as x:
-            env.store.withdraw(doc_id, "admin.one", lambda: None)
+            env.store.withdraw(doc_id, "admin.one")
         assert x.value.reason == "not found", doc_id
     assert (env.bank / "bank-doc.md").is_file() and (env.drafts / "spare.md").is_file() and (env.approved / "wire-fees.md").is_file()
     assert not env.withdrawn.exists()
@@ -649,8 +679,9 @@ def test_a_failed_sidecar_cleanup_after_a_good_move_back_is_still_write_failed(e
             raise PermissionError("no")
         return real(self, missing_ok=missing_ok)
     monkeypatch.setattr(Path, "unlink", unlink)
+    fail_sync(monkeypatch)
     with caplog.at_level("INFO", logger="synapse.knowledge"), pytest.raises(docstore.DocRefused) as x:
-        env.store.withdraw("wire-fees", "admin.one", boom)
+        env.store.withdraw("wire-fees", "admin.one")
     monkeypatch.setattr(Path, "unlink", real)
     assert x.value.reason == "write failed"
     assert (env.approved / "wire-fees.md").exists() and env("GET", "/documents/wire-fees").json()["status"] == "approved"

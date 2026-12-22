@@ -553,9 +553,9 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
         try:
-            out = docstore.approve(doc_id, body.approved_by, lambda: None, body.supersedes)
+            out = docstore.approve(doc_id, body.approved_by, body.supersedes)
         except DocRefused as e:
-            if e.reason == "rollback failed":
+            if e.reason == "rollback failed":   # the edition is complete on disk but a folder sync failed and the old file could not move back
                 log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
             else:
                 log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
@@ -566,9 +566,9 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     @app.post("/documents/{doc_id}/withdraw")
     def withdraw_document(doc_id: str, body: WithdrawBody):
         try:
-            out = docstore.withdraw(doc_id, body.withdrawn_by, lambda: None)
+            out = docstore.withdraw(doc_id, body.withdrawn_by)
         except DocRefused as e:
-            if e.reason == "rollback failed":
+            if e.reason == "rollback failed":   # a folder sync failed and the file could not move back: it stays withdrawn
                 log.error("document withdraw rollback failed id=%s", doc_id)   # the store matched the id to a file name: not free text
             else:
                 log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text

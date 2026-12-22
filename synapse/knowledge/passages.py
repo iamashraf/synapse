@@ -8,7 +8,7 @@ from synapse.knowledge.idtokens import canon, id_tokens, within
 
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
-# the closed set of domain tags a document or a question may carry; an unknown tag in front matter stops the load
+# the closed set of domain tags a document or a question may carry; an unknown tag in front matter is refused
 DOMAIN_TAGS = frozenset({"fees", "cards", "accounts", "lending", "mortgages", "savings", "payments", "international", "service", "offers"})
 SHARED = "shared"   # a document with no scope line is visible to every scope
 SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
@@ -45,7 +45,7 @@ def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[s
         meta[key.strip()] = value.strip()
     if meta.get("audience") not in AUDIENCES:
         raise ValueError(f"{path.name}: audience must be one of {sorted(AUDIENCES)}")
-    if not APPROVER.fullmatch(meta.get("approved_by", "")):   # an unapproved document must not reach the index
+    if not APPROVER.fullmatch(meta.get("approved_by", "")):   # an unapproved document must not reach the approved source
         raise ValueError(f"{path.name}: approved_by is required and must match {APPROVER.pattern}")
     try:
         date.fromisoformat(meta.get("effective_date", ""))
@@ -87,6 +87,6 @@ def document_paths(root: Path) -> list[Path]:
 
 
 def check_name(path: Path) -> None:
-    """The loader's file-name rule; docparse.ingest calls it before writing so a refused name never reaches the corpus."""
+    """The document file-name rule; docparse.ingest calls it before writing so a refused name never reaches the drafts."""
     if not re.fullmatch(r"[a-z0-9-]+", path.stem):
         raise ValueError(f"{path.name}: file name must match [a-z0-9-]+")

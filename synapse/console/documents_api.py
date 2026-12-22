@@ -1,10 +1,10 @@
-"""Documents for the retrieval index: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
+"""Documents, the approved source a grounding provider ingests: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
 POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve), POST /api/documents/{id}/withdraw (document.withdraw).
 Admin only. An approve that names `supersedes` (a new edition) also withdraws that document, so it needs document.withdraw
 and a withdraw slot too, and writes document.withdraw rows for it. An upload may carry tags from the closed set.
 
-An upload waits as a draft in the knowledge service, which does not retrieve it. Approve makes it retrievable; reject deletes it.
-Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.
+An upload waits as a draft in the knowledge service. Approve adds it to the approved source; reject deletes it.
+Withdraw takes an approved upload out of the source for good. Approve and withdraw need the document name typed again.
 The knowledge service takes the console identity plus a write bearer of its own. Every action writes an attempt row and a result row
 (the document id and a short hash, never its text). Every string leaves through the models below, masked; the file's text is never
 echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503 (a withdraw whose rollback failed has its own); a write whose 200 answer is
@@ -40,7 +40,7 @@ MAX_RESPONSE = 512 * 1024
 UNKNOWN = "The result is not known: the service did not answer in time. Check the document list before trying again."
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
 ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
-EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.")
+EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved and the old one is withdrawn, but a disk error left the change unconfirmed.")
 TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
 Tag = Literal[TAGS]
 REFUSALS = {

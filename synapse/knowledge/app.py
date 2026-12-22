@@ -2,6 +2,7 @@
 
 Also keeps the answer records the workers post (POST /answers)."""
 import asyncio
+import contextlib
 import hmac
 import json
 import logging
@@ -33,6 +34,8 @@ from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord, db_path
 from synapse.knowledge.backend import KnowledgeBackend, load_backend
 from synapse.knowledge.cache import AnswerCache, storable
+from synapse.knowledge.ground import router as ground_router
+from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, embedding_dir, load_settings
@@ -457,7 +460,13 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         cache.put(cache_key(body.agent, body.cache_key, body.searched_tags, live.version), live.embed_query(body.question),
                   body.spoken, body.cited, body.answer_id, body.question)
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        yield
+        if ground is not None:   # assigned below, before the first request
+            await ground.aclose()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.stop_warm = stop_warm = threading.Event()
 
     def warm() -> None:
@@ -481,13 +490,18 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None,
-             scope: str = "-", top_k: int = 0) -> None:
-        log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d ms=%.1f", call_id, status,
-                 "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k, (time.perf_counter() - started) * 1000)
+             scope: str = "-", top_k: int = 0, by: str = "", failed: str = "") -> None:
+        """by, failed: only with the provider layer on: who answered, and the code the provider failed with (a hidden outage still shows)."""
+        log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d%s ms=%.1f", call_id, status,
+                 "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k,
+                 f" served={by} provider_error={failed or '-'}" if by else "", (time.perf_counter() - started) * 1000)
         span = trace.get_current_span()   # ids and scores only, never the query
         span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))
         span.set_attribute("synapse.knowledge.tag", tag or "")
         span.set_attribute("synapse.knowledge.passages", ",".join(ids))
+        if by:
+            span.set_attribute("synapse.knowledge.served", by)
+            span.set_attribute("synapse.knowledge.provider_error", failed or "-")
 
     @app.get("/healthz")
     async def healthz():
@@ -513,13 +527,23 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        if ground is not None:
+            return await search_grounded(body, state, started, x_synapse_agent)
         return await run_in_threadpool(search_with, body, state, started, x_synapse_agent)
+
+    def agent_scope(state: dict, x_synapse_agent: str) -> tuple[str, RetrievalSettings]:
+        label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
+        scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
+        return scope, current_settings().get(scope, RetrievalSettings())
+
+    def builtin_search(ask: ground_router.Ask) -> search.SearchResult:
+        return index_for(ask.cfg).search(ask.query, ask.tier, ask.tag, ask.scope, ask.cfg.top_k, ask.cfg.method, ask.cfg.min_score)
+
+    ground = ground_router.from_env(builtin_search)   # None unless KNOWLEDGE_GROUND_URL is set: then every path below is as it was
 
     def search_with(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
         try:
-            label = state["agent"] if isinstance(state.get("agent"), str) else x_synapse_agent   # the call's own agent; the header only when call state sends none
-            scope = label if SCOPE.fullmatch(label) else SHARED   # the agent label names the scope; any other value sees shared only
-            cfg = current_settings().get(scope, RetrievalSettings())
+            scope, cfg = agent_scope(state, x_synapse_agent)
             live = index_for(cfg)
             result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
                                  cfg.method, cfg.min_score)
@@ -527,9 +551,29 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
             log.warning("call_id=%s search failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
+        return answer_body(body, state, started, scope, cfg, result, live)
+
+    async def search_grounded(body: SearchBody, state: dict, started: float, x_synapse_agent: str):
+        """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
+        scope, cfg = agent_scope(state, x_synapse_agent)
+        agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
+        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
+        try:
+            served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
+        except Exception as e:
+            log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
+            done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
+                 failed=e.reason if isinstance(e, Unavailable) else "error")
+            return JSONResponse({"detail": "search unavailable"}, status_code=503)
+        return await run_in_threadpool(answer_body, body, state, started, scope, cfg, served.result, None, served)   # trimming tokenizes the evidence
+
+    def answer_body(body: SearchBody, state: dict, started: float, scope: str, cfg: RetrievalSettings, result: search.SearchResult,
+                    live: KnowledgeBackend | None, served: ground_router.Served | None = None):
+        """The /search answer. No live index (the provider layer served it): no semantic answer cache, which needs its embedder."""
+        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,
+             served.by if served else "", served.primary_error if served else "")
         out = response_body(result, body.query, count_tokens, settings=cfg)
-        if body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
+        if live is not None and body.cache_key and cache_on(cfg) and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
             try:
                 hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity, body.query)
             except Exception as e:   # the cache never fails a search

@@ -15,6 +15,7 @@ Reference. These pages explain how Synapse works inside: the design and build pa
 | [release-signing.md](release-signing.md) | explanation | How does a live version reach call-state, and how does the kill switch hold? | `synapse/studio/bundle.py` |
 | [tracing.md](tracing.md) | explanation | How does a call become a trace, and what is masked? | `synapse/tracing.py`, `synapse/otel.py` |
 | [startup-seeding.md](startup-seeding.md) | explanation | What does `stack.sh` do, and how does seeding run? | `scripts/stack.sh`, `synapse/seeding/` |
+| [ground-provider.md](ground-provider.md) | explanation | How does the knowledge service use an outside grounding provider, and what happens when it fails? | `synapse/knowledge/ground/` |
 | [security.md](security.md) | explanation | How do mTLS identities and the egress proxy work? | `synapse/pki/`, `synapse/tls/`, `synapse/egress/` |
 | [statecharts.md](statecharts.md) | reference | What are the states, events and rules of each state machine? | see the page |
 

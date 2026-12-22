@@ -1,0 +1,14 @@
+# The grounding file for a run on the host, such as scripts/eval_gate.py (docs/tech/ground-provider.md, "From the host").
+# The same providers and routes as deploy/grounding.toml, reached directly instead of through ground-relay. Select it with
+#   KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client"
+# The provider accepts only the knowledge identity, so the client certificate is knowledge's. A relative secret_file is read from the repo root.
+
+[providers.citetrail]
+url = "https://127.0.0.1:8720"
+secret_file = ".secrets/knowledge/ground_token"   # the file scripts/stack.sh makes and mounts into knowledge as knowledge_ground_token
+server_name = "host.containers.internal"          # the name on the provider's certificate
+peer = "ground-provider"                          # the stack identity the provider must hold
+timeout_s = 5.0                                   # as in deploy/grounding.toml; the eval gate refuses a budget that would cut it
+
+[[route]]
+primary = "citetrail"

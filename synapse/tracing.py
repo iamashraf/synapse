@@ -195,7 +195,7 @@ TURN_KEYS: dict[str, "re.Pattern[str] | str"] = {
     # the turn span and its stage spans (workers.turn_trace): "flag" is a bool
     **dict.fromkeys(("index", "stages_more", "eot.delay_s", "eot.probability", "eot.threshold", "first_token_s", "total_s", "ttfb_s",
                      *(f"latency.{k}" for k in ("e2e_server", "eot", "stt", "turn_hook", "llm1", "llm2", "tts_ttfb", "tool",
-                                                "handoff_span", "transfer_line_gap", "new_agent_gap"))), "num"),
+                                                "handoff_span", "transfer_line_gap", "new_agent_gap", "filler_silence"))), "num"),
     **dict.fromkeys(("eot.ceiling_hit", "interrupted", "answer", "cancelled", "flagged"), "flag"),
     "class": re.compile(r"opening|no_tool|tool|knowledge|handoff"), "eot.source": re.compile(r"model|silence"),
     "output": re.compile(r"clause|held|dropped"),

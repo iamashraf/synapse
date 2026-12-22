@@ -9,7 +9,7 @@
    "url": "https://github.com/iamashraf/synapse.git",
    "provider": "github",
    "link_mode": "local-only",
-   "revision": "75a17c519be69dd349d649108a47b460d9de4627"
+   "revision": "116b45804c7d78eab3cbaa1a8cd2fbfce23e01ef"
   }
  },
  "lanes": [
@@ -38,7 +38,7 @@
   {
    "id": "staff",
    "lane": "in",
-   "col": 4,
+   "col": 5,
    "type": "external",
    "label": "Staff",
    "sublabel": "console"
@@ -99,7 +99,7 @@
    "sources": [
     {
      "path": "synapse/callstate/app.py",
-     "line": 3363
+     "line": 3400
     }
    ]
   },
@@ -120,12 +120,54 @@
    "sublabel": "score each turn"
   },
   {
+   "id": "mem",
+   "lane": "in",
+   "col": 1,
+   "type": "database",
+   "label": "Memory",
+   "sublabel": "quoted caller data"
+  },
+  {
    "id": "know",
    "lane": "in",
    "col": 2,
    "type": "database",
-   "label": "Memory, knowledge",
-   "sublabel": "quoted caller data"
+   "label": "Knowledge",
+   "sublabel": "cite or refuse",
+   "sources": [
+    {
+     "path": "synapse/knowledge/ground/client.py",
+     "line": 23
+    }
+   ]
+  },
+  {
+   "id": "relay",
+   "lane": "in",
+   "col": 3,
+   "type": "security",
+   "label": "ground-relay",
+   "sublabel": "forward only",
+   "sources": [
+    {
+     "path": "deploy/compose.mtls.yaml",
+     "line": 172
+    }
+   ]
+  },
+  {
+   "id": "ground",
+   "lane": "in",
+   "col": 4,
+   "type": "external",
+   "label": "Grounding provider",
+   "sublabel": "host, ground-provider",
+   "sources": [
+    {
+     "path": "synapse/pki/spec.py",
+     "line": 85
+    }
+   ]
   }
  ],
  "edges": [
@@ -180,13 +222,6 @@
    "label": "8 speech"
   },
   {
-   "id": "e9",
-   "from": "know",
-   "to": "spec",
-   "variant": "dashed",
-   "label": "recall"
-  },
-  {
    "id": "e10",
    "from": "obs",
    "to": "flow",
@@ -198,6 +233,33 @@
    "from": "flow",
    "to": "staff",
    "label": "escalation"
+  },
+  {
+   "id": "e9",
+   "from": "mem",
+   "to": "spec",
+   "variant": "dashed",
+   "label": "recall"
+  },
+  {
+   "id": "e12",
+   "from": "spec",
+   "to": "know",
+   "variant": "dashed",
+   "label": "search"
+  },
+  {
+   "id": "e13",
+   "from": "know",
+   "to": "relay",
+   "variant": "security",
+   "label": "mTLS"
+  },
+  {
+   "id": "e14",
+   "from": "relay",
+   "to": "ground",
+   "label": "forward"
   }
  ],
  "cards": [
@@ -206,6 +268,15 @@
    "title": "Models",
    "items": [
     "Claude or Ollama, set per role"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Grounding",
+   "items": [
+    "Knowledge asks a grounding provider on the host and returns cited passages or a refusal",
+    "ground-relay only forwards: TLS runs end to end from knowledge to the provider",
+    "The provider holds the ground-provider identity and accepts only knowledge"
    ]
   },
   {

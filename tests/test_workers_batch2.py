@@ -8,7 +8,7 @@ import pytest
 from session_harness import fake_job_ctx, run_shutdown
 
 from synapse.workers import agent, knowledge
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+from synapse.workers.knowledge_client import KnowledgeClient, KnowledgeUnavailable
 
 
 def test_lines_queued_at_shutdown_are_posted_before_the_poster_is_cancelled(monkeypatch):

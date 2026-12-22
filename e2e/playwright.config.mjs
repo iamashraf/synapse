@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Tests call the running stack (scripts/stack.sh up), one at a time. Output goes under results/e2e/.
+// Tests call the running stack (STACK_MTLS=1 scripts/stack.sh up --test), one at a time. Output goes under results/e2e/.
 // No traces, screenshots or videos: they would keep call tokens and keypad input.
 export default defineConfig({
   testDir: 'tests',

@@ -29,6 +29,7 @@ from synapse.knowledge.app import response_body
 from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
 from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.escalation import regulated_topic
+from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.ground.router import SEARCH_BUDGET_S, Ask, GroundRouter
 from synapse.knowledge.passages import SHARED
 from synapse.knowledge.settings import RetrievalSettings
@@ -38,6 +39,7 @@ from synapse.workers.common import guard_turn
 from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
 MAX_ROUNDS = 3   # model calls in one reply: the first, then up to two after a search
+RETRY_PAUSE_S = 1.0   # before the one retry of a search the provider failed: a search is a read, so a retry is safe
 TOKEN_TARGET_P50 = 3000
 LATENCY_TARGET_P50_MS = 2500
 PRODUCT_PREFIXES = ("current-account-", "savings-", "credit-card-", "personal-loan", "mortgage-", "arranged-overdraft", "offers-", "premier-")
@@ -89,16 +91,24 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
+def provider_search(router: GroundRouter, count_tokens: Callable[[str], int], cap: int, loop: asyncio.AbstractEventLoop) -> Callable[..., dict]:
     """The service's /search answer without its HTTP: the provider layer's search, the agent's domain tags, and trimming.
-    The question's agent is the route scope and the agent label, as the service takes them from call state. All questions share one event loop,
-    so the provider's background refresh tasks and connections stay on the loop that made them.
-    An outage raises Unavailable: the run crashes (exit 3), as it is no verdict on the answers. The budget is the worker's own, KNOWLEDGE_TIMEOUT_S."""
-    loop = asyncio.new_event_loop()
+    The question's agent is the route scope and the agent label, as the service takes them from call state. Every search runs on `loop`, the
+    one the preflight probed on, so the provider's background refresh tasks and connections stay on the loop that made them.
+    An outage is retried once after RETRY_PAUSE_S; a second one raises Unavailable, as it is no verdict on the answers. The budget is the
+    worker's own, KNOWLEDGE_TIMEOUT_S."""
+    async def served(ask: Ask):
+        try:
+            return await router.search(ask, SEARCH_BUDGET_S)
+        except Unavailable as e:
+            if e.reason == "query_too_long":   # the question, not an outage: the same answer again
+                raise
+        await asyncio.sleep(RETRY_PAUSE_S)
+        return await router.search(ask, SEARCH_BUDGET_S)
 
     def search(query: str, tags=(), agent: str = "") -> dict:
         ask = Ask(query, "verified", tuple(tags) or None, agent or SHARED, RetrievalSettings(), agent)
-        return response_body(loop.run_until_complete(router.search(ask, SEARCH_BUDGET_S)).result, query, count_tokens, cap)
+        return response_body(loop.run_until_complete(served(ask)).result, query, count_tokens, cap)
     return search
 
 

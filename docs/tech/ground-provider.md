@@ -29,8 +29,8 @@ primary = "citetrail"
 - The first route that matches, in file order, serves the question. A scope that no route names goes to the default route. A route with both `scope` and `tags` needs both to match.
 - Inside a route, only Unavailable moves to the next fallback. A none from a provider is final: no other provider is asked, in this route or any other. Answers are never merged.
 - A provider has one client, one breaker and one capabilities state, shared by every route that names it.
-- `KNOWLEDGE_TIMEOUT_S` is the overall budget of one search. The deadline of one provider is the smaller of its `timeout_s` and what is left of that budget (less 0.2 s for the reply, the call-state check's time and the client's 0.1 s grace). A `timeout_s` above `KNOWLEDGE_TIMEOUT_S` less 0.3 s is clamped at start, with a warning in the log. The compose default is 6.5, so the shipped `timeout_s = 5.0` for citetrail is reachable on the stack. The floor of `KNOWLEDGE_TIMEOUT_S` is 0.5.
-- The caller hears silence while a search runs: one filler line at 0.6 s (`SPEECH_FILLER_DELAY`), then nothing until the answer arrives or the budget ends, up to about 6.5 s on the stack. Then the search-down line plays. Keep the provider's real latency well under the budget.
+- `KNOWLEDGE_TIMEOUT_S` is the overall budget of one search. The deadline of one provider is the smaller of its `timeout_s` and what is left of that budget (less 0.2 s for the reply, the call-state check's time and the client's 0.1 s grace). A `timeout_s` above `KNOWLEDGE_TIMEOUT_S` less 0.3 s is clamped at start, with a warning in the log. The default, in code and in compose, is 6.5, so the shipped `timeout_s = 5.0` for citetrail is reachable on the stack and on the host. The floor of `KNOWLEDGE_TIMEOUT_S` is 0.5.
+- The caller hears silence while a search runs: one filler line at 0.6 s (`SPEECH_FILLER_DELAY`), then nothing until the answer arrives or the budget ends, up to about 6.5 s on the stack. Then the search-down line plays, followed by the offer to pass the question to a person when the call can escalate (a yes escalates). Keep the provider's real latency well under the budget. Each turn records its longest silence after a filler as `synapse.turn.latency.filler_silence` and the `filler_silence` stage of `synapse.turn.stage`.
 - An https URL gets mutual TLS like every other service call. Plain http is refused when `SYNAPSE_REQUIRE_TLS=1` or `TLS_CLIENT_DIR` is set, so the bearer and the question never cross a TLS stack in cleartext. Plain http is for a stack with neither (tests and a local run).
 
 **Start.** No file, no providers, no default route, an unknown `peer` (it must be a stack identity with a server certificate in `synapse/pki/spec.py`), an https entry on a stack with no client certificates, or a plain http URL under `SYNAPSE_REQUIRE_TLS=1` or with `TLS_CLIENT_DIR` set stops the service. The message is one line naming the file and the entry, never a value. A provider that is merely down at start leaves the service degraded, not stopped.
@@ -61,13 +61,32 @@ Who may connect: the provider must require a client certificate, verify it again
 
 **Renewal.** The certificate renewer (`scripts/pki.py watch`, the same process that renews every other identity) renews it inside the 8 h window and rewrites the files in place. It does not restart or signal the provider. Synapse's own servers reload every 30 s. The provider must reload the files or be restarted after each renewal, or knowledge fails the handshake and tries the route's next provider, or answers 503. The leaf lifetime on this machine is 336 h; the CA rolls about every 90 days (next about 2027-01-17), and a roll re-issues this leaf like the rest.
 
+## Run it from the host
+
+A run on the host, such as the knowledge answer gate (`scripts/eval_gate.py`, see [testing](../4-testing.md#knowledge-answer-gate)), cannot use `deploy/grounding.toml`: `ground-relay` is a container name. `deploy/grounding.host.toml` has the same providers and routes, reached at `https://127.0.0.1:8720`.
+
+```
+KNOWLEDGE_GROUNDING_FILE=deploy/grounding.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" \
+  .venv/bin/python scripts/eval_gate.py --set tune
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| `url` | `https://127.0.0.1:8720` | the provider's own port, no relay |
+| `server_name` | `host.containers.internal` | the name the client checks on the provider's certificate |
+| `peer` | `ground-provider` | the URI the provider must hold |
+| `secret_file` | `.secrets/knowledge/ground_token` | the bearer knowledge sends; a relative path is read from the repo root |
+| `TLS_CLIENT_DIR` | `.pki/live/knowledge-client` | the provider accepts only the `knowledge` identity |
+
+Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktree. A test keeps the host file's providers and routes equal to the shipped file's, apart from `url` and `secret_file`.
+
 ## Add a provider
 
 The routing is config. Four other steps are not, and each is a small edit to a tracked file:
 
 | Step | Where | Config or code |
 |---|---|---|
-| A `[providers.<name>]` entry and a `[[route]]` that names it | `deploy/grounding.toml` | Config. Restart knowledge. |
+| A `[providers.<name>]` entry and a `[[route]]` that names it | `deploy/grounding.toml`, and its host twin `deploy/grounding.host.toml` | Config. Restart knowledge. |
 | A certificate identity for the provider, with a server certificate | `synapse/pki/spec.py` (last in `IDENTITIES`), then `scripts/pki.py renew` | Code. A name the CA does not yet permit needs a CA roll. |
 | One more `EGRESS_FORWARD` entry for its host port, for example `8720=host.containers.internal:8720,8721=host.containers.internal:8721` | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
 | Its own bearer: a compose secret, mounted into knowledge, and a token file the script makes | `deploy/compose.yaml` and `scripts/stack.sh` | Compose and script edit. Pointing two entries at one `secret_file` shares one bearer. |

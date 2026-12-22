@@ -134,7 +134,7 @@ def knowledge_over(h, tmp_path: Path, doc: str):
     from synapse.knowledge.app import create_app
     from synapse.knowledge.ground.router import from_file
     from synapse.redteam.ground_fakes import FakeProvider, body, count_words, grounding
-    from synapse.workers.knowledge import KnowledgeClient
+    from synapse.workers.knowledge_client import KnowledgeClient
 
     class State:
         def get_state(self, call_id, token, caller_sid=""):

@@ -533,3 +533,11 @@ def test_the_providers_own_limit_beats_the_file_default(fake):
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 20}})
     with pytest.raises(Unavailable, match="query_too_long"):
         run(gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=1000).search(long, 1.0))
+
+
+@pytest.mark.parametrize("caps,down", [(Reply(payload=CAPS), []), (Reply(500), ["ground"]),
+                                       (Reply(payload={**CAPS, "provenance": "ungrounded"}), ["ground"])])
+def test_the_probe_loads_capabilities_now_and_names_a_provider_that_may_not_be_used(fake, caps, down):
+    fake.caps = caps
+    r = gr.GroundRouter({"ground": provider(fake)}, [Route(primary="ground")])
+    assert run(r.probe()) == down and fake.calls == []   # capabilities only: no search is sent

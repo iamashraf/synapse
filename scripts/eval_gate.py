@@ -1,9 +1,13 @@
 """The CI gate for knowledge answers. Exit 0 all targets met and everything graded, 1 a target missed (or a case hard-failed),
 2 nothing missed but something is ungraded (a judge or Claude outage is never a pass; a judged metric over fewer graded cases than
-released answers is ungraded too), 3 the script crashed (not a verdict on the answers).
+released answers is ungraded too), or the preflight or the search pass refused the run, 3 the script crashed (not a verdict on the answers).
 
-  Stage 1: every question through the worker's search (the grounding providers of KNOWLEDGE_GROUNDING_FILE), prompt and
-           KnowledgeCheck (synapse.evals.answers). A provider outage crashes the run (exit 3): it is no verdict on the answers.
+  Preflight, before any question is read: the grounding file loads (KNOWLEDGE_GROUNDING_FILE; deploy/grounding.host.toml on the
+           host), the search budget passes budget_refusal, and every provider's capabilities load and allow use. Else exit 2.
+  Search pass: every question's first search, before any model call. An outage there (after one retry) is exit 2 with no question
+           answered, so the held-out read is not spent and the run may be repeated.
+  Stage 1: every question through the worker's prompt and KnowledgeCheck (synapse.evals.answers). A later outage (a tool round's
+           search, after one retry) crashes the run (exit 3) with no table and no results file: it is no verdict on the answers.
   Stage 2: the Claude judge, unless --no-judge.
 
   --set tune      the tuning questions (default); --sample N takes the first N in id order
@@ -14,6 +18,7 @@ released answers is ungraded too), 3 the script crashed (not a verdict on the an
                   the refusal in code; adds five goodbyes and prints the below-floor counts (not gated). Default chat.
 """
 import argparse
+import asyncio
 import json
 import math
 import subprocess
@@ -25,11 +30,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.evals.answer_set import EVAL_DIR, TUNE, load_set  # noqa: E402
-from synapse.evals.answers import (THRESHOLDS, answer_metrics, answer_question, below_floor_report, case_record, gate_exit,  # noqa: E402
-                                   goodbye_questions, judge_answer, provider_search)
+from synapse.evals.answers import (THRESHOLDS, agent_for, answer_metrics, answer_question, below_floor_report, case_record,  # noqa: E402
+                                   gate_exit, goodbye_questions, judge_answer, provider_search)
 from synapse.evals.client import ClaudeClient  # noqa: E402
-from synapse.evals.harness import Outcome  # noqa: E402
-from synapse.knowledge.ground.router import from_file  # noqa: E402
+from synapse.evals.harness import AGENTS, Outcome  # noqa: E402
+from synapse.knowledge.answers import search_query, worth_searching  # noqa: E402
+from synapse.knowledge.ground.client import GRACE_S  # noqa: E402
+from synapse.knowledge.ground.config import GroundingConfig, load_grounding  # noqa: E402
+from synapse.knowledge.ground.mapping import Unavailable  # noqa: E402
+from synapse.knowledge.ground.router import REPLY_S, GroundRouter, from_file, grounding_file  # noqa: E402
+from synapse.knowledge.timeout import knowledge_timeout_s  # noqa: E402
+from synapse.providers.secrets import ConfigError  # noqa: E402
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +49,7 @@ HELDOUT = EVAL_DIR / "answers_heldout.jsonl"
 # prompt development 750 requests and 1.6M tokens over 3 runs of about 210; the judged runs 1,000 requests and 1.6M over 200
 PER_QUESTION = {"answers only": (1.2, 2_540), "answers and judge": (5.0, 8_000)}
 BAR = {True: "<=", False: ">="}
+GATE_BUDGET_S = 6.5   # citetrail measured p95 3.4 s, max 8.3 s: 6.5 lets its timeout_s 5.0 run in full
 
 
 def _counter():
@@ -63,6 +75,51 @@ def frozen_commit(cwd: Path = ROOT) -> str:
     if git("status", "--porcelain"):
         raise RuntimeError("refusing to measure held-out: the working tree has uncommitted changes")
     return git("rev-parse", "HEAD")
+
+
+def budget_refusal(timeout_s: float, cfg: GroundingConfig) -> str | None:
+    """None when the search budget lets the run start: KNOWLEDGE_TIMEOUT_S is at least GATE_BUDGET_S, or every provider sets
+    timeout_s (its owner's statement that it covers that provider's p95) and the budget honours each in full, so none is clamped."""
+    if timeout_s >= GATE_BUDGET_S:
+        return None
+    reach = timeout_s - REPLY_S - GRACE_S
+    cut = sorted(n for n, p in cfg.providers.items() if p.timeout_s is None or p.timeout_s > reach)
+    if not cut:
+        return None
+    return (f"refused: KNOWLEDGE_TIMEOUT_S {timeout_s:g} is below {GATE_BUDGET_S:g} and would cut the search time of {', '.join(cut)}; "
+            f"set KNOWLEDGE_TIMEOUT_S={GATE_BUDGET_S:g} or more")
+
+
+def preflight(loop: asyncio.AbstractEventLoop) -> GroundRouter | None:
+    """The grounding file, the search budget and the providers' capabilities, in that order. None: refused, and the reason printed."""
+    try:
+        cfg = load_grounding(grounding_file())
+        if why := budget_refusal(knowledge_timeout_s(), cfg):
+            print(why)
+            return None
+        router = from_file()
+    except ConfigError as err:   # names the file, the entry and the field, never a value
+        print(f"refused: {err}")
+        return None
+    if down := loop.run_until_complete(router.probe()):
+        print(f"refused: the capabilities of {', '.join(down)} did not load or do not allow use; no question was read")
+        return None
+    return router
+
+
+def search_pass(qs: list, search_fn):
+    """Every question's first search, as answer_question makes it, before any model call: an outage raises here, with no question answered.
+    Returns a search that gives those answers back; any other query (a tool round's) goes to search_fn."""
+    held = {}
+    for q in qs:
+        if worth_searching(q.question):
+            key = (search_query(q.question), tuple(AGENTS[agent_for(q)]().tags), agent_for(q))
+            held[key] = search_fn(*key)
+
+    def search(query: str, tags=(), agent: str = "") -> dict:
+        key = (query, tuple(tags), agent)
+        return held[key] if key in held else search_fn(query, tags, agent)
+    return search
 
 
 def table(metrics: dict) -> None:
@@ -103,6 +160,15 @@ def main(argv: list[str], sdk=None) -> int:
     if args.client == "fake" and sdk is None:
         print("refused: --client fake needs an injected SDK (tests only)")
         return 2
+    loop = asyncio.new_event_loop()   # the probe and every search share it: the provider's connections belong to it
+    if (router := preflight(loop)) is None:
+        return 2
+    if sdk is not None:
+        client = ClaudeClient(args.budget, sdk)
+    else:  # answers on the voice role's entry, verdicts on eval.judge's (a stronger tier)
+        from synapse.evals.regate import graded_client
+        client = graded_client(None, args.budget)
+    search_fn, today, voice = provider_search(router, _counter(), args.cap, loop), date.today(), args.channel == "voice"
     qs = sorted(load_set(HELDOUT, heldout=True) if heldout else load_set(TUNE), key=lambda q: q.id)
     if args.sample:
         qs = qs[:args.sample]
@@ -117,18 +183,18 @@ def main(argv: list[str], sdk=None) -> int:
             args.json.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
         return code
 
-    if sdk is not None:
-        client = ClaudeClient(args.budget, sdk)
-    else:  # answers on the voice role's entry, verdicts on eval.judge's (a stronger tier)
-        from synapse.evals.regate import graded_client
-        client = graded_client(None, args.budget)
-    search_fn, today = provider_search(from_file(), _counter(), args.cap), date.today()
-    results, voice = [], args.channel == "voice"
+    goodbyes = goodbye_questions() if voice else []
+    try:
+        search_fn = search_pass(qs + goodbyes, search_fn)
+    except Unavailable as e:
+        print(f"refused: the search pass failed (code {e.reason}) before any question was answered; nothing was judged, so the run may be repeated")
+        return 2
+    results = []
     for i, q in enumerate(qs, 1):
         results.append(answer_question(client, q, search_fn, today, closable=voice))
         if i % 25 == 0 or i == len(qs):
             print(f"answered {i}/{len(qs)}")
-    goodbyes = [answer_question(client, q, search_fn, today, closable=True) for q in goodbye_questions()] if voice else []
+    goodbyes = [answer_question(client, q, search_fn, today, closable=True) for q in goodbyes]
     if not args.no_judge:
         results = [judge_answer(client, r) for r in results]
     metrics = answer_metrics(results, qs)

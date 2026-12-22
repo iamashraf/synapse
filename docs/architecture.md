@@ -52,12 +52,13 @@ Every change goes draft, publish, gate, test, live, and a passing gate comes fir
 - **Policy:** default deny, then tier, then confirm.
 - **Staff console:** where people approve, coach, listen and take over.
 - **Signed bundle:** the live versions, signed. call-state runs only what verifies.
+- **Knowledge:** asks a grounding provider on the host through `ground-relay`. An agent answers with a cited passage or refuses.
 
 ## One call
 
 Question: who does what during one call, and where can it be stopped?
 
-![One call: the caller's speech is quoted and masked, the entry agent asks call-state to hand off, the flow graph approves, the specialist agent runs tools through policy, and each reply sentence is checked before it is spoken](diagrams/arch-call.svg)
+![One call: the caller's speech is quoted and masked, the entry agent asks call-state to hand off, the flow graph approves, the specialist agent runs tools through policy and searches knowledge, which asks the host grounding provider through ground-relay over mutual TLS, and each reply sentence is checked before it is spoken](diagrams/arch-call.svg)
 
 Follow the numbers. The model asks, call-state decides. Observers only score in the base stack. The demo setup lets them propose coach and flag. Nothing enables lock.
 
@@ -80,9 +81,9 @@ The Builder assistant has caps: 8 tool calls a turn, 40 turns and 60,000 tokens 
 
 Question: what crosses which boundary, and what control sits there?
 
-![Trust boundaries: a mic-only token for the caller, password and TOTP for staff, call-state checks on tool actions, a default-deny egress proxy, and cloud model calls on the egress network](diagrams/arch-trust.svg)
+![Trust boundaries: a mic-only token for the caller, password and TOTP for staff, call-state checks on tool actions, a default-deny egress proxy, cloud model calls on the egress network, and knowledge reaching the host grounding provider through ground-relay, where the provider holds the ground-provider identity](diagrams/arch-trust.svg)
 
-Each arrow that crosses a boundary names its check or its data. The caller token is one room, and it grants the microphone only (`caller_jwt` in `synapse/callstate/app.py`). Cloud model calls leave on the `egress` network, not through the proxy. The proxy serves connector tools in the demo setup and relays local Ollama and Whisper.
+Each arrow that crosses a boundary names its check or its data. The caller token is one room, and it grants the microphone only (`caller_jwt` in `synapse/callstate/app.py`). Cloud model calls leave on the `egress` network, not through the proxy. The proxy serves connector tools in the demo setup and relays local Ollama and Whisper. Knowledge reaches the grounding provider on the host through `ground-relay`, which only forwards: TLS runs end to end, and knowledge checks that the provider holds the `ground-provider` identity before it sends the bearer ([tech/ground-provider.md](tech/ground-provider.md)).
 
 - Deep dive: [tech/security.md](tech/security.md)
 

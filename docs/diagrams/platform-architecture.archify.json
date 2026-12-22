@@ -78,8 +78,8 @@
   {
    "id": "memory",
    "type": "external",
-   "label": "Memory, knowledge",
-   "sublabel": "recall, cited search",
+   "label": "Memory",
+   "sublabel": "per caller recall",
    "pos": [
     40,
     540
@@ -260,8 +260,8 @@
   {
    "id": "trust",
    "type": "frontend",
-   "label": "Trust base (off)",
-   "sublabel": "egress list, mTLS",
+   "label": "Trust base",
+   "sublabel": "mTLS, egress list",
    "pos": [
     560,
     680
@@ -348,6 +348,48 @@
    "sublabel": "why each turn",
    "pos": [
     820,
+    980
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "know",
+   "type": "external",
+   "label": "Knowledge",
+   "sublabel": "cites or refuses",
+   "pos": [
+    40,
+    680
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "relay",
+   "type": "frontend",
+   "label": "ground-relay",
+   "sublabel": "forward only, mTLS",
+   "pos": [
+    40,
+    840
+   ],
+   "size": [
+    150,
+    60
+   ]
+  },
+  {
+   "id": "ground",
+   "type": "external",
+   "label": "Grounding provider",
+   "sublabel": "host, ground-provider",
+   "pos": [
+    40,
     980
    ],
    "size": [
@@ -648,6 +690,32 @@
     859,
     914
    ]
+  },
+  {
+   "id": "spec-know",
+   "from": "spec",
+   "to": "know",
+   "label": "search"
+  },
+  {
+   "id": "know-relay",
+   "from": "know",
+   "to": "relay",
+   "label": "mTLS",
+   "labelAt": [
+    115,
+    754
+   ]
+  },
+  {
+   "id": "relay-ground",
+   "from": "relay",
+   "to": "ground",
+   "label": "forward",
+   "labelAt": [
+    115,
+    914
+   ]
   }
  ],
  "cards": [
@@ -670,7 +738,7 @@
    "title": "Off in the base stack, marked (off)",
    "items": [
     "Connector and MCP tools: demo overlay, STACK_MCP=1",
-    "Trust base: STACK_MTLS=1, egress proxy in overlays",
+    "Egress proxy: overlays only",
     "Metrics: stack.sh otel",
     "Builder assistant: profile studio-assistant"
    ]
@@ -682,6 +750,16 @@
     "Dashed lines write evidence",
     "Spans go to Langfuse. Audit rows and the usage ledger feed the call story and the explain view",
     "Metrics forward Builder chat spans to Langfuse"
+   ]
+  },
+  {
+   "dot": "violet",
+   "title": "Grounding",
+   "items": [
+    "Knowledge asks a grounding provider on the host",
+    "ground-relay forwards; TLS runs end to end",
+    "The provider holds the ground-provider identity",
+    "No cited passage: the agent refuses"
    ]
   }
  ]

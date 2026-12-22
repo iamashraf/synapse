@@ -43,7 +43,7 @@ from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.livekit_grants import AGENT_PREFIX, staff_id_of
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, hear_person, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
-from synapse.workers.knowledge import KnowledgeClient
+from synapse.workers.knowledge_client import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.mcp_tools import close_call
 from synapse.workers.providers_wiring import agent_models, check_providers, pinned_by, reachable, serve_agents

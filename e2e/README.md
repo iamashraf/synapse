@@ -6,7 +6,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 - The stack running in the test posture with the demo layer: `STACK_MTLS=1 STACK_DEMO=1 scripts/stack.sh up --test` from the repo root. The suite's customers C1001 and C1002 exist once `scripts/seed bank` has run. Their random PINs are in `.secrets/seed/bank/bank.env` (written by `scripts/seed_bank.sh`), which `creds()` reads.
 - Without the demo layer, use `STACK_MTLS=1 scripts/stack.sh up --test`. Plain `up` is the product posture and has no bank-reset route, so the suite stops with "start the stack with STACK_MTLS=1 scripts/stack.sh up --test".
-- The bank-reset token is the file `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`. A plain `up` afterwards recreates call-state without the posture.
+- The bank-reset token is the file `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`. An `up` without `--test` afterwards recreates call-state without the posture.
 - `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies (uncommitted edits included). It prints one line when it does, and removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
@@ -55,7 +55,7 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 - A 1-minute load average above 4, or too few turns, makes the run inconclusive.
 - Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter. The `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in its `environment`. The digits turn is not measured: no voice step asks for digits yet.
 - Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins, a slower content p50, or a slow-tool answerGap p50 more than 1.2 s later (one filler line).
-- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns. The turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
+- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N STACK_MTLS=1 scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns. The turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
 
 ## State
 
@@ -92,7 +92,7 @@ After the bank reset, the teardown copies this run's files above, plus `scripts/
 It makes live Claude requests, capped at 2 USD for both passes (11 spoken turns a pass, so the cap is tight). The guard stops before a call that would pass the cap, and the report then lists the missing scenarios and is inconclusive. Raising the cap is the owner's call.
 
 1. Offline first: `.venv/bin/python -m pytest tests/test_flow_engine_parity.py tests/test_flow_engine_conformance.py tests/test_flow_engine_langgraph.py` and `node --test e2e/tests/parity.test.mjs`. A dry run (`node parity-live.mjs --engine direct`, no `--live`) uses a fake driver and spends nothing.
-2. Stack up with `scripts/stack.sh up --test`, host `ant` login valid, load1 at most 4, no other live run going (each call resets the bank).
+2. Stack up with `STACK_MTLS=1 scripts/stack.sh up --test`, host `ant` login valid, load1 at most 4, no other live run going (each call resets the bank).
 3. Direct pass: recreate the agent service with `FLOW_ENGINE=direct` (the compose default is `langgraph`). Run `node parity-live.mjs --engine direct --live`.
 4. Recreate the agent service with `FLOW_ENGINE=langgraph` (additive only: recreate `agent`, never down or prune the shared podman). The script refuses when the worker's env does not match `--engine`.
 5. Langgraph pass: `node parity-live.mjs --engine langgraph --live`. It reads the direct pass's spend from `results/parity/direct.json` and refuses without it, so the 2 USD cap holds across both.

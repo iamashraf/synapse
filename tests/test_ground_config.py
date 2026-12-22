@@ -172,15 +172,19 @@ def test_a_provider_timeout_inside_the_budget_is_kept_and_silent(tmp_path, token
     assert "clamped" not in caplog.text
 
 
-def test_the_shipped_timeouts_agree_the_compose_budget_reaches_the_providers_timeout():
-    """deploy/compose.yaml's KNOWLEDGE_TIMEOUT_S default, less the reply's 0.2 s and the client's grace, covers grounding.toml's timeout_s."""
+def test_the_shipped_timeouts_agree_the_compose_budget_reaches_the_providers_timeout(monkeypatch):
+    """deploy/compose.yaml's KNOWLEDGE_TIMEOUT_S default is the code default, and less the reply's 0.2 s and the client's grace it
+    covers grounding.toml's timeout_s."""
     import re
     from pathlib import Path
 
     from synapse.knowledge.ground.client import GRACE_S
+    from synapse.knowledge.timeout import knowledge_timeout_s
     text = (Path(__file__).resolve().parents[1] / "deploy" / "compose.yaml").read_text()
     defaults = {float(m) for m in re.findall(r"KNOWLEDGE_TIMEOUT_S: [$][{]KNOWLEDGE_TIMEOUT_S:-([0-9.]+)[}]", text)}
     assert len(defaults) == 1   # knowledge and the agent read the same value
+    monkeypatch.delenv("KNOWLEDGE_TIMEOUT_S", raising=False)
+    assert defaults == {knowledge_timeout_s()}   # one default: a run outside compose (the eval gate) gets the same budget
     assert defaults.pop() - 0.2 - GRACE_S >= load_grounding(DEFAULT_FILE).providers["citetrail"].timeout_s
 
 
@@ -216,3 +220,23 @@ def test_an_open_or_missing_token_file_names_the_entry_not_the_value(tmp_path, t
 def test_a_provider_that_is_down_does_not_stop_the_start(tmp_path, token):
     write(tmp_path, PLAIN.replace("http://ground.local:8720", "http://127.0.0.1:9"), token)
     assert from_file(env=env_for(tmp_path)).providers["citetrail"].caps is None   # nothing contacted it
+
+
+def test_a_relative_secret_file_is_read_from_the_repo_root_not_the_working_directory(tmp_path, token, monkeypatch):
+    write(tmp_path, PLAIN.replace(f'secret_file = "{token}"', 'secret_file = "token"'), token)
+    monkeypatch.chdir("/")
+    monkeypatch.setattr("synapse.knowledge.ground.router.REPO_ROOT", tmp_path)
+    assert from_file(env=env_for(tmp_path)).providers["citetrail"].client._token == "bearer-value-123"
+
+
+HOST_FILE = DEFAULT_FILE.with_name("grounding.host.toml")
+
+
+def test_the_host_file_is_the_shipped_file_reached_from_the_host():
+    """scripts/eval_gate.py on the host: the same providers, routes, names, peers and timeouts; only the url and the token path differ."""
+    host, shipped = load_grounding(HOST_FILE), load_grounding(DEFAULT_FILE)
+    assert host.route == shipped.route and host.default_max_query_chars == shipped.default_max_query_chars
+    assert {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in host.providers.items()} == \
+        {n: e.model_dump(exclude={"url", "secret_file"}) for n, e in shipped.providers.items()}
+    e = host.providers["citetrail"]
+    assert (e.url, e.secret_file) == ("https://127.0.0.1:8720", ".secrets/knowledge/ground_token")

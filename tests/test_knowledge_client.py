@@ -7,8 +7,8 @@ import pytest
 from knowledge_fakes import psg
 
 from synapse.knowledge.settings import MAX_TOP_K
-from synapse.workers import knowledge
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+from synapse.workers import knowledge_client
+from synapse.workers.knowledge_client import KnowledgeClient, KnowledgeUnavailable
 
 SWIFT_P = psg("fees-international-payments#2", text="A SWIFT payment costs £15.", document="International payment fees")
 SWIFT = {"status": "ok", "gate_score": 0.9, "passages": [{**SWIFT_P, "n": 1}]}
@@ -50,7 +50,7 @@ class FlakyTransport(httpx.AsyncBaseTransport):
 
 
 def test_client_retries_once_on_transport_error(monkeypatch):
-    monkeypatch.setattr(knowledge, "RETRY_AFTER", 0)
+    monkeypatch.setattr(knowledge_client, "RETRY_AFTER", 0)
     t = FlakyTransport(1, httpx.Response(200, json=SWIFT))
     client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=t)
     assert asyncio.run(client.search("fees"))["status"] == "ok" and t.attempts == 2

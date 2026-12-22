@@ -12,7 +12,7 @@ import pytest
 from fake_llm import call, say
 from test_knowledge_agents import PREMIER, PREMIER_P, FakeKnowledge, Q, SWIFT, kharness, tool_out
 
-from synapse.workers import knowledge, lines
+from synapse.workers import knowledge, knowledge_client, lines
 
 ANSWER = "A SWIFT payment costs £15 [1]."
 SPOKEN = "A SWIFT payment costs £15."
@@ -37,7 +37,7 @@ class SlowKnowledge(FakeKnowledge):
         return self.handle(request)
 
     def client(self, call_id, agent):
-        return knowledge.KnowledgeClient(call_id, "tok", agent=agent, base_url="http://k", transport=httpx.MockTransport(self.ahandle))
+        return knowledge_client.KnowledgeClient(call_id, "tok", agent=agent, base_url="http://k", transport=httpx.MockTransport(self.ahandle))
 
 
 def _heard(h) -> list[str]:
@@ -123,4 +123,4 @@ def test_a_prefetch_past_its_budget_says_the_fixed_down_line(tmp_path, monkeypat
     monkeypatch.setattr(knowledge, "PREFETCH_BUDGET", 0.2)
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.8), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
-    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN and h.llm.requests == []
+    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN + " " + lines.HUMAN_OFFER and h.llm.requests == []

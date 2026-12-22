@@ -29,7 +29,7 @@ if (process.argv.includes('--compare')) {
 }
 
 const label = arg('--label'), calls = Number(arg('--calls') ?? 10), slowS = arg('--slow-s') == null ? null : Number(arg('--slow-s'));
-if (!['before', 'after'].includes(label) || !(calls >= 1) || (slowS != null && !(slowS > 0 && slowS <= 10))) { console.error('usage: node first-speech.mjs --label before|after [--calls N] [--slow-s N] | --compare a.json b.json\n--slow-s adds a slow-tool turn: start the stack with TEST_READ_DELAY=N (stack.sh up --test) and the same N here'); process.exit(2); }
+if (!['before', 'after'].includes(label) || !(calls >= 1) || (slowS != null && !(slowS > 0 && slowS <= 10))) { console.error('usage: node first-speech.mjs --label before|after [--calls N] [--slow-s N] | --compare a.json b.json\n--slow-s adds a slow-tool turn: start the stack with TEST_READ_DELAY=N (STACK_MTLS=1 stack.sh up --test) and the same N here'); process.exit(2); }
 
 // One scripted turn: say the wav, then wait up to 8 s (page clock) for the agent's audio. Gap = first "on" after the end of the caller's speech.
 async function turn(page, kind, wav, slow = null) {

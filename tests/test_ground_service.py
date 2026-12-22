@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.redteam.ground_fakes import FakeProvider, Reply, body, ev, knowledge_app
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+from synapse.workers.knowledge_client import KnowledgeClient, KnowledgeUnavailable
 
 
 class FakeCallState:
@@ -127,7 +127,10 @@ def test_a_slow_call_state_leaves_the_provider_less_time(tmp_path, fake):
     callstate = FakeCallState()
     callstate.slow = 1.0
     post(TestClient(make(tmp_path, fake, callstate=callstate)))
-    assert 1100 < fake.calls[0][1]["deadline_ms"] < 1300   # 2.3 s budget, 1.0 s spent, less the client's 0.1 s grace
+    from synapse.knowledge.ground.client import GRACE_S
+    from synapse.knowledge.ground.router import SEARCH_BUDGET_S
+    left_ms = (SEARCH_BUDGET_S - 1.0 - GRACE_S) * 1000   # the budget, 1.0 s spent, less the client's grace
+    assert left_ms - 200 < fake.calls[0][1]["deadline_ms"] < left_ms
 
 
 def logged(caplog) -> str:

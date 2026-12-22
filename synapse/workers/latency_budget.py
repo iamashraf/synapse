@@ -41,9 +41,9 @@ CODE: dict[str, tuple[object, str]] = {
     "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long"),
     # knowledge
     "knowledge_placement": ("prefetch", "the search runs in the turn hook, so the model's first request has the passages"),
-    "knowledge_timeout": (2.5, "a cap on one search"),
+    "knowledge_timeout": (6.5, "a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does"),
     "knowledge_retry_after": (0.2, "one retry, on a connect error only"),
-    "prefetch_budget": (3.0, "a cap on both searches together; past it the caller hears the fixed line"),
+    "prefetch_budget": (7.0, "a cap on both searches together; past it the caller hears the fixed line"),
     # hand-off
     "playout_wait": (30.0, "a cap on the old agent's own speech before the hand-off is asked"),
     "status_wait": (3.0, "a cap on a card lookup"),
@@ -69,7 +69,7 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "SPEECH_STREAM_TTS": ("", "off: Kokoro returns one batch per sentence, so streaming gains nothing"),
     "SPEECH_MIN_SENTENCE_LEN": ("", "the library's sentence splitter default"),
     "SPEECH_FIRST_CHUNK_CHARS": ("40", "TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off"),
-    "KNOWLEDGE_TIMEOUT_S": ("6.5", "reaches the grounding provider's timeout_s of 5.0; the code default is knowledge_timeout"),
+    "KNOWLEDGE_TIMEOUT_S": ("6.5", "the same as the code default, knowledge_timeout"),
     "KNOWLEDGE_PLACEMENT": (None, "not set: the code default (prefetch) applies"),
     "LLM_ATTEMPT_TIMEOUT": (None, "not set: the code default applies"),
     "FIRST_TOKEN_DEADLINE": (None, "not set: the code default applies"),
@@ -97,7 +97,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, lines, live_transcript, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, lines, live_transcript, output, pace, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -114,8 +114,8 @@ def current() -> dict[str, object]:
         "min_clause_chars": output.MIN_CLAUSE_CHARS, "clause_lookahead": output.CLAUSE_LOOKAHEAD, "max_hold_chars": output.MAX_HOLD_CHARS,
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,
         "filler_delay": s.filler_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
-        "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge.TIMEOUT,
-        "knowledge_retry_after": knowledge.RETRY_AFTER, "prefetch_budget": knowledge.PREFETCH_BUDGET,
+        "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge_client.TIMEOUT,
+        "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge.PREFETCH_BUDGET,
         "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
         "task_poll": flow_steps.TASK_POLL, "spoken_wait": flow_direct.SPOKEN_WAIT,
         "num_idle_processes": agent.server._num_idle_processes, "load_threshold": agent.server._load_threshold,

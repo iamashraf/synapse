@@ -97,7 +97,7 @@ def _meta(path: Path) -> dict:
 class DocStore:
     def __init__(self, bank: Path, drafts: Path, approved: Path, withdrawn: Path):
         self.bank, self.drafts, self.approved, self.withdrawn = Path(bank), Path(drafts), Path(approved), Path(withdrawn)
-        self.lock = threading.RLock()   # reentrant: a route holds it across approve() and the first sync attempt
+        self.lock = threading.RLock()   # reentrant: a route holds it across approve() and sync.note(); the first sync attempt runs after it is released
 
     def recover(self) -> None:
         """At startup, before any document request: a sidecar without its moved file is a withdraw that never reached the move

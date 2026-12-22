@@ -222,8 +222,9 @@ def test_a_document_withdrawn_after_its_route_moved_is_deleted_from_the_old_prov
     x.withdraw("wire-fees")
     x.commit(["wire-fees"])
     x.tick()
-    assert "wire-fees" not in a.docs and a.calls("DELETE")[-1][1].endswith("reason=unrouted")   # the old provider keeps no text
-    assert "wire-fees" in b.tombstones   # the new route's provider holds the tombstone
+    assert "wire-fees" not in a.docs and a.calls("DELETE")[-1][1].endswith("reason=withdrawn")   # a withdrawal is a withdrawal wherever it lands: the old provider keeps a tombstone
+    assert "wire-fees" in a.tombstones and "wire-fees" in b.tombstones
+    assert x.row("wire-fees", "p0").op == "delete" and x.outbox.events(0, 20)[-1]["result"] != "unrouted"
     x.close()
     a.close()
     b.close()

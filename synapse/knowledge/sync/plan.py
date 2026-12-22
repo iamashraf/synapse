@@ -35,8 +35,8 @@ def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc])
     for id, want in sorted(wants.items()):
         held = remote.get(id)
         if id not in routed:
-            if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is deleted from the old provider too
-                out.actions.append(Action(id, "unroute", None, "unrouted"))
+            if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is withdrawn at the old provider too
+                out.actions.append(Action(id, "delete", None, "not_withdrawn") if want.op == "delete" else Action(id, "unroute", None, "unrouted"))
             continue
         if want.op == "delete":
             _delete(out, want, wants, routed, remote, held)
@@ -52,6 +52,7 @@ def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc])
             out.synced[id] = held
         else:
             out.actions.append(Action(id, "put", held.revision + 1, "drifted"))
+    out.actions.sort(key=lambda a: a.op == "put")   # stable: withdrawals first (after an outage they matter most), each group by id
     return out
 
 

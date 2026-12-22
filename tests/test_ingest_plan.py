@@ -93,7 +93,14 @@ def test_an_id_that_left_the_route_is_unrouted_and_one_never_there_is_ignored():
 
 
 def test_a_withdrawn_id_still_live_at_a_provider_it_left_is_deleted_there_too():
-    assert [(a.id, a.op) for a in run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions] == [("old", "unroute")]
+    assert [(a.id, a.op) for a in run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions] == [("old", "delete")]   # withdrawn, so the old provider keeps a tombstone
+
+
+def test_after_an_outage_withdrawals_go_out_before_new_puts_and_each_document_keeps_its_own_order():
+    ws = [put("a"), put("b"), delete("z"), put("c"), delete("m")]
+    remote = [RemoteDoc("z", 1, "indexed", "v1"), RemoteDoc("m", 1, "indexed", "v1")]
+    acts = run(ws, remote).actions
+    assert [(a.id, a.op) for a in acts] == [("m", "delete"), ("z", "delete"), ("a", "put"), ("b", "put"), ("c", "put")]   # deletes first, then puts, each by id
 
 
 def test_a_withdrawn_id_the_old_provider_holds_as_a_tombstone_is_left_alone():

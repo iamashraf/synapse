@@ -4,7 +4,7 @@ import json
 
 import pytest
 from console_fixtures import PW, Env
-from test_console_documents import APPROVE, BODY, DETAIL, ITEM, WD, WITHDRAWN, Upstream, post, rows
+from test_console_documents import APPROVE, DETAIL, ITEM, WD, WITHDRAWN, Upstream, post, rows
 
 from synapse.console.documents_api import DocumentsConfig
 

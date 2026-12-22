@@ -35,7 +35,7 @@ class Harness:
         """(Re)build the outbox and engine over the same files: what a restart does."""
         self.outbox = Outbox(self.db)
         self.engine = SyncEngine(self.store, self.router, self.outbox, clock=lambda: self.now[0],
-                                 sender=Sender(self.outbox, lambda: self.now[0], random.Random(1)))
+                                 sender=Sender(self.outbox, lambda: self.now[0], random.Random(1)))   # noqa: S311 - jitter in a test, not a secret
         for p in self.providers.values():
             asyncio.run(p.refresh_caps())
 

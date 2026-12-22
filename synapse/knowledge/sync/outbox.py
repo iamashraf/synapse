@@ -75,7 +75,7 @@ class Outbox:
         return Row(*rows[0]) if rows else None
 
     def rows(self, doc_id: str | None = None) -> list[Row]:
-        rows = self._run("SELECT * FROM sync" + (" WHERE doc_id=?" if doc_id else "") + " ORDER BY doc_id, provider", (doc_id,) if doc_id else ())
+        rows = self._run("SELECT * FROM sync WHERE doc_id=? ORDER BY doc_id, provider", (doc_id,)) if doc_id else self._run("SELECT * FROM sync ORDER BY doc_id, provider")
         return [Row(*r) for r in rows]
 
     def drop(self, doc_id: str, provider: str) -> None:

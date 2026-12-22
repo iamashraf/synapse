@@ -304,8 +304,11 @@ def test_main_binds_loopback_by_default(monkeypatch):
     monkeypatch.setattr("synapse.memory.embed.TokenCounter", lambda d: SimpleNamespace(count_tokens=count_words))
     monkeypatch.setattr(main_module, "create_app", lambda *a, **kw: seen.update(args=a, kw=kw) or "app")
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
+    monkeypatch.setattr(main_module, "DocStore", lambda *dirs: "store")
+    monkeypatch.setattr(main_module.SyncEngine, "open", lambda store, router: ("sync", store, router))
     main_module.main()
-    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "args": ("router", count_words), "kw": {}}
+    assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "args": ("router", count_words),
+                    "kw": {"docstore": "store", "sync": ("sync", "store", "router")}}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"

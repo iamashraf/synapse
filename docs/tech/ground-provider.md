@@ -324,6 +324,14 @@ A new edition can replace an old one in two ways. A provider that declares `supp
 
 **Asking about the past.** `POST /search` takes optional `as_of` (a UTC date) and `include_superseded`. No caller sends them yet. Synapse sends each to a provider only when its capabilities declare it, and never both at once. A date goes as `as_of` to a provider that takes it, else as `include_superseded` plus a host filter: an edition is kept when `effective_date <= date < valid_until`. An old edition with no `valid_until` is never in force on a date. A provider with no history gets no past flag: a date is answered from what it holds, and a question with no date is Unavailable (`past_unsupported`), so it never says "it used to say" with today's text. The cache key holds both fields.
 
+**The period.** `past_range` (`synapse/knowledge/pastrange.py`) reads the period from the question on UTC dates: "in 2025", "last year", "the year before 2026", "year before last", "before 2025", or no period ("the old runbook", "it used to say"). Such a question is asked with `include_superseded`, never `as_of`. The host keeps the editions whose period meets the asked one, newest first when none is named.
+
+**The host's table.** `EditionTable` reads front matter and withdrawal sidecars from the approved, bank and withdrawn folders. Past answers take the host's dates, and a provider that differs is logged as drift (`drift on edition dates`, ids only). A replaced id never reaches a default ask, even when the provider says it is current. A folder that cannot be read fails the ask closed. `ApprovedTexts` returns the approved text of a replaced edition, so the evidence check passes it.
+
+**The route.** For a past ask the first provider that keeps history is asked first. A provider that keeps none answers only with an old edition it leaked, never with today's text as if it were the past. If no provider answers, `/search` is a 503 `past edition could not be retrieved`, never a none, with a note of the earliest edition on file when the period precedes it. An old edition's text starts with `[Old edition, in force from <date> until <date>. Say this period when you use it.]`.
+
+**Labels.** A new edition whose labels are not a subset of a replaced edition's is not retained (the provider would answer 422 for good). The old edition is withdrawn as without retain, and the log says `retain_labels_narrowed`.
+
 A default ask never gets an old edition: the provider's `superseded_by`, or the host's own superseded set, fails it. A 503 whose body is `overloaded` is deferred, not failed. The router falls through, the provider is skipped until its `Retry-After` (whole seconds, at most 300), and its breaker is not touched.
 
 ### How each provider type holds superseded editions

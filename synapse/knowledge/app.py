@@ -25,6 +25,7 @@ from synapse.knowledge.approved import ApprovedTexts
 from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
 from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.editions import EditionTable
 from synapse.knowledge.gates import (
     MAX_TOKEN,
     BearerShape,
@@ -38,6 +39,7 @@ from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
+from synapse.knowledge.pastrange import past_range, utc_today
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
@@ -69,6 +71,9 @@ def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
         text = trim_passage(p.text, query, cap, count_tokens)
+        if p.superseded_by:   # the period is part of the text the reply is checked against, and the reply must say it (a sentence that cites an old edition names its period)
+            until = f"until {p.valid_until}" if p.valid_until else "end date unknown"
+            text = f"[Old edition, in force from {p.effective_date} {until}. Say this period when you use it.] {text}"
         passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path, "audience": p.audience,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
@@ -94,9 +99,10 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
-        ground.superseded = sync.superseded_ids   # nor of a replaced edition, unless the ask is about the past
         sync.snapshot()
     callstate = callstate or HttpCallState()
+    ground.editions = EditionTable(docstore)   # the host's own dates for every edition: past answers are labelled by them, and a default ask never gets a replaced one
+    ground.superseded = ground.editions.superseded_ids
     settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
     settings_sig = _file_sig(settings_path)
     settings = load_settings() if settings is None else settings
@@ -195,8 +201,9 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
         scope, cfg = agent_scope(state)
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
+        window = None if body.as_of else past_range(body.query, utc_today())   # a question about the past asks for history, never for a date (v0.4 D9)
         ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent,
-                                body.as_of, body.include_superseded)
+                                body.as_of, body.include_superseded or window is not None, window)
         route = ground.route_name(ask)
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
@@ -207,6 +214,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
             done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
                  failed=e.reason if isinstance(e, Unavailable) else "error", route=route)
+            if ask.as_of or ask.include_superseded:   # the past could not be read: said so, never "there is no such edition"
+                return JSONResponse({"detail": "past edition could not be retrieved"} | ({"note": e.note} if getattr(e, "note", "") else {}), status_code=503)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         return await run_in_threadpool(answer_body, body, started, scope, cfg, served, route)   # trimming tokenizes the evidence
 

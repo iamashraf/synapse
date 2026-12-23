@@ -144,7 +144,7 @@ def test_an_old_edition_with_no_end_date_is_never_in_force_on_a_date(fake):
         run(provider(fake).search(_past(as_of=date(2026, 3, 1)), 1.0))
 
 
-def test_a_provider_with_no_history_answers_a_date_from_what_it_has_and_a_range_ask_not_at_all(fake):
+def test_a_provider_with_no_history_answers_a_date_from_what_it_has_and_sends_no_past_flag(fake):
     supports(fake)
     fake.reply = Reply(payload=body(evidence=[V2]))
     p = provider(fake)
@@ -152,9 +152,7 @@ def test_a_provider_with_no_history_answers_a_date_from_what_it_has_and_a_range_
     assert fake.calls[0][1].keys().isdisjoint({"as_of", "include_superseded"})
     with pytest.raises(Unavailable, match="out_of_range"):   # v2 did not exist in March: no edition on file answers that day
         run(p.search(_past(as_of=date(2026, 3, 1)), 1.0))
-    with pytest.raises(Unavailable, match="past_unsupported"):
-        run(p.search(_past(include_superseded=True), 1.0))
-    assert len(fake.calls) == 2   # the unsupported ask never reached the provider
+    assert fake.calls[1][1].keys().isdisjoint({"as_of", "include_superseded"})
 
 
 def test_an_old_edition_in_a_default_reply_is_refused_and_a_past_ask_may_have_it(fake):

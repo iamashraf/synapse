@@ -146,6 +146,11 @@ class DocStore:
         found = self._find(doc_id)
         return found[1] if found and found[0] == "approved" else None
 
+    def superseded_file(self, doc_id: str) -> Path | None:
+        """The file of an edition a newer one replaced (its withdrawal sidecar names the successor), None for any other id. A plain withdrawal has none."""
+        found = self._find(doc_id)
+        return found[1] if found and found[0] == "withdrawn" and self.withdrawal(doc_id)["superseded_by"] else None
+
     def list(self) -> list[dict]:
         rows = []
         for status, root, builtin in (("draft", self.drafts, False), ("approved", self.approved, False), ("approved", self.bank, True),

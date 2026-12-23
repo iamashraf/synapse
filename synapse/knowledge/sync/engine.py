@@ -63,7 +63,6 @@ class SyncEngine:
         self._touched: dict[str, int] = {}   # doc id -> the epoch of its last commit
         self.reconciler: dict[str, str] = {}   # provider -> ok, incomplete or unreachable: what its last full pass could do
         self.withdrawn: frozenset[str] = frozenset()
-        self.superseded: frozenset[str] = frozenset()   # withdrawn because a newer edition replaced them: a retain provider may serve them to a past-period ask
         self._refused: set[tuple] = set()   # the supersede refusals already logged: once per link and change, not per tick
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
@@ -89,7 +88,6 @@ class SyncEngine:
         with self.store.lock:
             wants = desired_state(self.store, include_bank=self.include_bank)
             self.withdrawn = frozenset(i for i, w in wants.items() if w.op == "delete" and not w.superseded_by)
-            self.superseded = frozenset(i for i, w in wants.items() if w.op == "delete" and w.superseded_by)
             return self.epoch, wants
 
     def snapshot(self) -> dict[str, Want]:
@@ -97,9 +95,6 @@ class SyncEngine:
 
     def withdrawn_ids(self) -> frozenset[str]:
         return self.withdrawn
-
-    def superseded_ids(self) -> frozenset[str]:
-        return self.superseded
 
     def _stale(self, doc_id: str, epoch: int) -> bool:
         """A commit touched this document after the snapshot: the snapshot's want may be an older one."""

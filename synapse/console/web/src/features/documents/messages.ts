@@ -42,7 +42,7 @@ export const messages = {
     landed: (s: SyncState, withdrawn: boolean) => (s === 'none' ? 'Done, no provider holds it' : withdrawn ? messages.sync.pillWithdrawn[s] : messages.sync.pill[s]),
     placeholder: 'In the provider',
     /** Every label the last stage can land on, so the button is as wide as the widest. */
-    get reserve(): readonly string[] { return ['Done, no provider holds it', ...Object.values(messages.sync.pill), ...Object.values(messages.sync.pillWithdrawn)]; },
+    get reserve(): readonly string[] { return ['Done, no provider holds it', ...Object.values(messages.sync.pill), ...Object.values(messages.sync.pillWithdrawn), ...Object.values(messages.sync.pillSuperseded)]; },
   },
   noSyncBank: 'Built in, not tracked here',
   syncLogBroken: { title: 'The sync log was altered', body: 'The record of what reached each provider has a gap or a changed entry, so the console stopped copying it into the audit trail. Nothing new is written until the console restarts. Ask whoever runs the knowledge service to check the sync log.' },
@@ -53,6 +53,8 @@ export const messages = {
   sync: {
     pill: { synced: 'In the provider', pending: 'Sending', failed: 'Provider refused', read_only: 'Read only' },
     pillWithdrawn: { synced: 'Removed', pending: 'Removal pending', failed: 'Removal refused', read_only: 'Read only' },
+    /** A replaced edition: kept or erased depends on the provider, so no word says "removed". */
+    pillSuperseded: { synced: 'Replaced', pending: 'Replacement pending', failed: 'Replacement refused', read_only: 'Read only' },
     providerLabel: (name: string) => `Provider ${name}`,
     version: 'Index version',
     /** The provider's reason, in words, then the fixed code it is known by. An unknown code shows as the code alone. */
@@ -119,11 +121,11 @@ export const messages = {
     approveConfirm: 'Approve',
     editionConfirm: 'Approve and withdraw the old one',
     replaces: 'Replaces (optional)',
-    replacesHint: 'Pick the approved document this one is a new edition of. That document is withdrawn when you approve.',
+    replacesHint: 'Pick the approved document this one is a new edition of. That document is replaced when you approve.',
     replacesNone: 'Nothing, this is a new document',
     replacesFailed: 'Could not load the documents this one could replace.',
     replacesFailedBody: 'Approving now adds it as a new document and withdraws nothing. To approve it as a new edition, close this and try again.',
-    editionConsequence: (audience: string, old: string) => `It joins the approved source for ${audience}, and ${old} is withdrawn for good, in the same step at the provider. Both are recorded in the audit log under your name.`,
+    editionConsequence: (audience: string, old: string) => `It joins the approved source for ${audience}, and ${old} is replaced, in the same step at the provider. Callers stop getting it as current. A provider that keeps old editions keeps it to answer questions about the past, and any other erases it. Both are recorded in the audit log under your name.`,
     typeName: 'Type the document name',
     rejectTitle: 'Reject and delete this draft?',
     rejectConsequence: 'The draft is deleted. It never reached the approved source.',
@@ -134,7 +136,7 @@ export const messages = {
     withdrawConfirm: 'Withdraw document',
     fallback: { approve: 'Nothing was approved.', reject: 'Nothing was deleted.', withdraw: 'Nothing was withdrawn.' },
     approvedDone: (s: SyncState) => `Approved. ${messages.detail.approvedNote[s]}`,
-    editionDone: (old: string, s: SyncState) => `Approved. ${old} is withdrawn for good. ${messages.detail.approvedNote[s]}`,
+    editionDone: (old: string, s: SyncState) => `Approved. ${old} is replaced. ${messages.detail.approvedNote[s]}`,
     withdrawnDone: (s: SyncState) => `Withdrawn. ${messages.detail.withdrawnNote[s]}`,
     unknownBody: 'Check the document list before trying again.',
     failedTitle: 'Nothing was changed.',

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from synapse.knowledge.citations import MARKER
 from synapse.knowledge.idtokens import canon, id_tokens, within
+from synapse.knowledge.pastrange import past_range
 from synapse.knowledge.quote import Formatted, format_passages
 
 WORTH_SEARCHING_WORDS = 3
@@ -24,8 +25,6 @@ ACK_WORDS = frozenset({"thanks", "thank", "you", "ok", "okay", "great", "cheers"
                        "that's", "thats", "all", "everything", "bye", "goodbye", "got", "it", "much"})
 FAREWELL = re.compile(r"\b(?:bye|goodbye|that'?s (?:all|everything)\b(?! right))")  # in an ack: the caller is finishing the call ("that's all right" is not)
 _WORD = re.compile(r"\w+")
-_PAST = re.compile(r"\b(last year|previous|used to|back in|old rate|old fee|before the change)\b", re.I)
-_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # a run such as 1500 is read as an amount, not a year
 
 
 def worth_searching(text: str) -> bool:
@@ -93,7 +92,7 @@ def is_farewell(text: str) -> bool:
 
 
 def asks_about_past(text: str, today: date) -> bool:
-    return any(int(y) < today.year for y in _YEAR.findall(text)) or bool(_PAST.search(text))
+    return past_range(text, today) is not None
 
 
 def select_current(passages: list[dict], past: bool) -> list[dict]:

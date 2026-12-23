@@ -10,6 +10,7 @@ from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable
+from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
 
@@ -30,6 +31,7 @@ class Ask:
     agent: str = ""   # the agent call state names, never a header: it becomes a label, so it is access
     as_of: date | None = None   # a past-period question (contract v0.4 E9): the editions in force on this UTC date
     include_superseded: bool = False   # a past-period question without a date (E11): current and old editions, newest first
+    window: PastRange | None = None   # the period that question names (E21): the host keeps the editions in force in it, whatever the provider sent
 
 
 class RemoteProvider:
@@ -136,8 +138,6 @@ class RemoteProvider:
             raise Unavailable("no_time")
         supports = self.caps.get("supports")
         supports = supports if isinstance(supports, dict) else {}
-        if ask.include_superseded and ask.as_of is None and supports.get("include_superseded") is not True:
-            raise Unavailable("past_unsupported")   # a provider with no history would answer "it used to say" with what it says now (v0.4 section 7)
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
         as_of = ask.as_of if supports.get("as_of") is True else None

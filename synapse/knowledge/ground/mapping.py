@@ -23,9 +23,9 @@ class Unavailable(Exception):
     """Any outcome that is not an answer: 5xx, 429, timeout, transport error, a body that breaks the contract. The reason is a fixed
     code; "config_http_<status>" is a refusal of our own request (credentials, request shape), which is ours to fix, not an outage."""
 
-    def __init__(self, reason: str, retry_after_s: float = 0.0):
+    def __init__(self, reason: str, retry_after_s: float = 0.0, note: str = ""):
         super().__init__(reason)
-        self.reason, self.retry_after_s = reason, retry_after_s
+        self.reason, self.retry_after_s, self.note = reason, retry_after_s, note   # note: a fixed sentence for the caller, built from dates only
 
 
 @dataclass(frozen=True)

@@ -12,9 +12,9 @@ type Sync = DocRow['sync']['state'];
 const SYNC_TONE = { synced: 'verified', pending: 'warning', failed: 'danger', read_only: 'unverified' } as const;
 
 /** Where the document stands at the provider. A draft sends nothing. A bank document is sent by a deploy script and not tracked here. */
-export function SyncPill({ state, status, builtin = false }: { readonly state: Sync; readonly status: 'draft' | 'approved' | 'withdrawn'; readonly builtin?: boolean }) {
+export function SyncPill({ state, status, builtin = false, superseded = false }: { readonly state: Sync; readonly status: 'draft' | 'approved' | 'withdrawn'; readonly builtin?: boolean; readonly superseded?: boolean }) {
   if (state === 'none') return <span className="muted">{builtin ? m.noSyncBank : m.noSync}</span>;
-  const words = status === 'withdrawn' ? m.sync.pillWithdrawn : m.sync.pill;
+  const words = status === 'withdrawn' ? (superseded ? m.sync.pillSuperseded : m.sync.pillWithdrawn) : m.sync.pill;
   return <Pill tone={SYNC_TONE[state]}>{words[state]}</Pill>;
 }
 

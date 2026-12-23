@@ -2,6 +2,7 @@
 
 Never resurrects: a provider tombstone under an id Synapse wants is a conflict for a person, never a retry. Never deletes what Synapse
 does not know: an id the provider holds that is in no folder is counted, not touched."""
+import logging
 from dataclasses import dataclass, field, replace
 
 from synapse.knowledge.ground.ingest_wire import RemoteDoc
@@ -17,6 +18,7 @@ class Action:
     plain: bool = False   # a retain edition's first step: sent without its supersedes, so a refused history (labels, E18) never blocks the edition itself
 
 
+log = logging.getLogger("synapse.knowledge.sync")
 HELD = ("indexed", "pending", "withdrawn")   # an id in one of these states is held, or tombstoned by an earlier send: the only ones a supersedes may name
 
 
@@ -51,6 +53,15 @@ def _kept(want: Want, held: RemoteDoc | None) -> bool:
     return bool(held and want.doc.supersedes and held.record_sha256 == replace(want.doc, keep_superseded=True).record_sha256)
 
 
+def _narrowed(edition: Want, wants: dict[str, Want]) -> tuple[str, ...]:
+    """The replaced editions whose readers the new edition has fewer of (E18: its labels must be a subset of theirs, or the provider answers 422 for good).
+    Not retained: a caller who could read the old text but not the new would still be given it. The old edition is then withdrawn as without retain."""
+    bad = tuple(i for i in edition.doc.supersedes if (old := wants.get(i)) and old.labels and not set(edition.doc.labels) <= set(old.labels))
+    for i in bad:
+        log.error("document.sync id=%s code=retain_labels_narrowed old=%s: not retained, the old edition is withdrawn", edition.id, i)
+    return bad
+
+
 def _for_provider(wants: dict[str, Want], remote: dict[str, RemoteDoc], retain: bool) -> tuple[dict[str, Want], dict[str, tuple[str, ...]]]:
     """A PUT withdraws what its supersedes names, so a provider is sent only the ids it holds or has tombstoned: for an id it never held it would
     create a tombstone. Only front-matter ids are cut: a console withdrawal was approved by a person and is tombstoned anyway, so it stays in the one swap.
@@ -63,9 +74,10 @@ def _for_provider(wants: dict[str, Want], remote: dict[str, RemoteDoc], retain: 
         mine = retain and not _tombstoned(w, remote.get(id))   # decided once per edition and provider: one this provider already holds as a tombstoning edition stays one
         sticky = mine and _kept(w, remote.get(id))   # a list the provider holds is never shortened (E7), even for an id it no longer lists
         cut = () if sticky else tuple(i for i in (w.doc.supersedes if mine else w.front) if i not in remote or remote[i].state not in HELD)
-        keep = mine and len(cut) < len(w.doc.supersedes)
-        if cut or keep:
-            sent = tuple(i for i in w.doc.supersedes if i not in cut)
+        narrow = () if sticky or not mine else _narrowed(w, wants)
+        keep = mine and len(cut) + len(narrow) < len(w.doc.supersedes)
+        if cut or keep or narrow:
+            sent = tuple(i for i in w.doc.supersedes if i not in cut and i not in narrow)
             out[id] = replace(w, doc=replace(w.doc, supersedes=sent, keep_superseded=keep), front=tuple(i for i in w.front if i in sent), row_key=w.fingerprint)
             if cut:
                 dropped[id] = cut
@@ -122,7 +134,7 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
     if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
         out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither
         return
-    if retain and edition and edition.op == "put" and edition.id in routed and edition.doc.keep_superseded:   # the edition's PUT kept it: a DELETE would erase the history
+    if retain and edition and edition.op == "put" and edition.id in routed and edition.doc.keep_superseded and (want.id in edition.doc.supersedes or held is None):   # the edition's PUT kept it: a DELETE would erase the history
         if held is None:
             out.not_held.add(want.id)   # nothing to keep, and no tombstone
         elif held.state == "indexed" and held.superseded_by:

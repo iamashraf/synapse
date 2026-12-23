@@ -5,12 +5,11 @@ import asyncio
 import json
 import logging
 import time
-from datetime import date
 
 from livekit.agents import RunContext, function_tool, llm
 
 from synapse.errlog import task_failed
-from synapse.guard import mask_search, whole_enough
+from synapse.guard import mask_search, search_strict, whole_enough
 from synapse.knowledge.answers import (
     EMPTY_QUERY,
     MAX_SEARCHES_PER_REPLY,
@@ -24,6 +23,7 @@ from synapse.knowledge.answers import (
     select_current,
     worth_searching,
 )
+from synapse.knowledge.pastrange import PastRange, past_range, utc_today
 from synapse.knowledge.quote import Formatted
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, timed_tool
@@ -33,12 +33,21 @@ from synapse.workers.knowledge_client import (
     TIMEOUT,
     KnowledgeClient,
     KnowledgeUnavailable,
+    NoPastEdition,
+    PastUnavailable,
 )
 from synapse.workers.knowledge_spec import Speculation, Started
 
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 UNAVAILABLE = "unavailable"
+
+
+def down_line(e: Exception) -> str:
+    """The fixed line for a search that gave no answer: no edition reaches back to the period (a plain answer), the past could not be read, or the service is down."""
+    if isinstance(e, NoPastEdition):
+        return f"{lines.PAST_NONE} {e.note}".strip()
+    return lines.PAST_DOWN if isinstance(e, PastUnavailable) else lines.KNOWLEDGE_DOWN
 
 
 class Searching:
@@ -50,6 +59,7 @@ class Searching:
         self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
         self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests,
                                  lambda raw: whole_enough(raw, call_vocab(self.session.userdata)))
+        self._down_line = ""  # why the last search gave no answer, as a line: a past edition that could not be retrieved is never said as "there is none"
         self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
 
     async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float, str] | None = None) -> Formatted | str:
@@ -69,6 +79,7 @@ class Searching:
                 bodies, ended = await (early[0] if early else self._search(deps.knowledge, text))
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
+            self._down_line = down_line(e)
             return UNAVAILABLE
         finally:
             if filler:
@@ -78,7 +89,7 @@ class Searching:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        current = select_current(body["passages"], asks_about_past(self._asked or text, date.today()))
+        current = select_current(body["passages"], asks_about_past(self._asked or text, utc_today()))
         cap = getattr(getattr(self.agent, "pinned", None), "max_passages", None)  # the guardrail's cap, over the service's top_k
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
@@ -100,16 +111,23 @@ class Searching:
         deps: CallDeps = self.session.userdata
         return mask_search(raw, deps.call_id, call_vocab(deps))
 
+    def _past(self, raw: str) -> PastRange | None:
+        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) the dates stay in the caller's words: only that it is a past question is sent."""
+        past = past_range(raw, utc_today())
+        deps: CallDeps = self.session.userdata
+        return PastRange() if past and search_strict(raw, deps.call_id, call_vocab(deps)) else past
+
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
         none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
         touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
         topic, follow, masked = self._topic, None, self._masked(raw)
-        first = asyncio.create_task(client.search(search_query(masked), tags=self.tags))
+        past = self._past(raw)   # from the caller's own words: the masked query has lost a year
+        first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, past=past))
         if topic:
             # the whole query masked: the topic was masked for the record, not for search
-            follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags))
+            follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags, past=past))
         try:
             body = await first
             bodies = [body, await follow] if body["status"] == NOT_IN_CONTEXT and follow else [body]
@@ -223,15 +241,15 @@ class Searching:
             async with self.checking(context, self._filler):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q, tags=self.tags)
+                body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
                 self._observe(body)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             if isinstance(e, KnowledgeUnavailable):
-                self._refusal = lines.KNOWLEDGE_DOWN
+                self._refusal = down_line(e)
         if body is None:
             audited("error", "tool_unavailable")
         else:
             audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
-        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
+        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, utc_today()))

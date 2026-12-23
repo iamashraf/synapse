@@ -34,5 +34,9 @@ class Breaker:
         if self.failures >= self.threshold:
             self.open_until = self.clock() + self.cooldown_s
 
+    def neutral(self) -> None:
+        """A reply that is neither a success nor a failure (a shed): the probe slot it took is free again."""
+        self.probe_until = 0.0
+
     def trip(self, seconds: float) -> None:
         self.failures, self.probe_until, self.open_until = self.threshold, 0.0, self.clock() + seconds

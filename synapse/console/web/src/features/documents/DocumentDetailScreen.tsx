@@ -94,7 +94,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
                 <Fragment key={p.provider}>
                   <dt className="mono">{m.sync.providerLabel(p.provider)}</dt>
                   <dd>
-                    <SyncPill state={p.state} status={d.status} />
+                    <SyncPill state={p.state} status={d.status} superseded={d.superseded_by !== null} />
                     {p.code !== undefined && <span className="sm"> {m.sync.code(p.code)}</span>}
                     {p.index_version !== undefined && <span className="sm muted mono"> {m.sync.version} {p.index_version}</span>}
                   </dd>
@@ -187,7 +187,7 @@ export default function DocumentDetailScreen() {
   return (
     <div className="dc">
       {d ? (
-        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} purgedAt={d.purged_at} /><AudiencePill audience={d.audience} /></>}>
+        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} purgedAt={d.purged_at} superseded={d.superseded_by !== null} /><AudiencePill audience={d.audience} /></>}>
           <UntrustedText text={d.title} />
         </PageHeader>
       ) : !query.isError && back}

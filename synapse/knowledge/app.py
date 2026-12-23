@@ -5,16 +5,26 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from starlette.concurrency import run_in_threadpool
 
 from synapse.knowledge import result as gate
@@ -25,6 +35,7 @@ from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
 from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.editions import EditionTable
 from synapse.knowledge.gates import (
     MAX_TOKEN,
     BearerShape,
@@ -38,6 +49,7 @@ from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
+from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.sync.purge import PurgeEngine
@@ -46,6 +58,32 @@ from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger("synapse.knowledge")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
+NO_EDITION_DETAIL = "no edition in that period"   # the 404 of a past-period ask the host's editions do not reach back to (mirrored in workers/knowledge_client.py)
+
+
+def _plain_date(v):
+    """Only YYYY-MM-DD: pydantic would also read a timestamp number or a date-time as a date, and a time of day is not a UTC date."""
+    if v is not None and not (isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v)):
+        raise ValueError("a date must be YYYY-MM-DD")
+    return v
+
+
+class PastBody(BaseModel):
+    """The period a past question names, decided by the worker from the caller's own words (the service sees only masked text, where a year is withheld). Empty: no period named."""
+    model_config = ConfigDict(extra="forbid")
+    start: date | None = None
+    end: date | None = None
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _plain(cls, v):
+        return _plain_date(v)
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.start and self.end and self.start > self.end:
+            raise ValueError("start is after end")
+        return self
 
 
 class SearchBody(BaseModel):
@@ -55,6 +93,14 @@ class SearchBody(BaseModel):
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
+    as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
+    include_superseded: StrictBool = False   # a past-period question without a date (E11)
+    past: PastBody | None = None   # a past-period question the worker read from the caller's words, with its period (E21)
+
+    @field_validator("as_of", mode="before")
+    @classmethod
+    def _plain(cls, v):
+        return _plain_date(v)
 
 
 def _tier(body_tier: str, state: str) -> str:
@@ -68,6 +114,9 @@ def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
         text = trim_passage(p.text, query, cap, count_tokens)
+        if p.superseded_by:   # the period is part of the text the reply is checked against, and the reply must say it (a sentence that cites an old edition names its period)
+            until = f"until {p.valid_until}" if p.valid_until else "end date unknown"
+            text = f"[Old edition, in force from {p.effective_date} {until}. Say this period when you use it.] {text}"
         passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path, "audience": p.audience,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
@@ -96,6 +145,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
         sync.snapshot()
     callstate = callstate or HttpCallState()
+    ground.editions = EditionTable(docstore)   # the host's own dates for every edition: past answers are labelled by them, and a default ask never gets a replaced one
+    ground.superseded = ground.editions.superseded_ids
     settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
     settings_sig = _file_sig(settings_path)
     settings = load_settings() if settings is None else settings
@@ -198,7 +249,9 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
         scope, cfg = agent_scope(state)
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
-        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
+        window = (PastRange(body.as_of, body.as_of) if body.as_of else PastRange(body.past.start, body.past.end) if body.past else PastRange() if body.include_superseded else None)   # every past ask is held to its period (E21)
+        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent,
+                                body.as_of, body.include_superseded or body.past is not None, window)   # a question about the past asks for history, never for a date (v0.4 D9)
         route = ground.route_name(ask)
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
@@ -209,6 +262,10 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             log.warning("call_id=%s search failed: %s", body.call_id, e.reason if isinstance(e, Unavailable) else type(e).__name__)
             done(body.call_id, "ground_unavailable" if isinstance(e, Unavailable) else "search_error", started, by="none",
                  failed=e.reason if isinstance(e, Unavailable) else "error", route=route)
+            if isinstance(e, Unavailable) and e.reason == "no_edition_in_range":   # not an outage: the period is before the first edition on file
+                return JSONResponse({"detail": NO_EDITION_DETAIL, "note": e.note}, status_code=404)
+            if ask.as_of or ask.include_superseded:   # the past could not be read: said so, never "there is no such edition"
+                return JSONResponse({"detail": "past edition could not be retrieved"}, status_code=503)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         return await run_in_threadpool(answer_body, body, started, scope, cfg, served, route)   # trimming tokenizes the evidence
 

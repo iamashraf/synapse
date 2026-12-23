@@ -10,7 +10,14 @@ from synapse.knowledge.ground.ingest_client import IngestError
 from synapse.knowledge.ground.ingest_wire import MAX_SUPERSEDES, RemoteDoc
 from synapse.knowledge.ground.router import RemoteProvider
 from synapse.knowledge.sync.desired import Want
-from synapse.knowledge.sync.outbox import FAILED, PENDING_CODE, TIMEOUT_CODE, Outbox
+from synapse.knowledge.sync.outbox import (
+    FAILED,
+    PENDING_CODE,
+    TIMEOUT_CODE,
+    WAITING_CODE,
+    WAITING_TIMEOUT_CODE,
+    Outbox,
+)
 from synapse.knowledge.sync.plan import Action
 
 log = logging.getLogger("synapse.knowledge.sync")
@@ -79,15 +86,22 @@ class Sender:
         doc = res.doc
         p.index_version = doc.index_version   # the read cache keys on it: what changed leaves the cache now
         if res.status == 202 or doc.state == "pending":
+            self._sent(p, want)
             return self.wait(p, want, max(res.retry_after_s, doc.poll_after_ms / 1000), before, doc.index_version)
         if doc.state != "indexed" or doc.record_sha256 not in (None, want.doc.record_sha256) or doc.content_sha256 not in (None, want.doc.content_sha256):
             code = doc.error_code or "reply_mismatch"
             self.outbox.failed(want.id, p.name, "put", want.fingerprint, code, self.clock() + RETRY_DOCUMENT_S)
             self._line(p, want, "put", "failed", code, before, doc.index_version)
             return "failed"
+        self._sent(p, want)
         self.outbox.synced(want.id, p.name, "put", want.fingerprint, doc.index_version)
         self._line(p, want, "put", "synced", "-", before, doc.index_version)
         return "synced"
+
+    def _sent(self, p: RemoteProvider, want: Want) -> None:
+        """The provider took this supersedes list for a keep edition: it is never sent a shorter one (E7), so the list is stored and resent whole."""
+        if want.doc.keep_superseded:
+            self.outbox.set_sent(want.id, p.name, want.doc.supersedes)
 
     def wait(self, p: RemoteProvider, want: Want, poll_s: float = 0.0, before: str = "-", after: str = "-") -> str:
         """An async provider has the record and has not finished it: look again later, and fail it once it has been pending for PENDING_MAX_S."""
@@ -113,6 +127,7 @@ class Sender:
             self._line(p, want, "put", "conflict", "withdrawn", before, held.index_version)
             return "conflict"
         if held.content_sha256 == want.doc.content_sha256 and held.record_sha256 in (None, want.doc.record_sha256):
+            self._sent(p, want)
             self.outbox.synced(want.id, p.name, "put", want.fingerprint, held.index_version)
             self._line(p, want, "put", "synced", e.code, before, held.index_version)
             return "synced"
@@ -139,6 +154,20 @@ class Sender:
 
     def _failed(self, p: RemoteProvider, want: Want, action: Action, e: IngestError) -> str:
         before = p.index_version or "-"
+        if e.kind == "document" and action.op != "unroute" and e.code == "invalid" and e.field == "supersedes" and want.doc and want.doc.keep_superseded:
+            # a target the list shows indexed that the provider cannot link yet (list lag, E4): tried again next tick, not in an hour, and for PENDING_MAX_S at most
+            if self.outbox.gave_up(want.id, p.name, want.op, want.fingerprint):
+                self._line(p, want, action.op, "conflict", e.code, before)
+                return "conflict"
+            row = self.outbox.get(want.id, p.name)
+            self.outbox.retry(want.id, p.name, want.op, want.fingerprint, WAITING_CODE, self.clock() + self.backoff(row.attempts if row else 0, 0.0))
+            if (row := self.outbox.get(want.id, p.name)) and row.since and self.clock() - row.since > PENDING_MAX_S:
+                self.outbox.failed(want.id, p.name, want.op, want.fingerprint, WAITING_TIMEOUT_CODE, self.clock() + RETRY_DOCUMENT_S, conflict=True)
+                log.error("document.sync provider=%s id=%s result=conflict code=%s: the provider keeps refusing its history; a person decides", p.name, want.id, WAITING_TIMEOUT_CODE)
+                self._line(p, want, action.op, "conflict", e.code, before)
+                return "conflict"
+            self._line(p, want, action.op, "retry", e.code, before)
+            return "pending"
         if e.kind == "document" and action.op != "unroute":
             self.outbox.failed(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code == "withdrawn")
             self._line(p, want, action.op, "conflict" if e.code == "withdrawn" else "failed", e.code, before)

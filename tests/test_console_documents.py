@@ -12,7 +12,7 @@ from synapse.console.documents_api import UNKNOWN, DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 SHA = "a" * 64
-ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "purged_at": None, "builtin": False, "tags": [],
+ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "purged_at": None, "builtin": False, "superseded": False, "tags": [],
         "sync": {"state": "none", "providers": []}}   # the knowledge service always sends it
 DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds.", "withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
 UPLOADED = {**DETAIL, "upload_sha256": "b" * 64, "upload_bytes": 55}

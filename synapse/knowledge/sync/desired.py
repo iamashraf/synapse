@@ -27,6 +27,7 @@ class Want:
     tags: tuple[str, ...] = ()
     front: tuple[str, ...] = ()   # the ids in doc.supersedes that a front-matter link named (a person has not approved them in the console)
     by_link: bool = False   # a delete whose only cause is a front-matter link: a supersede delete, sent only when the new edition is confirmed and a person has allowed it
+    labels: tuple[str, ...] = ()   # a delete: the labels the document was readable under, for the retain check that a new edition does not narrow them (E18)
     row_key: str = ""   # set by plan() on a put whose supersedes it cut for one provider: the unfiltered record hash, so the outbox row and the console see one want
 
     @property
@@ -123,7 +124,7 @@ def desired_editions(store: DocStore, *, include_bank: bool = False) -> tuple[di
         seen.add((id, code))
     for old, new in final.items():
         w = wants[old]
-        wants[old] = Want(old, "delete", superseded_by=new, scope=w.scope, tags=w.tags, by_link=True)
+        wants[old] = Want(old, "delete", superseded_by=new, scope=w.scope, tags=w.tags, by_link=True, labels=w.doc.labels)
     for id, w in list(wants.items()):
         front = tuple(sorted(old for old, new in final.items() if new == id))
         if w.op == "put" and (supersedes := tuple(sorted({*front, *(old for old, new in editions.items() if new == id)}))):
@@ -132,9 +133,10 @@ def desired_editions(store: DocStore, *, include_bank: bool = False) -> tuple[di
         try:
             meta = passages.parse(p)[0]
             scope, tags = meta.get("scope", passages.SHARED), tuple(sorted(set(meta.get("tags", "").replace(",", " ").split())))
+            labels = doc_labels(meta["audience"], scope)
         except (ValueError, OSError, UnicodeDecodeError):
-            scope, tags = passages.SHARED, ()   # still withdrawn: the default route's providers hear it
-        wants[p.stem] = Want(p.stem, "delete", superseded_by=editions.get(p.stem), scope=scope, tags=tags)
+            scope, tags, labels = passages.SHARED, (), ()   # still withdrawn: the default route's providers hear it
+        wants[p.stem] = Want(p.stem, "delete", superseded_by=editions.get(p.stem), scope=scope, tags=tags, labels=labels)
     return wants, problems
 
 

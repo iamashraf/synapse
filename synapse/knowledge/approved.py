@@ -13,7 +13,7 @@ log = logging.getLogger("synapse.knowledge")
 
 
 class ApprovedTexts:
-    """A lookup from a document id to its ApprovedDoc: None for a draft, a withdrawn or an unknown id, or one that cannot be read. A file is read again only
+    """A lookup from a document id to its ApprovedDoc: None for a draft, a plainly withdrawn or an unknown id, or one that cannot be read. A file is read again only
     when its size or time changes; the most recent `max_docs` stay in memory, so a lookup costs one stat. It reads files: the router calls it off the event
     loop, so more than one thread may be in it."""
 
@@ -23,7 +23,7 @@ class ApprovedTexts:
         self._lock = threading.Lock()
 
     def __call__(self, doc_id: str) -> ApprovedDoc | None:
-        path = self.store.approved_file(doc_id)
+        path = self.store.approved_file(doc_id) or self.store.superseded_file(doc_id)   # a replaced edition is still approved text, for a past-period answer
         try:
             stat = path.stat() if path else None
         except OSError:

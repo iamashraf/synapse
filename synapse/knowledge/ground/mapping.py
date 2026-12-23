@@ -23,9 +23,9 @@ class Unavailable(Exception):
     """Any outcome that is not an answer: 5xx, 429, timeout, transport error, a body that breaks the contract. The reason is a fixed
     code; "config_http_<status>" is a refusal of our own request (credentials, request shape), which is ours to fix, not an outage."""
 
-    def __init__(self, reason: str, retry_after_s: float = 0.0):
+    def __init__(self, reason: str, retry_after_s: float = 0.0, note: str = ""):
         super().__init__(reason)
-        self.reason, self.retry_after_s = reason, retry_after_s
+        self.reason, self.retry_after_s, self.note = reason, retry_after_s, note   # note: a fixed sentence for the caller, built from dates only
 
 
 @dataclass(frozen=True)
@@ -85,6 +85,12 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Pass
     old = item.get("superseded_by")
     if old is not None and not _str(old):
         raise Unavailable("schema")
+    until = item.get("valid_until")
+    if until is not None:
+        try:
+            until = date.fromisoformat(until).isoformat()
+        except (TypeError, ValueError):
+            raise Unavailable("date") from None
     if old and not allow_old:
         raise Unavailable("currency")
     title, heading, tags = item.get("title", ""), item.get("heading_path", ""), item.get("tags", [])
@@ -93,7 +99,8 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Pass
     # namespaced, so two providers' ids never collide in a reply, the cache or the answer record
     return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
                    title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
-                   text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS))   # the answer record accepts only the closed tag set
+                   text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS),   # the answer record accepts only the closed tag set
+                   valid_until=until)
 
 
 def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str) -> Grounded:

@@ -310,6 +310,44 @@ write_secret_file = "/run/secrets/knowledge_ground_write_token"   # a second bea
 write_tls_dir = "/run/synapse/tls/ingest"   # the knowledge-ingest client certificate folder; required with an https url and a write token
 ```
 
+## Past editions (contract v0.4)
+
+A new edition can replace an old one in two ways. A provider that declares `supports.supersedes_mode = "retain"` and `supports.include_superseded` keeps the old edition, linked to its successor. Any other provider tombstones it, as before. Synapse sends the retain form only to a retain provider. The choice is made once per edition and provider: an edition a provider already holds as a tombstoning edition stays one.
+
+**Sending.** For a retain provider the engine sends an edition in two steps. Step one is a plain PUT of the new edition (runbook v2). Step two waits until v2 and every edition it replaces (runbook v1) read `indexed`, then PUTs v2 again at the next revision with `supersedes` and `keep_superseded: true`. A refused history, for example narrower labels, then never blocks v2 itself. A replaced edition that is still `pending` holds back only step two, under the code `waiting_on_predecessor`. Step one is never held back. After 15 minutes the wait ends as a conflict (`predecessor_timeout`) for a person, and the edition is not failed.
+
+**Decided once.** Keep or erase is decided for an edition and a provider the first time the edition is planned, and stored in the outbox (contract E20). A later capabilities change never changes it. If the provider stops retaining before step two, the edition stays plain, nothing is tombstoned, and the edition and the old edition show the conflict `retain_unsupported`. A list sent once is never sent shorter (E7), even for an id the provider no longer lists.
+
+- The old edition is never deleted at a retain provider. The console shows it as Superseded. A plain withdrawal still deletes it and shows Withdrawn.
+- The list sent is cut to the ids the provider holds, because a retain PUT of an unknown id is a 422. Once a provider holds a list, it is never shortened (the provider refuses a shorter one): the list it was last sent is stored in the outbox beside the keep decision and sent whole again, so an edited edition still gets it when its old editions are gone.
+- An edition in step whose old edition the provider did not link is a conflict (`retain_not_applied`) for a person, never a delete. A `pending` edition is not a conflict yet.
+- A retained edition is never withdrawn or unrouted by a route change, in any state (indexed, pending or failed): when it is no longer routed to the provider, or when its edition is not, it is left as it is and the status shows the conflict `retained_unrouted`. A retained edition is erased only by a purge: when the edition that replaced it is withdrawn or replaced in turn, it is left as history and the status shows `retained_orphaned`, for a person to restore (approve it again as a new edition), keep, or purge. A failed old edition is a conflict too (`retain_target_failed`). A provider that leaves the record hash out of its list is asked once for it; if it still gives none, the edition shows `retain_unverifiable`.
+- A step-two 422 on `supersedes` (the list shows the old edition indexed before the provider can link it) is tried again at the next tick, not in an hour, for at most 15 minutes. Then the status shows the conflict `predecessor_timeout`, which stays until the old edition's state changes, on the send path too. The edition is sent the pass after the old edition is indexed, not an hour later.
+- A retain is not final, so `KNOWLEDGE_SYNC_ALLOW_SUPERSEDE` does not gate it.
+- Null is never sent. `keep_superseded` is in the body and the record hash only when true.
+
+**Asking about the past.** `POST /search` takes optional `as_of` (a UTC date) and `include_superseded`. Only the worker's `past` field reaches them (it sets `include_superseded`); no caller sends `as_of` yet. Synapse sends each to a provider only when its capabilities declare it, and never both at once. A date goes as `as_of` to a provider that takes it, else as `include_superseded` plus a host filter: an edition is kept when `effective_date <= date < valid_until`. An old edition with no `valid_until` is never in force on a date. A provider with no history gets no past flag: a date is answered from what it holds, and a question with no date is Unavailable (`past_unsupported`), so it never says "it used to say" with today's text. A date is also held to the host table: an edition, or a document that never changed, that began after it never answers for it. When the host table holds an edition for the period that the provider did not return, the ask is a retry (`past_edition_missing`, 503), never "no record"; `no_edition_in_range` (404) is raised only when the host table has none, and its note names the earliest edition on the host table. The cache key holds both fields.
+
+**The period.** `past_range` (`synapse/knowledge/pastrange.py`) reads the period from the caller's own words on UTC dates: "in 2025", "last year", "the year before 2026", "year before last", "before 2025", or no period ("the old runbook", "it used to say"). A year needs a cue word ("in", "during", "from"...) in a question framed in the past ("what was", "did", "changed"), and a number next to an amount word is no year. The caller's own dates ("born in", "opened my account in", "customer since") are never a period; "since 2024" with a change word is open-ended. While the mask is strict for the call (a date of birth, a PIN) only `{}` is sent, never the dates. The worker reads it, because the service sees only the masked query, where a year is withheld, and sends it as `past` (`start` and `end` as dates, or `{}` for no period). Such a question is asked with `include_superseded`, never `as_of`. The host holds the editions of a lineage (linked in the reply or in the host table) to the asked period, newest first when none is named. A document that never changed has no edition to choose between and is kept.
+
+**The host's table.** `EditionTable` reads front matter and withdrawal sidecars from the approved, bank and withdrawn folders. Past answers take the host's dates, and a provider that differs is logged as drift (`drift on edition dates`, ids only). A replaced id never reaches a default ask, even when the provider says it is current. A folder that cannot be read fails the ask closed. `ApprovedTexts` returns the approved text of a replaced edition, so the evidence check passes it.
+
+**The route.** For a past ask the first provider that keeps history is asked first. A provider that keeps none answers only with an old edition it leaked, never with today's text as if it were the past. If no provider answers, `/search` is a 503 `past edition could not be retrieved`, never a none. A period before the first edition on file is a 404 `no edition in that period` with a note of where the record starts: the worker says it plainly (`PAST_NONE`), and it is no outage. An old edition's text starts with `[Old edition, in force from <date> until <date>. Say this period when you use it.]`.
+
+**Labels.** A new edition whose labels are not a subset of a replaced edition's is not retained (the provider would answer 422 for good). Nothing is deleted: no retain PUT is sent, the old edition stays exactly as the provider holds it, and its status is a conflict (`retain_labels_narrowed`) for a person to decide.
+
+A default ask never gets an old edition: the provider's `superseded_by`, or the host's own superseded set, fails it. A 503 whose body is `overloaded` is deferred, not failed. The router falls through, the provider is skipped until its `Retry-After` (whole seconds, at most 300), and its breaker is not touched.
+
+### How each provider type holds superseded editions
+
+| Provider type | Example | What a retained edition is |
+|---|---|---|
+| Curated, judged | citetrail | A stored document with its supersession fields. The provider judges relevance and keeps a generation manifest, so an old edition appears only on a past ask. |
+| Vector memory, unjudged | citemind | The old edition's spans stay in the vector store with `superseded_by` and `valid_until`. A score gate decides found or none, so a past reply is checked by the host. |
+| Hybrid search with rerank, unjudged | citesearch | The old edition stays indexed and is hidden or shown by its state before ranking. A score gate decides, so the host checks dates and text. |
+
+For every type the host still does the same checks: the evidence is part of an approved document, the date range holds, and a superseded id is never served to a default ask.
+
 ## Not in the first cut
 
 - No `as_of` on `/search`: a provider serves current editions only.

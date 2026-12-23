@@ -18,6 +18,11 @@ it('the Purged pill shows its date', () => {
   expect(container.textContent).toBe('Purged on 23 Dec 2026');
 });
 
+it('a withdrawn document a newer edition replaced reads Superseded, and a plain withdrawal reads Withdrawn', () => {
+  expect(render(<StatusPill status="withdrawn" superseded />).container.textContent).toBe('Superseded');
+  expect(render(<StatusPill status="withdrawn" />).container.textContent).toBe('Withdrawn');
+});
+
 it('the Verified callers audience uses the verified colour and shield, not the locked colour', () => {
   const { container } = render(<AudiencePill audience="verified" />);
   expect(container.querySelector('.pill')?.classList.contains('tone-verified')).toBe(true);

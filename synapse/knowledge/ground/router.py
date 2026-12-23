@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from synapse.knowledge.editions import EditionTable
 from synapse.knowledge.ground import telemetry, write_identity
 from synapse.knowledge.ground.client import GRACE_S, GroundClient
 from synapse.knowledge.ground.config import (
@@ -24,6 +25,7 @@ from synapse.knowledge.ground.config import (
 from synapse.knowledge.ground.evidence import ApprovedDoc, Lookup, in_scope, verify
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
+from synapse.knowledge.ground.pastview import in_range
 from synapse.knowledge.ground.provider import NONE_UNJUDGED, Ask, RemoteProvider
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
@@ -52,12 +54,18 @@ class Served:
     verify: str = "-"   # evidence against the approved documents: ok, mismatch (kept, log mode), dropped, cached, off or - (nothing to check)
 
 
+def _past(ask: Ask) -> bool:
+    return ask.as_of is not None or ask.include_superseded
+
+
 class GroundRouter:
     """Routes pick providers by the call's agent scope and tags; the first route in file order that matches wins, the last one matches all."""
 
     def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic, mode: str = "routed", verify: str = "log"):
         self.providers, self.routes, self.clock, self.mode, self.verify = providers, routes, clock, mode, verify
         self.withdrawn: Callable[[], frozenset[str]] = frozenset   # the ids Synapse has withdrawn: no provider's evidence may name one (contract I3)
+        self.superseded: Callable[[], frozenset[str]] = frozenset   # the ids a newer edition replaced: served only on a past-period ask (contract v0.4 E16)
+        self.editions: EditionTable | None = None   # the host's own dates for each edition: a past-period answer is labelled and filtered by them
         self.approved: Lookup | None = None   # the host's approved text of a document id (knowledge/approved.py): what evidence is checked against
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
@@ -79,17 +87,22 @@ class GroundRouter:
     def _key(self, p: RemoteProvider, ask: Ask) -> tuple:
         """The serving provider, its index version, the labels the tier and agent map to, the edition asked for and the question. The tags SENT
         (not the ones asked: before the capabilities load none are sent) and top_k are in it too: they change what the provider returns."""
-        return (p.name, p.index_version, labels_for(ask.tier, ask.agent), ask.as_of,
+        return (p.name, p.index_version, labels_for(ask.tier, ask.agent), ask.as_of, ask.include_superseded, ask.window,
                 tuple(sorted(p.sent_tags(ask.tag))), ask.cfg.top_k, normal(ask.query).casefold())
 
-    def _screen(self, p: RemoteProvider, result: SearchResult) -> tuple[SearchResult, bool]:
+    def _screen(self, p: RemoteProvider, result: SearchResult, past: bool = False) -> tuple[SearchResult, bool]:
         """(result, whole). Evidence whose document is withdrawn is dropped, fail closed and loudly: a provider that still serves it is faulty.
         Nothing left is Unavailable, never a none: it says nothing about the corpus."""
-        gone = self.withdrawn()
-        kept = [(ps, s) for ps, s in result.passages if ps.doc_id not in gone]
+        withdrawn = self.withdrawn()
+        replaced = frozenset() if past else self.superseded() - withdrawn
+        kept = [(ps, s) for ps, s in result.passages if ps.doc_id not in withdrawn and ps.doc_id not in replaced]
         if len(kept) == len(result.passages):
             return result, True
-        log.error("ground provider=%s served %d evidence items of withdrawn documents: dropped", p.name, len(result.passages) - len(kept))
+        gone = sum(1 for ps, _ in result.passages if ps.doc_id in withdrawn)
+        if gone:
+            log.error("ground provider=%s served %d evidence items of withdrawn documents: dropped", p.name, gone)
+        if gone < len(result.passages) - len(kept):   # a replaced edition is expected while its successor is going in (both are current for a while): not a fault
+            log.warning("ground provider=%s served %d evidence items of replaced editions on a default ask: dropped", p.name, len(result.passages) - len(kept) - gone)
         if not kept:
             raise Unavailable("withdrawn_evidence")
         return SearchResult(result.status, result.gate_score, kept), False
@@ -141,15 +154,15 @@ class GroundRouter:
     async def _ask(self, p: RemoteProvider, route: Route, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool, str]:
         """(result, cacheable, verify verdict) of one provider. Raises Unavailable."""
         result, cacheable = await p.search(ask, deadline_s)
-        result, whole = self._screen(p, result)
+        result, whole = self._screen(p, result, _past(ask))
         result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
-        return result, cacheable and whole and vetted, verdict
+        return in_range(p.name, p.retains(), ask, self.editions, result), cacheable and whole and vetted, verdict
 
     async def _recheck(self, p: RemoteProvider, route: Route, ask: Ask, cached: SearchResult) -> tuple[SearchResult, str] | None:
         """A cached answer as the documents are now: (result, verdict), or None when it no longer holds whole (a document changed, was withdrawn or is no
         longer approved), so the provider is asked again. A log-mode mismatch is reported again, not hidden behind "cached"."""
         try:
-            result, whole = self._screen(p, cached)
+            result, whole = self._screen(p, cached, _past(ask))
             result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
         except Unavailable:
             return None
@@ -159,6 +172,10 @@ class GroundRouter:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises the last Unavailable when nothing in the route answered."""
         route = self._route(ask)
         chain = [self.providers[n] for n in (route.primary, *route.fallback)]
+        if self.editions:
+            await asyncio.to_thread(self.editions.fresh)   # the table reads files: off the event loop, so the screens below only read memory
+        if _past(ask):
+            chain.sort(key=lambda p: not p.retains())   # stable: the first provider that keeps history is asked first
         for p in chain:
             p.kick_refresh()   # also when the answer is in the cache: that is how a changed index version is noticed
         start, first_error, last = self.clock(), "-", None

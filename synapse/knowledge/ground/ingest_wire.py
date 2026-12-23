@@ -8,6 +8,7 @@ from dataclasses import dataclass
 STATES = frozenset({"pending", "indexed", "failed", "withdrawn", "unrouted"})
 HEX64 = re.compile(r"[0-9a-f]{64}")
 MAX_SUPERSEDES = 16   # DocumentPut.supersedes maxItems in contract v0.3; a provider may declare a lower limits.max_supersedes
+DATE = re.compile(r"\d{4}-\d\d-\d\d")
 CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # a provider's error code is shown only when it has this shape
 
 
@@ -44,6 +45,7 @@ class Doc:
     approved_by: str = ""
     source: str = ""
     supersedes: tuple[str, ...] = ()
+    keep_superseded: bool = False   # contract v0.4: retain the superseded editions instead of tombstoning them; hashed only when true (I2)
 
     @property
     def content_sha256(self) -> str:
@@ -52,7 +54,8 @@ class Doc:
     def _hashed(self) -> dict:
         out = {"id": self.id, "text": self.text, "labels": sorted(set(self.labels)), "effective_date": self.effective_date,
                "tags": sorted(set(self.tags)), "approved_by": self.approved_by, "source": self.source, "supersedes": sorted(set(self.supersedes))}
-        return {k: v for k, v in out.items() if v not in ("", [], None)}
+        out = {k: v for k, v in out.items() if v not in ("", [], None)}
+        return out | ({"keep_superseded": True} if self.keep_superseded and self.supersedes else {})
 
     @property
     def record_sha256(self) -> str:
@@ -76,6 +79,8 @@ class RemoteDoc:
     withdrawn_index_version: str | None = None
     poll_after_ms: int = 0
     error_code: str | None = None
+    superseded_by: str | None = None   # v0.4: the immediate successor of a retained edition
+    valid_until: str | None = None   # v0.4: the exclusive UTC end date of a retained edition
 
 
 def _str(v) -> bool:
@@ -95,9 +100,11 @@ def state_of(obj) -> RemoteDoc:
     if not isinstance(obj, dict) or not _str(obj.get("id")) or not _str(obj.get("index_version")) or obj.get("state") not in STATES:
         raise WireError("schema")
     rev, poll, err, wiv = obj.get("revision"), obj.get("poll_after_ms", 0), obj.get("error"), obj.get("withdrawn_index_version")
-    if type(rev) is not int or rev < 0 or type(poll) is not int or poll < 0 or (wiv is not None and not _str(wiv)):
+    by, until = obj.get("superseded_by"), obj.get("valid_until")
+    if type(rev) is not int or rev < 0 or type(poll) is not int or poll < 0 or (wiv is not None and not _str(wiv)) \
+            or (by is not None and not _str(by)) or (until is not None and not (_str(until) and DATE.fullmatch(until))):
         raise WireError("schema")
     code = err.get("code") if isinstance(err, dict) else None
     return RemoteDoc(obj["id"], rev, obj["state"], obj["index_version"], _opt_hex(obj.get("content_sha256")), _opt_hex(obj.get("record_sha256")),
-                     wiv, poll, code if isinstance(code, str) and CODE.fullmatch(code) else None)
+                     wiv, poll, code if isinstance(code, str) and CODE.fullmatch(code) else None, by, until)
 

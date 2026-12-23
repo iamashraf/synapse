@@ -59,6 +59,7 @@ class Item(BaseModel):
     status: Literal["draft", "approved", "withdrawn", "purged"]
     purged_at: Stamp = None   # set when status is purged: the file is hollow, the id stays taken
     builtin: bool
+    superseded: bool = False   # a withdrawn document a newer edition replaced: the list reads Superseded, not Withdrawn
     tags: list[Tag] = Field([], max_length=len(TAGS))
     sync: Sync = Field(default_factory=Sync)
 

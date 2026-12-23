@@ -3,11 +3,13 @@ before the worker uses it."""
 import asyncio
 import logging
 import os
+import re
 from collections.abc import Callable
 from datetime import date
 
 import httpx
 
+from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.settings import MAX_TOP_K
 from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.tls.clients import async_transport
@@ -22,10 +24,32 @@ MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 NOT_IN_CONTEXT = "not_in_context"
+PAST_DETAIL = "past edition could not be retrieved"   # the service's 503 for a past-period ask no provider could answer (knowledge/app.py)
+NO_EDITION_DETAIL = "no edition in that period"   # the service's 404 for a period before the first edition on file: a plain answer, not an outage
+NOTE_SHAPE = re.compile(r"The earliest edition on file is in force from \d{4}-\d{2}-\d{2}\.")   # the only note the service sends: built from a date, so it is safe to say
 
 
 class KnowledgeUnavailable(Exception):
     pass
+
+
+class PastUnavailable(KnowledgeUnavailable):
+    """The service could not read the past edition the caller asked about. Not "there is no such edition": the caller is told it could not be retrieved."""
+
+
+class NoPastEdition(KnowledgeUnavailable):
+    """No edition reaches back to the period the caller asked about: the service answered, so this is no outage. note: where the record starts, or empty."""
+    def __init__(self, note: str = ""):
+        super().__init__("no edition in that period")
+        self.note = note
+
+
+def _refusal(r: httpx.Response) -> dict:
+    try:
+        body = r.json() if len(r.content) <= MAX_ANSWER_BYTES else None
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
 class KnowledgeClient:
@@ -65,7 +89,7 @@ class KnowledgeClient:
         except Exception as e:
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
-    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = ()) -> dict:
+    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = (), past: PastRange | None = None) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
         real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
@@ -73,6 +97,8 @@ class KnowledgeClient:
             body["tag"] = tag
         if tags:
             body["tags"] = list(tags)
+        if past is not None:   # read from the caller's own words, here: the service sees only the masked query, where a year is withheld
+            body["past"] = {k: v.isoformat() for k, v in (("start", past.start), ("end", past.end)) if v}
         for attempt in range(2):
             try:
                 r = await self._http.post("/search", json=body)  # the request hook adds X-Caller-Sid
@@ -84,6 +110,12 @@ class KnowledgeClient:
         if r.status_code == 422:
             raise ValueError("the knowledge service refused the request")
         if r.status_code != 200 or len(r.content) > MAX_ANSWER_BYTES:
+            refusal = _refusal(r)
+            if r.status_code == 503 and refusal.get("detail") == PAST_DETAIL:
+                raise PastUnavailable("status 503")
+            if r.status_code == 404 and refusal.get("detail") == NO_EDITION_DETAIL:
+                note = refusal.get("note")
+                raise NoPastEdition(note if isinstance(note, str) and NOTE_SHAPE.fullmatch(note) else "")
             raise KnowledgeUnavailable(f"status {r.status_code}")
         try:
             data = r.json()

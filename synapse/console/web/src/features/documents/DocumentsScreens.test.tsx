@@ -57,8 +57,45 @@ describe('documents list', () => {
     mountDetail('loan-rates-2025');
     await userEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
     const d = await screen.findByRole('dialog');
-    expect(within(d).getByRole('button', { name: 'Hold to confirm' })).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Hold to withdraw document' })).toBeTruthy();
     expect(within(d).getByRole('button', { name: 'Withdraw document' })).toBeTruthy();
+  });
+
+  it('upload shows its real stages in order, then holds the last for a moment', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    await pick('stages.md');
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => { const t = document.querySelector('.btn-prog-l.on')?.textContent; if (t && seen.at(-1) !== t) seen.push(t); });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
+    await waitFor(() => { expect(seen).toContain('Stored as a draft'); });
+    const stored = seen.indexOf('Stored as a draft');
+    expect(seen.slice(0, stored + 1).filter((s) => s !== 'Upload as draft')).toEqual(['Reading the file', 'Uploading', 'Stored as a draft']);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(document.querySelector('.btn-prog-l.on')?.textContent).toBe('Stored as a draft');
+    await waitFor(() => { expect(document.querySelector('.btn-prog-l.on')?.textContent).toBe('Upload as draft'); }, { timeout: 2000 });
+    watch.disconnect();
+  });
+
+  it('after approve the dialog holds the real sync state for a moment, then closes', async () => {
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => { expect(within(dialog).getByRole('status').textContent).toBe('In the provider'); });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); }, { timeout: 2000 });
+  });
+
+  it('a filtered list says how many of how many', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    await userEvent.click(screen.getByRole('button', { name: 'Search documents' }));
+    await userEvent.keyboard('wire');
+    expect(screen.getByText(/^\d+ of 3 documents$/)).toBeTruthy();
   });
 
   it('uploads a good file as a draft and shows it', async () => {

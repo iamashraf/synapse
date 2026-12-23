@@ -56,7 +56,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
     setLanded({ kind, state });
     pause.current = window.setTimeout(() => { setLanded(null); finish(); }, 900);
   };
-  const progress = (withdrawn: boolean) => ({ steps: [m.progress.sending, landed === null ? m.progress.placeholder : m.progress.landed(landed.state, withdrawn)], step: landed === null ? 0 : 1 });
+  const progress = (withdrawn: boolean) => ({ steps: [m.progress.sending, landed === null ? m.progress.placeholder : m.progress.landed(landed.state, withdrawn)], step: landed === null ? 0 : 1, reserve: m.progress.reserve });
   const landing = (kind: 'approve' | 'withdraw') => landed?.kind === kind && open === kind;
   const close = () => { setOpen(null); setReplaces(NONE); approve.reset(); reject.reset(); withdraw.reset(); };
   return (

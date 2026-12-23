@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HoldToConfirm, HOLD_MS } from './HoldToConfirm';
+import css from './HoldToConfirm.css?raw';
 
 function reduced(on: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: on && query.includes('reduced-motion'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -67,5 +68,43 @@ describe('HoldToConfirm', () => {
     reduced(true);
     render(<HoldToConfirm onConfirm={() => undefined} label="Hold" />);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each([['pointercancel', (b: HTMLElement) => fireEvent.pointerCancel(b)], ['blur', (b: HTMLElement) => fireEvent.blur(b)]])('cancels on %s mid-hold', (_n, act1) => {
+    const onConfirm = vi.fn();
+    render(<HoldToConfirm onConfirm={onConfirm} label="Hold" />);
+    const b = screen.getByRole('button');
+    fireEvent.pointerDown(b);
+    act(() => { vi.advanceTimersByTime(600); });
+    act1(b);
+    expect(b.hasAttribute('data-holding')).toBe(false);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm after unmount mid-hold', () => {
+    const onConfirm = vi.fn();
+    const { unmount } = render(<HoldToConfirm onConfirm={onConfirm} label="Hold" />);
+    fireEvent.pointerDown(screen.getByRole('button'));
+    unmount();
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('ignores the right and middle mouse buttons and the long-press menu', () => {
+    const onConfirm = vi.fn();
+    render(<HoldToConfirm onConfirm={onConfirm} label="Hold" />);
+    const b = screen.getByRole('button');
+    fireEvent.pointerDown(b, { button: 2 });
+    fireEvent.pointerDown(b, { button: 1 });
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(fireEvent.contextMenu(b)).toBe(false);
+  });
+
+  it('a touch long-press is not stolen by the browser (no scroll, selection or callout)', () => {
+    expect(css).toMatch(/touch-action: none/);
+    expect(css).toMatch(/user-select: none/);
+    expect(css).toMatch(/-webkit-touch-callout: none/);
   });
 });

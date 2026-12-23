@@ -59,7 +59,7 @@ function ConfirmForm({
         {children}
         <p>{consequence}</p>
         {problem}
-        {hold && !still && <p className="sm muted" aria-live="polite">Hold to confirm, or press {confirmLabel}.</p>}
+        {hold && !still && <p className="sm muted">Hold to confirm, or press {confirmLabel}.</p>}
         {requireText !== undefined && (
           <Field label={<>Type <span className="mono">{requireText}</span> to confirm</>}>
             {(control) => (
@@ -77,7 +77,7 @@ function ConfirmForm({
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>Cancel</Button>
-        {hold && <HoldToConfirm onConfirm={fire} label="Hold to confirm" disabledReason={blocked} />}
+        {hold && <HoldToConfirm onConfirm={fire} label={`Hold to ${confirmLabel.charAt(0).toLowerCase()}${confirmLabel.slice(1)}`} disabledReason={blocked} />}
         <Button
           variant={tone === 'danger' ? 'danger-solid' : 'primary'}
           loading={busy}

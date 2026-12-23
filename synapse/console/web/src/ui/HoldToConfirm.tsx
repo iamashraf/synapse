@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Button } from './Button';
 import { useMediaQuery } from './useMediaQuery';
 import './HoldToConfirm.css';
@@ -21,24 +21,28 @@ export function HoldToConfirm({ onConfirm, label, disabledReason }: HoldProps) {
   const [holding, setHolding] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const stop = () => { window.clearTimeout(timer.current); timer.current = undefined; setHolding(false); };
-  const start = () => {
-    if (disabledReason !== undefined || timer.current !== undefined) return;
+  const start = (e: PointerEvent<HTMLElement> | null) => {
+    if ((e !== null && e.button !== 0) || disabledReason !== undefined || timer.current !== undefined) return;
     setHolding(true);
     timer.current = window.setTimeout(() => { stop(); onConfirm(); }, HOLD_MS);
   };
   useEffect(() => () => { window.clearTimeout(timer.current); }, []);
+  // Reduced motion switched on mid-hold: the button disappears, so the hold must not finish unseen.
+  useEffect(() => { if (still) { window.clearTimeout(timer.current); timer.current = undefined; } }, [still]);
   if (still) return null;
   const onKey = (e: KeyboardEvent, down: boolean) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
-    if (down) { if (!e.repeat) start(); } else stop();
+    if (down) { if (!e.repeat) start(null); } else stop();
   };
   return (
     <Button
       variant="danger"
       {...(disabledReason === undefined ? {} : { disabledReason, reasonAs: 'tooltip' as const })}
+      data-hold=""
       data-holding={holding || undefined}
       onPointerDown={start}
+      onContextMenu={(e) => { e.preventDefault(); }}
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}

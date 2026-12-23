@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import './Segmented.css';
 
 interface SegmentedProps<T extends string> {
@@ -5,7 +6,7 @@ interface SegmentedProps<T extends string> {
   readonly label: string;
   readonly value: T;
   /** A disabled option stays focusable and names its reason through `describedBy` (the id of visible text). */
-  readonly options: readonly { readonly value: T; readonly label: string; readonly disabled?: boolean; readonly describedBy?: string }[];
+  readonly options: readonly { readonly value: T; readonly label: string; readonly mark?: ReactNode; readonly disabled?: boolean; readonly describedBy?: string }[];
   readonly onChange: (value: T) => void;
 }
 
@@ -24,6 +25,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
             if (option.disabled !== true) onChange(option.value);
           }}
         >
+          {option.mark}
           {option.label}
         </button>
       ))}

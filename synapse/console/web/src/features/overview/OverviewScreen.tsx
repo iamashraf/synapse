@@ -23,7 +23,7 @@ interface CardProps<T> {
 
 function Card<T>({ title, to, page, q, empty = null, wide = false, children }: CardProps<T>) {
   const e = q.error;
-  const tilt = useTilt<HTMLDivElement>();
+  const tilt = useTilt();
   let body: ReactNode;
   if (q.data !== undefined) body = empty ? <EmptyState title={empty.title}>{empty.body}</EmptyState> : children(q.data);
   else if (q.isError) {

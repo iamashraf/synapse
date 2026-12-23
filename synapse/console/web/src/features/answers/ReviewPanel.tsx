@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, Field, formatDateTime, LiquidHeart, Panel, Segmented, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Field, formatDateTime, HeartMark, Panel, Segmented, UntrustedText, useToast } from '@/ui';
 import { messages as m } from './messages';
 import { ReviewPill } from './outcome';
 import { useReview, type AnswerDetail, type ReviewBody } from './queries';
 
 const MAX = 500;
-const options = [{ value: 'correct', label: m.review.correct }, { value: 'incorrect', label: m.review.incorrect }] as const;
+const options = [{ value: 'correct', label: m.review.correct, mark: <HeartMark /> }, { value: 'incorrect', label: m.review.incorrect }] as const;
 const p = m.panel;
 
 /** The supervisor's verdict on one answer. Confirmed, not optimistic. The note is sent once and never read back. */
@@ -41,7 +41,6 @@ export function ReviewPanel({ a }: { readonly a: AnswerDetail }) {
         </Field>
         <p className="sm muted" id={noteInfo}><span>{p.count(note.trim().length)}</span>. {p.neverShown}</p>
         <div className="row g2">
-          <LiquidHeart pressed={verdict === 'correct'} onChange={(on) => { setVerdict(on ? 'correct' : ''); }} label={p.helpful} />
           <Button type="submit" variant="primary" loading={save.isPending} {...(verdict === '' ? { disabledReason: p.needVerdict } : {})}>{save.isPending ? p.saving : p.save}</Button>
         </div>
       </form>

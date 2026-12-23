@@ -58,6 +58,9 @@ export function SkeletonHandoff({ loading, skeleton, children }: HandoffProps) {
   const still = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [gone, setGone] = useState(false);
   if (loading && gone) setGone(false);
+  // Content that was there on first render (cached) does not fade in again.
+  const [fades, setFades] = useState(loading);
+  if (loading && !fades) setFades(true);
   useEffect(() => {
     if (loading) return;
     const timer = setTimeout(() => { setGone(true); }, HANDOFF_MS);
@@ -66,7 +69,7 @@ export function SkeletonHandoff({ loading, skeleton, children }: HandoffProps) {
   const lingering = !gone && !still;
   return (
     <div className="handoff">
-      {!loading && <div className="handoff-in">{children}</div>}
+      {!loading && <div className={cx('handoff-in', fades && 'fade')}>{children}</div>}
       {(loading || lingering) && <div className={cx('handoff-out', !loading && 'leaving')} aria-hidden={loading ? undefined : true}>{skeleton}</div>}
     </div>
   );

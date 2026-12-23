@@ -319,7 +319,7 @@ export default function QueueScreen({ endCall }: { readonly endCall?: (callId: s
         actions={
           <>
             {sound.blocked && <Button size="sm" onClick={sound.enable}>{messages.sound.off}</Button>}
-            <Switch checked={soundOn} onChange={(on) => { setSoundOn(on); if (on) sound.enable(); }}>{messages.sound.label}</Switch>
+            <Switch size="sm" checked={soundOn} onChange={(on) => { setSoundOn(on); if (on) sound.enable(); }}>{messages.sound.label}</Switch>
             {data && <span className="sm muted">{messages.updated(Math.floor(age / 1000))}</span>}
             <Button size="sm" onClick={retry}>{messages.refresh}</Button>
           </>

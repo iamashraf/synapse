@@ -13,7 +13,7 @@
 .skel.w90 { width: 90%; } .skel.w100 { width: 100%; }
 @keyframes skel-shimmer { to { background-position: -200% 0; } }
 .handoff { position: relative; min-width: 0; } /* a grid item with a wide table must still shrink to its column */
-.handoff-in { animation: handoff-in var(--dur-2) var(--ease); }
+.handoff-in.fade { animation: handoff-in var(--dur-2) var(--ease); }
 .handoff-out { transition: opacity var(--dur-2) var(--ease); }
 .handoff-out.leaving { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
 @keyframes handoff-in { from { opacity: 0; } }

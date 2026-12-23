@@ -18,3 +18,5 @@
 @media (max-width: 48rem) { .tabs [role="tab"] { min-height: var(--target-touch); } }
 /* One accent bar glides to the active tab (Base UI sets the --active-tab vars). It overlays the tab's transparent bottom border, so nothing moves. */
 .tabs-ind, .seg .tabs-ind { position: absolute; left: var(--active-tab-left, 0); bottom: 0; width: var(--active-tab-width, 0); height: var(--bw-2); background: var(--accent); pointer-events: none; transition: left var(--dur-2) var(--ease), width var(--dur-2) var(--ease); }
+/* Forced colours drop backgrounds to Canvas: the indicator keeps a system colour. */
+@media (forced-colors: active) { .tabs-ind, .seg .tabs-ind { forced-color-adjust: none; background: Highlight; } }

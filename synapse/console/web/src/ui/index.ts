@@ -35,7 +35,7 @@ export { Skeleton, SkeletonHandoff, SkeletonRows } from './Skeleton';
 export { Switch } from './Switch';
 export { HoldToConfirm } from './HoldToConfirm';
 export { SearchExpand } from './SearchExpand';
-export { LiquidHeart } from './LiquidHeart';
+export { HeartMark } from './LiquidHeart';
 export { useMagnetic, useTilt } from './useMotion';
 export { EmptyState, ErrorState, ForbiddenNotice, ForbiddenState } from './States';
 export { Stepper } from './Stepper';

@@ -5,5 +5,13 @@
 .sw[aria-checked="true"] .sw-thumb { left: 1.125em; background: var(--on-accent); transform-origin: right center; }
 .sw:active:not([aria-disabled="true"]) .sw-thumb { transform: scaleX(var(--squash-x)); }
 .sw[aria-checked="true"]:active:not([aria-disabled="true"]) .sw-thumb { left: 1em; }
+.sw.sm { font-size: var(--fs-sm); line-height: var(--lh-sm); }
 .sw[aria-disabled="true"] { color: var(--text-3); cursor: not-allowed; }
 @media (max-width: 48rem) { .sw { min-height: var(--target-touch); } }
+/* Forced colours drop backgrounds to Canvas: draw the thumb and the on track with system colours. */
+@media (forced-colors: active) {
+  .sw-track, .sw-thumb { forced-color-adjust: none; }
+  .sw-thumb { background: CanvasText; }
+  .sw[aria-checked="true"] .sw-track { background: Highlight; border-color: Highlight; }
+  .sw[aria-checked="true"] .sw-thumb { background: HighlightText; }
+}

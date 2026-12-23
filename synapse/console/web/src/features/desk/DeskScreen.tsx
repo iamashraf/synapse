@@ -196,7 +196,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       <PageHeader title={m.title} actions={
         <div className="row g2">
           {alertState.blocked && <Button size="sm" onClick={alertState.enable}>{m.alert.soundOff}</Button>}
-          <Switch checked={sound} onChange={setSound}>{m.alert.sound}</Switch>
+          <Switch size="sm" checked={sound} onChange={setSound}>{m.alert.sound}</Switch>
           {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
           {!restore.isError && <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;

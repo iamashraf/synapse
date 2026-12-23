@@ -1,11 +1,8 @@
-.heart { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctl-h); min-height: var(--ctl-h); padding: 0; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); background: var(--bg-surface); color: var(--text-2); cursor: pointer; }
-.heart:hover { background: var(--bg-hover); }
-.heart[aria-pressed="true"] { color: var(--danger); }
-.heart svg { width: var(--icon-lg); height: var(--icon-lg); }
+.heart-mark { width: var(--icon); height: var(--icon); flex: none; color: var(--text-2); }
+button[aria-pressed="true"] > .heart-mark { color: var(--verified); }
 .heart-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .heart-fill { fill: currentColor; transform: translateY(100%); transform-box: fill-box; transition: transform var(--dur-3) var(--ease); }
-.heart[aria-pressed="true"] .heart-fill { transform: translateY(0); }
+button[aria-pressed="true"] .heart-fill { transform: translateY(0); }
 .heart-wave { transform-box: fill-box; }
-.heart[aria-pressed="true"] .heart-wave { animation: heart-wave var(--dur-3) var(--ease) 3; }
+button[aria-pressed="true"] .heart-wave { animation: heart-wave var(--dur-3) var(--ease) 1; }
 @keyframes heart-wave { to { transform: translateX(-14%); } }
-@media (max-width: 48rem) { .heart { min-width: var(--target-touch); min-height: var(--target-touch); } }

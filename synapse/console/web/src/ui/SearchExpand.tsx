@@ -41,7 +41,7 @@ export function SearchExpand({ label, value, onChange }: SearchProps) {
             }}
           />
         ) : (
-          <IconButton ref={button} icon="search" label={label} aria-expanded={false} onClick={() => { setOpen(true); }} />
+          <IconButton ref={button} icon="search" label={label} onClick={() => { setOpen(true); }} />
         )}
       </div>
     </div>

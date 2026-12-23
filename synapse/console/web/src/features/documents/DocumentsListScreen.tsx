@@ -93,7 +93,7 @@ function Upload() {
             ))}
           </div>
         </fieldset>
-        <div><Button type="submit" variant="primary" loading={stage !== null || upload.isPending} {...(stage === null ? {} : { progress: { steps: m.upload.steps, step: stage } })}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
+        <div><Button type="submit" variant="primary" loading={stage !== null || upload.isPending} progress={{ steps: m.upload.steps, step: stage ?? 0 }}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
       </form>
       <div aria-live="polite">
         {done !== null && <Banner tone="verified" title={m.upload.doneTitle}>{m.upload.done(done)}</Banner>}
@@ -137,7 +137,7 @@ export default function DocumentsListScreen() {
     <div className="dc">
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
       {fromTag && upload}
-      <div className="row dc-bar">{rows && <span className="sm grow" aria-live="polite">{m.list.count(rows.length)}</span>}{all && <SearchExpand label={m.list.search} value={q} onChange={setQ} />}</div>
+      <div className="row dc-bar">{rows && <span className="sm grow" aria-live="polite">{m.list.count(rows.length, all?.length ?? rows.length)}</span>}{all && <SearchExpand label={m.list.search} value={q} onChange={setQ} />}</div>
       <SyncProblems found={query.data?.reconciler} logBroken={query.data?.sync_log === 'broken'} />
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       <SkeletonHandoff loading={!rows && !query.isError} skeleton={<SkeletonRows label={m.list.loading} />}>

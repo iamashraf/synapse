@@ -26,7 +26,7 @@ export function StudioAgents() {
   const can = useCan();
   const query = useBlocks('agent', can('studio.read'));
   const [creating, setCreating] = useState(false);
-  const magnet = useMagnetic<HTMLButtonElement>();
+  const magnet = useMagnetic();
   if (!can('studio.read')) return null;
   const rows = query.data?.items.filter((o) => o.kind === 'agent') ?? [];
   const columns: readonly Column<StudioSummary>[] = [

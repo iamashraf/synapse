@@ -2,3 +2,5 @@
 .hold-track { stroke: currentColor; opacity: .25; }
 .hold-fill { stroke: currentColor; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--dur-1) var(--ease); }
 [data-holding] .hold-fill { stroke-dashoffset: 0; transition: stroke-dashoffset var(--dur-hold) linear; }
+/* A touch long-press must not scroll, select text or open the callout menu, any of which cancels the pointer. */
+[data-hold] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

@@ -5,7 +5,7 @@ export const messages = {
     title: 'Documents',
     note: 'Policy documents the knowledge agent may quote. An upload waits as a draft until you approve it.',
     tableLabel: 'Knowledge documents',
-    count: (n: number) => `${String(n)} ${n === 1 ? 'document' : 'documents'}`,
+    count: (n: number, total: number) => `${String(n)}${n === total ? '' : ` of ${String(total)}`} ${total === 1 ? 'document' : 'documents'}`,
     columns: { name: 'Name', title: 'Title', audience: 'Audience', topics: 'Topics', status: 'Status', sync: 'Provider', size: 'Size', date: 'Effective' },
     loading: 'Loading documents',
     empty: { title: 'No documents yet', body: 'Upload a document to start.' },
@@ -41,6 +41,8 @@ export const messages = {
     sending: 'Sending',
     landed: (s: SyncState, withdrawn: boolean) => (s === 'none' ? 'Done, no provider holds it' : withdrawn ? messages.sync.pillWithdrawn[s] : messages.sync.pill[s]),
     placeholder: 'In the provider',
+    /** Every label the last stage can land on, so the button is as wide as the widest. */
+    get reserve(): readonly string[] { return ['Done, no provider holds it', ...Object.values(messages.sync.pill), ...Object.values(messages.sync.pillWithdrawn)]; },
   },
   noSyncBank: 'Built in, not tracked here',
   syncLogBroken: { title: 'The sync log was altered', body: 'The record of what reached each provider has a gap or a changed entry, so the console stopped copying it into the audit trail. Nothing new is written until the console restarts. Ask whoever runs the knowledge service to check the sync log.' },

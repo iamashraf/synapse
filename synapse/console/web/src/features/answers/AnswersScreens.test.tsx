@@ -192,14 +192,14 @@ describe('review panel', () => {
     expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: 'good answer' });
   });
 
-  it('the heart marks the answer helpful: it sets the Correct verdict and saves through the same review call', async () => {
+  it('the Correct verdict carries the heart mark and there is no second control for it', async () => {
     mountDetail(1);
     await screen.findByText('Your review');
-    const heart = screen.getByRole('button', { name: /Mark as helpful/ });
-    expect(heart.getAttribute('aria-pressed')).toBe('false');
-    await userEvent.click(heart);
-    expect(heart.getAttribute('aria-pressed')).toBe('true');
-    expect(save().getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByRole('button', { name: /helpful/i })).toBeNull();
+    const correct = within(screen.getByRole('group', { name: 'Verdict' })).getByRole('button', { name: 'Correct' });
+    expect(correct.querySelector('.heart-fill')).not.toBeNull();
+    await userEvent.click(correct);
+    expect(correct.getAttribute('aria-pressed')).toBe('true');
     await userEvent.click(save());
     await screen.findByText('Review saved');
     expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: '' });

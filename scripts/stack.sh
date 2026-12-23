@@ -953,6 +953,7 @@ ensure_knowledge_provider_tokens() {
   done
 }
 ensure_knowledge_citemind_tokens() { ensure_knowledge_provider_tokens citemind; }
+# the write token is made ahead of citesearch ingest (v0.3+); v0.2 does not use it
 ensure_knowledge_citesearch_tokens() { ensure_knowledge_provider_tokens citesearch; }
 
 # The bank's own documents go to every grounding provider that takes documents, through the host's ingest client (docs/tech/ground-provider.md).

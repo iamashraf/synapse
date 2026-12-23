@@ -2,7 +2,7 @@
 # It is a TEST config, not for production. citemind and citesearch are score gates (judges = false) and speak here for the test only: their found answers a caller.
 # Red team condition for speaks = true: run the planted-document, injection and off-topic probes against each provider first,
 # and keep verify_evidence = "enforce". Even then a provider's found is used only when that reply carries low_confidence = false (the host's rule per reply for a
-# provider that judges nothing). citemind sends it on every found; citesearch v0.2 sends none, so its questions fall to citetrail until it does.
+# provider that judges nothing). A score-gated provider must send an explicit boolean low_confidence on every found to be used unaided: citemind does not yet (asked 2026-12-23), so its found falls to citetrail until it does; citesearch v0.2 sends none, so its questions fall to citetrail too.
 # Use it in the stack: compose mounts deploy/grounding.toml, so copy this file over it for the test (git checkout deploy/grounding.toml restores it), then
 # scripts/stack.sh recreate knowledge ground-relay (the file is read once at start).
 # Start the three providers on host ports 8720, 8730 and 8740, give each the bearers scripts/stack.sh made (.secrets/knowledge/*_token), and seed citemind and citesearch from the

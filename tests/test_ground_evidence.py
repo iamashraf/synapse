@@ -27,11 +27,11 @@ def item(text: str, doc: str = "fees", n: int = 1) -> dict:
             "superseded_by": None, "sha256": hashlib.sha256(t.encode()).hexdigest(), "heading_path": "Fees", "tags": ["fees"]}
 
 
-ABSENT = object()   # a reply that carries no low_confidence field at all (citesearch v0.2)
+ABSENT = object()   # a reply that carries no low_confidence field at all (citesearch v0.2; citemind on a confident answer)
 
 
 def answer(*items, status="found", **flags) -> dict:
-    """A found reply carries low_confidence false unless told otherwise (as citemind sends it); low_confidence=ABSENT leaves the field out."""
+    """A found reply carries low_confidence false unless told otherwise (a provider that sends the explicit boolean); low_confidence=ABSENT leaves the field out."""
     flags = ({"low_confidence": False} if status == "found" else {}) | flags
     flags = {k: v for k, v in flags.items() if v is not ABSENT}
     return {"status": status, "evidence": list(items) if status == "found" else [], "index_version": "v1", "provider": {"name": "x", "version": "1"}, **flags}
@@ -261,7 +261,14 @@ def test_an_unjudged_found_that_carries_no_low_confidence_field_is_low_so_the_fa
         search(router(provider("a", answer(item("The end."), **flags), judges=False)))
 
 
-def test_an_unjudged_found_that_says_low_confidence_false_is_used():
+def test_a_citemind_shaped_confident_found_has_no_field_so_the_fallback_is_asked():
+    """Real citemind sends low_confidence only when true (asked 2026-12-23 to always send it): pins the gap until it ships."""
+    a, b = provider("a", answer(item("The end."), low_confidence=ABSENT), judges=False), provider("b", answer(item("The end.", n=2)))
+    served = search(router(a, b))
+    assert (served.by, served.primary_error) == ("b", "low_unjudged")
+
+
+def test_a_provider_that_sends_the_explicit_boolean_false_is_used():
     assert ids(search(router(provider("a", answer(item("The end."), low_confidence=False), judges=False)))) == ["a:fees#1"]
 
 

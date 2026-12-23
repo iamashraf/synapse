@@ -74,7 +74,7 @@ def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
 
 def test_citetrail_unavailable_falls_to_citemind_and_a_none_from_citetrail_is_final():
     a, b = FakeProvider(), FakeProvider()
-    b.reply = Reply(payload=body(low_confidence=False))   # citemind says so on every found; without the field its found is not used (test_ground_evidence)
+    b.reply = Reply(payload=body(low_confidence=False))   # a provider that sends the explicit boolean; without the field its found is not used (test_ground_evidence)
     try:
         a.reply = Reply(503)
         out = asyncio.run(shipped_router(a, b).search(ASK, 6.3))

@@ -8,12 +8,13 @@ const whoOf = (from: From) => (from === 'you' ? t('who_you') : from === 'agent' 
 const kindOf = (from: From) => (from === 'you' ? 'me' : from === 'agent' ? 'agent' : 'bot');
 const iconOf = (from: From) => (from === 'you' ? 'user' : from === 'agent' ? 'headset' : 'bot');
 
-function Row({ item }: { item: Item }) {
+/** `enter` fades a reply in when it arrives (not the history on load). A skeleton the height of a one-line bubble stood in for it, so the log does not jump. */
+function Row({ item, enter }: { item: Item; enter: boolean }) {
   if (item.from === 'system') {
     return <div className={`sys ${item.text.includes('joined') ? 'human' : ''}`.trim()}><Icon name={item.text.includes('joined') ? 'headset' : 'clock'} small />{item.text}</div>;
   }
   return (
-    <div className={`msg ${kindOf(item.from)}`}>
+    <div className={`msg ${kindOf(item.from)}${enter ? ' enter' : ''}`}>
       <span className="who"><Icon name={iconOf(item.from)} small />{whoOf(item.from)}</span>
       <div className={`b ${item.secret ? 'sec' : ''}`.trim()}>{item.text}</div>
       {item.truncated ? <span className="cut"><span className="bar" aria-hidden="true" />{t('lt_stopped')}</span> : null}
@@ -40,6 +41,7 @@ export function Log({ state }: { state: State }) {
   const away = useRef(false);
   const top = useRef(0);
   const seen = useRef(state.items.length);
+  const [initial] = useState(() => new Set(state.items.map((i) => i.id)));
   const [unseen, setUnseen] = useState(0);
   const [said, setSaid] = useState('');
   const paused = state.call === 'recon';
@@ -75,12 +77,12 @@ export function Log({ state }: { state: State }) {
         }}
       >
         {state.items.length === 0 && state.partials.length === 0 && !listening ? <p className="hint">{t('chat_empty')}</p> : null}
-        {state.items.map((item) => <Row key={item.id} item={item} />)}
+        {state.items.map((item) => <Row key={item.id} item={item} enter={state.mode === 'chat' && !initial.has(item.id)} />)}
         {state.partials.map((p) => <PartialRow key={p.from} partial={p} paused={paused} />)}
         {listening ? <div className="listening" data-testid="live-listening"><Icon name="mic" small />{t('lt_listening')}</div> : null}
         {state.typing ? (
           <>
-            <div className="typing" aria-hidden="true"><i /><i /><i /></div>
+            <div className="msg bot skel" aria-hidden="true"><div className="b"><div className="typing"><i /><i /><i /></div></div></div>
             <span className="sr">{t('s_typing')}</span>
           </>
         ) : null}

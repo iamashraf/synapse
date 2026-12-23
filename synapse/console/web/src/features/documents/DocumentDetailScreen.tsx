@@ -1,9 +1,9 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, IdText, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, IdText, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useMediaQuery, useParams, useRouter } from '@/ui';
 import { Topics } from './DocumentsListScreen';
-import { messages as m } from './messages';
+import { messages as m, type SyncState } from './messages';
 import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
 import { outcomeUnknown, useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
@@ -42,6 +42,22 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
   const withdrawable = d.status === 'approved' && !d.builtin && can('document.withdraw');
   const replaceable = useReplaceable(actionable && can('document.withdraw'));
   const [replaces, setReplaces] = useState(NONE);
+  // Once the server answers, the button shows the real sync state for a moment before the dialog closes (no pause under reduced motion).
+  const [landed, setLanded] = useState<{ readonly kind: 'approve' | 'withdraw'; readonly state: SyncState } | null>(null);
+  const still = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const pause = useRef<number | undefined>(undefined);
+  useEffect(() => () => { window.clearTimeout(pause.current); }, []);
+  // The pause must not close a different dialog the reader has since opened.
+  const openRef = useRef<Open>(null);
+  useEffect(() => { openRef.current = open; }, [open]);
+  const settleThen = (kind: 'approve' | 'withdraw', state: SyncState, apply: () => void) => {
+    const finish = () => { apply(); if (openRef.current === kind) close(); };
+    if (still) { finish(); return; }
+    setLanded({ kind, state });
+    pause.current = window.setTimeout(() => { setLanded(null); finish(); }, 900);
+  };
+  const progress = (withdrawn: boolean) => ({ steps: [m.progress.sending, landed === null ? m.progress.placeholder : m.progress.landed(landed.state, withdrawn)], step: landed === null ? 0 : 1, reserve: m.progress.reserve });
+  const landing = (kind: 'approve' | 'withdraw') => landed?.kind === kind && open === kind;
   const close = () => { setOpen(null); setReplaces(NONE); approve.reset(); reject.reset(); withdraw.reset(); };
   return (
     <div className="dc-cols">
@@ -106,12 +122,13 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={replaces === NONE ? m.detail.approveConfirm : m.detail.editionConfirm}
         tone={replaces === NONE ? 'default' : 'danger'}
         requireText={d.id}
-        busy={approve.isPending}
+        busy={approve.isPending || landing('approve')}
+        progress={progress(false)}
         problem={approve.error !== null && <Failure error={approve.error} fallback={m.detail.fallback.approve} />}
         onConfirm={() => {
           const old = replaces === NONE ? undefined : replaces;
           approve.mutate({ id: d.id, supersedes: old }, {
-            onSuccess: (r) => { setDone({ title: old === undefined ? m.detail.approvedDone(r.sync.state) : m.detail.editionDone(old, r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); close(); },
+            onSuccess: (r) => { settleThen('approve', r.sync.state, () => { setDone({ title: old === undefined ? m.detail.approvedDone(r.sync.state) : m.detail.editionDone(old, r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); }); },
             onError: (e) => { if (isApiError(e) && e.code === 'edition_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.approvedDone('none'), tone: 'warning' }); close(); } },
           });
         }}
@@ -145,11 +162,13 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         consequence={m.detail.withdrawConsequence}
         confirmLabel={m.detail.withdrawConfirm}
         requireText={d.id}
-        busy={withdraw.isPending}
+        busy={withdraw.isPending || landing('withdraw')}
+        progress={progress(true)}
+        hold
         problem={withdraw.error !== null && <Failure error={withdraw.error} fallback={m.detail.fallback.withdraw} />}
         onConfirm={() => {
           withdraw.mutate(d.id, {
-            onSuccess: (r) => { setDone({ title: m.detail.withdrawnDone(r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); close(); },
+            onSuccess: (r) => { settleThen('withdraw', r.sync.state, () => { setDone({ title: m.detail.withdrawnDone(r.sync.state), tone: r.sync.state === 'failed' ? 'warning' : 'verified' }); }); },
             onError: (e) => { if (isApiError(e) && e.code === 'withdrawn_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.withdrawnDone('none'), tone: 'warning' }); close(); } },
           });
         }}

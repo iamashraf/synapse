@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isApiError, request, saveDraft, studioForm, useBlocks, type StudioSummary } from '@/api';
 import { Can, StepUpCancelled, StepUpProvider, useCan, useGuard } from '@/auth';
-import { Button, Dialog, DialogBody, DialogFooter, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, useRouter, type Column } from '@/ui';
+import { Button, Dialog, DialogBody, DialogFooter, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, SkeletonRows, Table, formatVersion, href, useMagnetic, useRouter, type Column } from '@/ui';
 import { messages } from './messages';
 
 const m = messages.studio;
@@ -26,6 +26,7 @@ export function StudioAgents() {
   const can = useCan();
   const query = useBlocks('agent', can('studio.read'));
   const [creating, setCreating] = useState(false);
+  const magnet = useMagnetic();
   if (!can('studio.read')) return null;
   const rows = query.data?.items.filter((o) => o.kind === 'agent') ?? [];
   const columns: readonly Column<StudioSummary>[] = [
@@ -36,7 +37,7 @@ export function StudioAgents() {
   return (
     <>
       <Panel title={m.title} headingLevel={2} body="flat"
-        actions={<Can action="studio.build"><Button variant="primary" icon="plus" loading={query.isPending} onClick={() => { setCreating(true); }}>{m.create}</Button></Can>}>
+        actions={<Can action="studio.build"><Button ref={magnet} variant="primary" icon="plus" loading={query.isPending} onClick={() => { setCreating(true); }}>{m.create}</Button></Can>}>
         {query.isError ? <ErrorState title={m.error} onRetry={() => { void query.refetch(); }} />
           : !query.data ? <SkeletonRows label={m.loading} />
           : <Table label={m.tableLabel} columns={columns} rows={rows} getRowId={(o) => o.name} empty={<EmptyState title={m.emptyTitle}>{m.emptyBody}</EmptyState>} />}

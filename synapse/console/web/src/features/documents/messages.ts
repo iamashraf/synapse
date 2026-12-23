@@ -5,10 +5,12 @@ export const messages = {
     title: 'Documents',
     note: 'Policy documents the knowledge agent may quote. An upload waits as a draft until you approve it.',
     tableLabel: 'Knowledge documents',
-    count: (n: number) => `${String(n)} ${n === 1 ? 'document' : 'documents'}`,
+    count: (n: number, total: number) => `${String(n)}${n === total ? '' : ` of ${String(total)}`} ${total === 1 ? 'document' : 'documents'}`,
     columns: { name: 'Name', title: 'Title', audience: 'Audience', topics: 'Topics', status: 'Status', sync: 'Provider', size: 'Size', date: 'Effective' },
     loading: 'Loading documents',
     empty: { title: 'No documents yet', body: 'Upload a document to start.' },
+    search: 'Search documents',
+    noMatch: { title: 'No document matches', body: 'Check the name, title or topic, or clear the search.' },
   },
   upload: {
     title: 'Upload a document',
@@ -20,6 +22,8 @@ export const messages = {
     topicsHint: 'The products and loans agent only finds documents tagged lending, mortgages, savings or cards. The general help agent finds every approved document, tagged or not.',
     submit: 'Upload as draft',
     busy: 'Uploading',
+    /** The real stages of an upload, in order. A draft is not sent to a provider until it is approved. */
+    steps: ['Reading the file', 'Uploading', 'Stored as a draft'],
     pickFirst: 'Choose a file first.',
     doneTitle: 'Uploaded as a draft.',
     done: (id: string) => `${id} is waiting for approval. The agent cannot use it until you approve it.`,
@@ -33,6 +37,13 @@ export const messages = {
   },
   status: { draft: 'Draft', approved: 'Approved', withdrawn: 'Withdrawn' },
   noSync: 'Not sent',
+  progress: {
+    sending: 'Sending',
+    landed: (s: SyncState, withdrawn: boolean) => (s === 'none' ? 'Done, no provider holds it' : withdrawn ? messages.sync.pillWithdrawn[s] : messages.sync.pill[s]),
+    placeholder: 'In the provider',
+    /** Every label the last stage can land on, so the button is as wide as the widest. */
+    get reserve(): readonly string[] { return ['Done, no provider holds it', ...Object.values(messages.sync.pill), ...Object.values(messages.sync.pillWithdrawn)]; },
+  },
   noSyncBank: 'Built in, not tracked here',
   syncLogBroken: { title: 'The sync log was altered', body: 'The record of what reached each provider has a gap or a changed entry, so the console stopped copying it into the audit trail. Nothing new is written until the console restarts. Ask whoever runs the knowledge service to check the sync log.' },
   reconciler: {

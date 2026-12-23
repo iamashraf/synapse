@@ -192,6 +192,19 @@ describe('review panel', () => {
     expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: 'good answer' });
   });
 
+  it('the Correct verdict carries the heart mark and there is no second control for it', async () => {
+    mountDetail(1);
+    await screen.findByText('Your review');
+    expect(screen.queryByRole('button', { name: /helpful/i })).toBeNull();
+    const correct = within(screen.getByRole('group', { name: 'Verdict' })).getByRole('button', { name: 'Correct' });
+    expect(correct.querySelector('.heart-fill')).not.toBeNull();
+    await userEvent.click(correct);
+    expect(correct.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(save());
+    await screen.findByText('Review saved');
+    expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: '' });
+  });
+
   it('a double click sends one request', async () => {
     mountDetail(1);
     await screen.findByText('Your review');

@@ -56,3 +56,10 @@
   .btn.icon { width: var(--target-touch); }
 }
 .btn-reason { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); }
+/* Progress: every stage label sits in one grid cell, so the button is as wide as the longest and never resizes between stages. */
+.btn.prog { position: relative; overflow: hidden; }
+.btn.prog::after { display: none; }
+.btn-prog { display: grid; place-items: center; }
+.btn-prog-l { grid-area: 1 / 1; visibility: hidden; position: relative; }
+.btn-prog-l.on { visibility: visible; }
+.btn-prog-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--prog, 0) * 100%); background: currentColor; opacity: .18; transition: width var(--dur-2) var(--ease); }

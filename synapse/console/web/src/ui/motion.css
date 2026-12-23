@@ -1,0 +1,14 @@
+/* Motion tokens for the micro-interactions (design language 7). Durations come from tokens.css. Reduced motion is the one global rule in styles/base.css. */
+:root {
+  --dur-hold: 1200ms; /* hold to confirm */
+  --scale-pop: .96; /* a popup grows from this */
+  --squash-x: 1.2; /* a pressed switch thumb stretches to this */
+  --pull: .2; /* magnetic pull, in em of the button's own size */
+  --tilt-max: 1.5; /* velocity tilt, in degrees */
+}
+
+/* Pointer-follow surfaces. At rest they carry no transform, perspective or will-change (those would make a stacking context and a containing block). The effect exists only while the pointer is over (data-near, set in useMotion.ts, never for touch or reduced motion). */
+.magnetic { transition: translate var(--dur-1) var(--ease); }
+.magnetic[data-near] { translate: calc(var(--mx, 0) * var(--pull) * 2em) calc(var(--my, 0) * var(--pull) * 2em); }
+.tilt { transition: transform var(--dur-3) var(--ease); }
+.tilt[data-near] { transform: perspective(70em) rotateY(calc(var(--tilt, 0) * 1deg)); }

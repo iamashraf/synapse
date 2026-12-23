@@ -1,0 +1,7 @@
+/* The slot is as wide as the open field; the field grows inside it from the icon's width, so the page never reflows. */
+.search-slot { display: flex; justify-content: flex-end; inline-size: min(16rem, 100%); }
+.search-x { inline-size: var(--ctl-h); overflow: hidden; transition: inline-size var(--dur-2) var(--ease); }
+.search-x[data-open] { inline-size: 100%; animation: search-open var(--dur-2) var(--ease); }
+.search-x .in { inline-size: 100%; }
+@keyframes search-open { from { inline-size: var(--ctl-h); } }
+@media (max-width: 48rem) { .search-x:not([data-open]) { inline-size: var(--target-touch); } }

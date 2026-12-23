@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, Select, SkeletonRows, Table, Tooltip, UntrustedText, formatDateTime, formatVersion, href, shortSha, type Column, type Tone } from '@/ui';
+import { Banner, Button, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, Select, SkeletonRows, Switch, Table, Tooltip, UntrustedText, formatDateTime, formatVersion, href, shortSha, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { CODES, NOTE_MAX, promptsEndpoints, useDiff, useRefresh, type Code, type Detail, type Evidence, type Gate, type Release, type Version } from './queries';
 
@@ -219,7 +219,7 @@ function FeedbackForm({ agent, version }: { readonly agent: string; readonly ver
         )}
       </Field>
       <span id={countId} className="xs muted prompts-count" aria-live="polite">{f.noteCount(note.length, NOTE_MAX)}</span>
-      <label className="prompts-check"><input type="checkbox" checked={improve} onChange={(e) => { setImprove(e.target.checked); }} /> {f.improve}</label>
+      <Switch checked={improve} onChange={setImprove}>{f.improve}</Switch>
       <Field label={f.callId} hint={f.callIdHint} {...(touched && badId ? { error: f.callIdBad } : {})}>
         {(control) => <Input {...control} value={callId} maxLength={32} autoComplete="off" spellCheck={false} onBlur={() => { setTouched(true); }} onChange={(e) => { setCallId(e.target.value); }} />}
       </Field>

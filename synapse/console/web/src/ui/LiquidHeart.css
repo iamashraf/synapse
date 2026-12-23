@@ -1,0 +1,8 @@
+.heart-mark { width: var(--icon); height: var(--icon); flex: none; color: var(--text-2); }
+button[aria-pressed="true"] > .heart-mark { color: var(--verified); }
+.heart-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.heart-fill { fill: currentColor; transform: translateY(100%); transform-box: fill-box; transition: transform var(--dur-3) var(--ease); }
+button[aria-pressed="true"] .heart-fill { transform: translateY(0); }
+.heart-wave { transform-box: fill-box; }
+button[aria-pressed="true"] .heart-wave { animation: heart-wave var(--dur-3) var(--ease) 1; }
+@keyframes heart-wave { to { transform: translateX(-14%); } }

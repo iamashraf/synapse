@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
 import { useCan, useMe } from '@/auth';
-import { SOUND_KEYS, useLocalFlag, Banner, Button, ConfirmDialog, DroppedNote, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useNow, useRouter } from '@/ui';
+import { SOUND_KEYS, useLocalFlag, Banner, Button, ConfirmDialog, DroppedNote, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, Switch, useNow, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
@@ -196,7 +196,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       <PageHeader title={m.title} actions={
         <div className="row g2">
           {alertState.blocked && <Button size="sm" onClick={alertState.enable}>{m.alert.soundOff}</Button>}
-          <label className="sm"><input type="checkbox" checked={sound} onChange={(e) => { setSound(e.target.checked); }} /> {m.alert.sound}</label>
+          <Switch size="sm" checked={sound} onChange={setSound}>{m.alert.sound}</Switch>
           {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
           {!restore.isError && <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;

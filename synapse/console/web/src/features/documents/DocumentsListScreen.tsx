@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SearchExpand, SkeletonHandoff, SkeletonRows, Table, UntrustedText, useMediaQuery, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
@@ -50,6 +50,11 @@ function Upload() {
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [key, setKey] = useState(0);
+  // Which real stage the upload is in: 0 reading the file, 1 uploading, 2 stored (shown briefly).
+  const [stage, setStage] = useState<0 | 1 | 2 | null>(null);
+  const still = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const clear = useRef<number | undefined>(undefined);
+  useEffect(() => () => { window.clearTimeout(clear.current); }, []);
   const err = upload.error;
   const submit = async () => {
     if (file === null) { setProblem(m.upload.pickFirst); return; }
@@ -57,14 +62,17 @@ function Upload() {
     setProblem(bad);
     setDone(null);
     if (bad !== null) return;
+    setStage(0);
     try {
       const body = { filename: file.name, content_b64: await readBase64(file), audience, tags };
+      setStage(1);
       const r = await upload.mutateAsync(body);
+      if (still) setStage(null); else { setStage(2); clear.current = window.setTimeout(() => { setStage(null); }, 900); }
       setDone(r.id);
       setFile(null);
       setTags([]);
       setKey((k) => k + 1);
-    } catch { /* shown below from upload.error */ }
+    } catch { setStage(null); /* shown below from upload.error */ }
   };
   return (
     <Panel title={m.upload.title} headingLevel={2}>
@@ -85,7 +93,7 @@ function Upload() {
             ))}
           </div>
         </fieldset>
-        <div><Button type="submit" variant="primary" loading={upload.isPending}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
+        <div><Button type="submit" variant="primary" loading={stage !== null || upload.isPending} progress={{ steps: m.upload.steps, step: stage ?? 0 }}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
       </form>
       <div aria-live="polite">
         {done !== null && <Banner tone="verified" title={m.upload.doneTitle}>{m.upload.done(done)}</Banner>}
@@ -117,7 +125,11 @@ export default function DocumentsListScreen() {
   const { navigate } = useRouter();
   const can = useCan();
   const query = useDocumentList();
-  const rows = query.data?.documents;
+  const all = query.data?.documents;
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  // Filters the loaded list in the browser by name, title or topic words.
+  const rows = all && needle !== '' ? all.filter((r) => [r.id, r.title, ...r.tags.map((t) => (m.tags as Record<string, string>)[t] ?? t)].some((s) => s.toLowerCase().includes(needle))) : all;
   const upload = can('document.approve') && <Upload />;
   // An "add a document for this topic" link arrives with ?tag=: then the form is what the reader came for.
   const fromTag = new URLSearchParams(window.location.search).has('tag');
@@ -125,9 +137,10 @@ export default function DocumentsListScreen() {
     <div className="dc">
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
       {fromTag && upload}
-      <div className="row dc-bar">{rows && <span className="sm">{m.list.count(rows.length)}</span>}</div>
+      <div className="row dc-bar">{rows && <span className="sm grow" aria-live="polite">{m.list.count(rows.length, all?.length ?? rows.length)}</span>}{all && <SearchExpand label={m.list.search} value={q} onChange={setQ} />}</div>
       <SyncProblems found={query.data?.reconciler} logBroken={query.data?.sync_log === 'broken'} />
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
+      <SkeletonHandoff loading={!rows && !query.isError} skeleton={<SkeletonRows label={m.list.loading} />}>
       {rows ? (
         <div className="dc-scroll">
           <Table
@@ -136,11 +149,12 @@ export default function DocumentsListScreen() {
             rows={rows}
             getRowId={(r) => r.id}
             onActivate={(r) => { navigate(href('/knowledge/documents/:doc', { doc: r.id })); }}
-            empty={<EmptyState title={m.list.empty.title}>{m.list.empty.body}</EmptyState>}
+            empty={needle !== '' ? <EmptyState title={m.list.noMatch.title}>{m.list.noMatch.body}</EmptyState> : <EmptyState title={m.list.empty.title}>{m.list.empty.body}</EmptyState>}
           />
           <DroppedNote count={query.data?.dropped} />
         </div>
-      ) : query.isError ? null : <SkeletonRows label={m.list.loading} />}
+      ) : null}
+      </SkeletonHandoff>
       {!fromTag && upload}
     </div>
   );

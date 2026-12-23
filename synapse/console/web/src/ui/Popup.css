@@ -15,9 +15,10 @@
   font-size: var(--fs-md);
   line-height: var(--lh-md);
   outline: 0;
-  transition: opacity var(--dur-1) var(--ease);
+  transform-origin: var(--transform-origin, center); /* grows from the trigger */
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
 }
-.pop[data-starting-style], .pop[data-ending-style] { opacity: 0; }
+.pop[data-starting-style], .pop[data-ending-style] { opacity: 0; transform: scale(var(--scale-pop)); }
 .item {
   display: flex;
   align-items: center;

@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, Field, formatDateTime, Panel, Segmented, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Field, formatDateTime, HeartMark, Panel, Segmented, UntrustedText, useToast } from '@/ui';
 import { messages as m } from './messages';
 import { ReviewPill } from './outcome';
 import { useReview, type AnswerDetail, type ReviewBody } from './queries';
 
 const MAX = 500;
-const options = [{ value: 'correct', label: m.review.correct }, { value: 'incorrect', label: m.review.incorrect }] as const;
+const options = [{ value: 'correct', label: m.review.correct, mark: <HeartMark /> }, { value: 'incorrect', label: m.review.incorrect }] as const;
 const p = m.panel;
 
 /** The supervisor's verdict on one answer. Confirmed, not optimistic. The note is sent once and never read back. */

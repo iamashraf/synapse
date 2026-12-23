@@ -125,7 +125,11 @@ describe('tokens.css theme blocks', () => {
     }
     // These are set by the component that reads them (tone classes, spine colours, fonts, canvas node kind colour, the canvas text-scale undo and label drop, the Grid minimum), not by tokens.css.
     // Base UI's positioner sets the anchor and available sizes on each popup (ui/Popup.css reads them).
-    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk', '--grid-min', '--canvas-u', '--attach-drop', '--anchor-width', '--available-width', '--available-height']);
+    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk', '--grid-min', '--canvas-u', '--attach-drop', '--anchor-width', '--available-width', '--available-height',
+      // Set on the Base UI tabs indicator and popup positioner (Tabs.css, Popup.css).
+      '--active-tab-left', '--active-tab-width', '--transform-origin',
+      // ui/motion.css tokens, and values the pointer hooks and Button set per element.
+      '--dur-hold', '--scale-pop', '--squash-x', '--pull', '--mx', '--my', '--tilt', '--prog']);
     expect([...used].filter((name) => !defined.has(name) && !local.has(name))).toEqual([]);
   });
 });

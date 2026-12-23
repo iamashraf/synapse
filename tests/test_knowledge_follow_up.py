@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from synapse.workers import knowledge, knowledge_client
+from synapse.workers import knowledge_client, knowledge_search
 from test_knowledge_agents import CARDS, NOT_IN_CONTEXT, SWIFT, FakeKnowledge, kharness
 
 Q, TOPIC = "can i check how much it is for me", "How much is a SWIFT payment"
@@ -94,10 +94,10 @@ def test_below_the_floor_the_follow_up_passages_are_used_and_both_replies_are_ob
 
 @pytest.mark.parametrize("first", [HANG, NOT_IN_CONTEXT])
 def test_one_budget_covers_both_searches(tmp_path, monkeypatch, first):
-    monkeypatch.setattr(knowledge, "PREFETCH_BUDGET", 0.2)
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.2)
     fake = Gated(first, HANG)
     _, result = _prefetch(tmp_path, fake)
-    assert result == knowledge.UNAVAILABLE and BOTH in fake.cancelled
+    assert result == knowledge_search.UNAVAILABLE and BOTH in fake.cancelled
 
 
 def test_a_cancelled_turn_cancels_both_searches(tmp_path):

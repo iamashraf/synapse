@@ -49,6 +49,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.workers.chat` | `synapse.workers.chat` | synapse/workers/chat_inbound.py |
 | logger | `synapse.workers.chat_verify` | `synapse.workers.chat_verify` | synapse/workers/chat_verify.py |
 | logger | `synapse.workers.early_stt` | `synapse.workers.early_stt` | synapse/workers/early_stt.py |
+| logger | `synapse.workers.knowledge` | `synapse.workers.knowledge` | synapse/workers/knowledge_escalation.py, synapse/workers/knowledge_record.py, synapse/workers/knowledge_search.py |
 | logger | `tts` | `tts` | synapse/workers/common.py |
 | logger | `uvicorn.access` | `uvicorn.access` | synapse/serving.py |
 | logger | `uvicorn.error` | `uvicorn.error` | synapse/serving.py |

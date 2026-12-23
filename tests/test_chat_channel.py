@@ -536,7 +536,8 @@ def _ending_chat_job(monkeypatch, hold_post=False):
     (its real _take and _flushing). The long-poll parks until `ended` is set, then answers 409. hold_post: the record's
     post waits for `release`."""
     from synapse.workers import agent
-    from synapse.workers.knowledge import Grounding, _no_tokens
+    from synapse.workers.knowledge import Grounding
+    from synapse.workers.knowledge_record import _no_tokens
     from tests.session_harness import fake_job_ctx
     ctx = fake_job_ctx(monkeypatch)
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})

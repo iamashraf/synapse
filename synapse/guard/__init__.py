@@ -473,12 +473,47 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
         strict = True
     if text in FIXED:
         return text
+    return _masked(text, strict, strict, vocab, years=years, durations=durations)
+
+
+def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> str:
+    """A knowledge search query, which leaves the process for the knowledge service and the grounding provider: mask_display's
+    chain without counting the line (the turn's own masking counts it once, and a query can be a part of the line), strict
+    while a cue window is open for the call or the query names one, and dates withheld always."""
+    try:
+        strict = cue_state.live(call_id) or names_cue(text, vocab)
+    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
+        warn_limited("guard cue state", e)
+        strict = True
+    # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
+    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab))
+
+
+def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
     amounts: list[str] = []
     if not strict:
         text = "\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n"))
-    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=strict,
+    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
                                     years=years and not strict, durations=durations and not strict, vocab=vocab))
     return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+
+
+_MARK_TEXT = "[number withheld]"
+_ORDINAL_TAIL = re.compile(r"(?i)\[number withheld\](?:st|nd|rd|th)\b")
+
+
+def whole_enough(text: str, vocab: _vocab.Vocab | None = None) -> bool:
+    """A part of a line that may be searched before the rest is said: the strict mask (every digit, as after a cue the rest
+    may still say) leaves it as the plain search mask does, and its last word cannot join a number or a date ("four",
+    "5th", "of", "the", "March"). Fails closed."""
+    words = re.findall(r"\w+", text)
+    if not words or _HELD_WORD.fullmatch(words[-1]):
+        return False
+    try:
+        return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, False, True, vocab)) == _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, True, True, vocab))
+    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
+        warn_limited("guard whole_enough", e)
+        return False
 
 
 PUBLIC_VALUES_MAX = 8  # declared-public values one tool run lists

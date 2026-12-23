@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm, stt
 from livekit.agents.telemetry import tracer
 from livekit.agents.utils import is_given
 
@@ -244,6 +244,27 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
             return
     deps.pad_watch = asyncio.create_task(run())  # held: the loop keeps only a weak reference
     deps.pad_watch.add_done_callback(task_failed("keypad watch"))
+
+
+async def _transcribed(events, hooks, closed=()):
+    """Each final transcript the turn will hold goes to the transcribed hooks before the turn commits (a held backchannel
+    arrives empty and is not one); the stt_closed hooks run once when the stream ends (a pause for a task closes it, and
+    on_exit does not run then)."""
+    try:
+        async for ev in events:
+            if ev.type == stt.SpeechEventType.FINAL_TRANSCRIPT and ev.alternatives and ev.alternatives[0].text:
+                for hook in hooks:
+                    try:
+                        hook(ev.alternatives[0].text)
+                    except Exception as e:  # noqa: BLE001 any hook fault: raised here it would end the STT stream
+                        warn_limited("transcribed hook", e)
+            yield ev
+    finally:
+        for hook in closed:
+            try:
+                hook()
+            except Exception as e:  # noqa: BLE001 a hook fault must not mask the stream's own end
+                warn_limited("stt_closed hook", e)
 
 
 def _turns(deps):
@@ -684,18 +705,20 @@ class SynapseAgent(Agent):
                 call_id = ""
             emit_span("turn.backchannel", {}, call_id)
 
-        return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
+        events = hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
+        own = getattr(self, "_hooks", {})  # a plain Agent borrowing this node has none
+        hooks, closed = own.get("transcribed", ()), own.get("stt_closed", ())
+        return _transcribed(events, hooks, closed) if hooks or closed else events
 
     @turn_hook
     async def on_user_turn_completed(self, turn_ctx, new_message):
-        for hook in self._hooks.get("turn_start", ()):
-            hook(new_message)
+        begun = [t for hook in self._hooks.get("turn_start", ()) if (t := hook(new_message)) is not None]
         try:
             await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
             for hook in self._hooks.get("before_turn", ()):
                 await hook(turn_ctx, new_message)
         finally:
-            for task in self._early:  # done once a hook used it; a dropped turn's search is stopped here
+            for task in (*begun, *self._early):  # done once a hook used it; a dropped turn's search is stopped here
                 task.cancel()
 
     async def _sync_policy(self) -> dict | Exception | None:
@@ -796,9 +819,13 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:  # not running
             return
-        if getattr(deps, "mode", "active") != "active" or getattr(deps, "fault", None) is not None or screen_at(raw, self.screen_level).flagged:
+        if not self.may_search_early(raw, deps):
             return
         self._early = [t for hook in self._hooks.get("screened", ()) if (t := hook(new_message)) is not None]
+
+    def may_search_early(self, raw: str, deps) -> bool:
+        """An active call with no fault, and words the in-process screen passes: work on them may start before the guard."""
+        return getattr(deps, "mode", "active") == "active" and getattr(deps, "fault", None) is None and not screen_at(raw, self.screen_level).flagged
 
     def _record_held(self, new_message) -> None:
         """A dropped turn (StopResponse) is not recorded by the framework: record it here. A collect step's answer in an active

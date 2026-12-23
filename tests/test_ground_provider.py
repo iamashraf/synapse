@@ -449,8 +449,8 @@ def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped(second
 
 
 def test_the_search_budget_is_inside_the_workers_timeout():
-    from synapse.workers import knowledge
-    assert gr.SEARCH_BUDGET_S <= knowledge.TIMEOUT - 0.2   # the reply's own hop and the trimming
+    from synapse.workers import knowledge_client
+    assert gr.SEARCH_BUDGET_S <= knowledge_client.TIMEOUT - 0.2   # the reply's own hop and the trimming
 
 
 # ---- routes ----

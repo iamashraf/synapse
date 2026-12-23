@@ -40,7 +40,7 @@ CODE: dict[str, tuple[object, str]] = {
     "filler_interval": (3.4, "the second waiting line, after the first has played"),
     "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long"),
     # knowledge
-    "knowledge_placement": ("prefetch", "the search runs in the turn hook, so the model's first request has the passages"),
+    "knowledge_placement": ("prefetch", "the search starts on the final transcript and the hook waits for it: the model's first request has the passages"),
     "knowledge_timeout": (6.5, "a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does"),
     "knowledge_retry_after": (0.2, "one retry, on a connect error only"),
     "prefetch_budget": (7.0, "a cap on both searches together; past it the caller hears the fixed line"),
@@ -97,7 +97,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, lines, live_transcript, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, knowledge_search, lines, live_transcript, output, pace, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -115,7 +115,7 @@ def current() -> dict[str, object]:
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,
         "filler_delay": s.filler_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
         "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge_client.TIMEOUT,
-        "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge.PREFETCH_BUDGET,
+        "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge_search.PREFETCH_BUDGET,
         "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
         "task_poll": flow_steps.TASK_POLL, "spoken_wait": flow_direct.SPOKEN_WAIT,
         "num_idle_processes": agent.server._num_idle_processes, "load_threshold": agent.server._load_threshold,

@@ -20,7 +20,7 @@ MIN_N, MIN_N90 = 30, 10  # a p95 under 30 turns, a p90 under 10, is the maximum:
 GAP_S = 0.4  # s of caller-side quiet that separates two loud runs
 NEAR_S = 0.4  # how far a caller onset may sit from the worker's answer start, offset-corrected, to be taken as it
 SKEW_S = 0.05  # a cross-clock leg below -SKEW_S means the clocks disagree
-STAGE_ORDER = ("input_lag", "eot_wait", "stt", "retrieval", "tool", "hook", "llm", "to_tts", "tts_ttfb", "tts_to_play", "other_speech", "to_caller")
+STAGE_ORDER = ("input_lag", "eot_wait", "stt", "retrieval", "tool", "hook", "hook_with_search", "llm", "to_tts", "tts_ttfb", "tts_to_play", "other_speech", "to_caller")
 MARKS = ("vad_end", "commit", "hook_end", "retr_start", "retr_end", "llm_req", "first_token", "tts_req", "tts_byte", "server_audio",
          "filler", "answer")
 
@@ -56,6 +56,10 @@ def _claim(out, used, name, s, e, lo, hi):
 
 def _first(spans, name):
     return next((x for x in spans if x["n"] == name), None)
+
+
+def _no_search_span(turn, spans):
+    return turn.get("class") == "knowledge" and _first(spans, "knowledge_search") is None
 
 
 def _token(x):
@@ -101,7 +105,7 @@ def _model_and_tts(spans, ans, srv0):
 
 def _marks(turn, parts):
     spans, llms, tts, byte = parts["spans"], parts["llms"], parts["tts"], parts["byte"]
-    know, hook, eot = (_first(spans, k) for k in ("knowledge", "turn_hook", "eot_wait"))
+    know, hook, eot = (_first(spans, k) for k in ("knowledge_search", "turn_hook", "eot_wait"))
     return {"vad_end": turn["vad_end"], "commit": eot["e"] if eot else None, "hook_end": hook["e"] if hook else None,
             "retr_start": know["s"] if know else None, "retr_end": know["e"] if know else None,
             "llm_req": llms[0]["s"] if llms else None, "first_token": _token(llms[0]) if llms else None,
@@ -116,14 +120,14 @@ def _stages(turn, parts):
     lo, hi = turn["vad_end"], (ans["s"] if ans else parts["srv0"])
     out, used = {}, []
     claim = lambda name, s, e: _claim(out, used, name, s, e, lo, hi)  # noqa: E731
-    for name, x in (("eot_wait", _first(spans, "eot_wait")), ("stt", _first(spans, "stt")), ("retrieval", _first(spans, "knowledge"))):
+    for name, x in (("eot_wait", _first(spans, "eot_wait")), ("stt", _first(spans, "stt")), ("retrieval", _first(spans, "knowledge_search"))):
         if x:
             claim(name, x["s"], x["e"])
     for x in spans:
         if x["n"].startswith("tool "):
             claim("tool", x["s"], x["e"])
-    if hook := _first(spans, "turn_hook"):
-        claim("hook", hook["s"], hook["e"])
+    if hook := _first(spans, "turn_hook"):  # a knowledge turn traced before the search had its own span: the search is in it
+        claim("hook_with_search" if _no_search_span(turn, spans) else "hook", hook["s"], hook["e"])
     for x in spans:  # every request's whole generation, but the feeder's: its text after the first token is the to_tts leg
         if x["n"] == "llm":
             token = _token(x)
@@ -164,7 +168,8 @@ def annotate(turn):
     rel = lambda v: None if v is None else round(v - t_stop, 3)  # noqa: E731
     skew = min(stages["input_lag"], stages["to_caller"]) < -SKEW_S
     turn["wf"] = {"t_stop": t_stop, "marks": {k: rel(v) for k, v in _marks(turn, parts).items()}, "stages": stages, "residual": residual,
-                  "answer_src": src, "skew": skew,
+                  "answer_src": src, "skew": skew, "no_search_span": _no_search_span(turn, spans),
+                  "search": (s := _first(spans, "knowledge_search")) and s["a"].get("search_from"),
                   "no_token": parts["feeder"] is not None and _token(parts["feeder"]) is None}
     turn["answer_start"], turn["filler_start"], turn["residual"] = rel(answer), rel(parts["fill"] and turn["t_first"]), residual
 
@@ -203,6 +208,10 @@ def section(res):
     if skewed:
         L.append(f"WARNING: Clock skew suspected in {len(skewed)} of {len(turns)} turns (a cross-clock leg is negative, marked skew below): "
                  "input_lag and to_caller are unreliable alone, their sum is not.")
+    if unsplit := [t for t in turns if t["wf"].get("no_search_span")]:
+        know = sum(t.get("class") == "knowledge" for t in turns)
+        L.append(f"WARNING: {len(unsplit)} of {know} knowledge turns have no search span (traced before knowledge_search, marked "
+                 "no-search-span below): their search is inside hook_with_search, so retrieval and hook do not compare with runs that have it.")
     if no_token := [t for t in turns if t["wf"]["no_token"]]:
         L.append(f"WARNING: answering model request had no first_token_s in {len(no_token)} of {len(turns)} turns: its TTS stages are skipped.")
     L += ["Seconds from the caller's last sample. e2e_client = first loud audio (a filler counts). answer_start = first audio after the "
@@ -222,6 +231,7 @@ def section(res):
     for t in turns:
         w = t["wf"]
         cells = ["-" if w["marks"][k] is None else f"{w['marks'][k]:.2f}" for k in MARKS]
-        src = (w["answer_src"] or "-") + (" skew" if w["skew"] else "")
+        src = (w["answer_src"] or "-") + (" skew" if w["skew"] else "") + (" no-search-span" if w.get("no_search_span") else "") \
+            + (f" search:{w['search']}" if w.get("search") else "")
         L.append(f"| {t.get('call')}/{t.get('turn')} | {t.get('class')} | {w['t_stop']:.3f} | " + " | ".join(cells) + f" | {src} | {w['residual']:.2f} |")
     return "\n".join(L) + "\n"

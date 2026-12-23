@@ -233,7 +233,7 @@ SPAN_KEYS = frozenset({
     "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
-    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status",
+    "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.search_from",
     # Langfuse's trace and release labels (trace_labels, call_tags, set_call): checked here too, so a wrong value is withheld
     RELEASE_KEY, ENVIRONMENT_KEY, TAGS_KEY, TRACE_NAME_KEY})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",
@@ -264,8 +264,10 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.guard.slot.decision": re.compile(r"pass|blocked:[a-z_]{1,32}"), "synapse.guard.slot.policy_version": re.compile(r"v[0-9]{3}"),
           # an observer's closed reading (control.engine: a label, risk, verdict, action or review score) and its error code
           "synapse.observer.value": re.compile(r"[a-z0-9_]{1,32}"), "synapse.observer.error": _NAME,
-          # a knowledge reply's status code (workers.knowledge._record)
+          # a knowledge reply's status code (workers.knowledge_record._record)
           "synapse.knowledge.status": re.compile(r"[a-z_]{1,32}"),
+          # where a knowledge search started (workers.knowledge_search.prefetch): the final transcript, the commit, the turn, the reply
+          "synapse.knowledge.search_from": re.compile(r"transcript|commit|turn|reply"),
           # a commit (short or full; one with a letter, so a run of digits is never exported) or "unknown"; a closed environment
           RELEASE_KEY: re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{7,40}|unknown"), ENVIRONMENT_KEY: re.compile(r"stack|demo|test"),
           TRACE_NAME_KEY: re.compile(r"call|chat")}

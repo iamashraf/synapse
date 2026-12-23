@@ -63,7 +63,7 @@ def test_check_still_releases_a_registered_id():
 
 
 def test_checks_for_maps_source_to_the_citation_check():
-    from synapse.workers.knowledge import checks_for
+    from synapse.workers.knowledge_record import checks_for
     assert checks_for("replaced", ["source"], [], False)["citation"] == "fail"
 
 

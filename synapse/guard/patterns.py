@@ -3,7 +3,7 @@ and the trace exporter reuse)."""
 import re
 
 DIGIT_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-_WORD = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_WORD = r"(?:zero|oh|nought|nil|one|two|three|four|five|six|seven|eight|nine)"
 
 PIN = re.compile(r"(?i)(\b(?:pin|passcode)\b[^\d\n]{0,15})\d{4,6}\b")
 # 8 to 19 digits, spaces or dashes between. An ISO date (2026-11-13) is never part of a match: not at its start, and not

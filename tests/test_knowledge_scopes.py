@@ -107,7 +107,7 @@ def test_the_call_state_agent_picks_the_settings_and_the_label(tmp_path, fake):
 def test_a_header_never_chooses_the_scope_the_route_or_a_label(tmp_path, fake, second):
     """Call state names no agent: the X-Synapse-Agent claim must not pick settings, a route or a label."""
     path = Path(grounding(tmp_path, fake, second))   # p0 is the default route's primary
-    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nscope = ["cards"]\nprimary = "p1"\n\n[[route]]', 1))
+    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nname = "cards"\nscope = ["cards"]\nprimary = "p1"\n\n[[route]]\nname = "default"', 1))
     c = TestClient(create_app(from_file(path), count_words, callstate=AgentState(), settings={"cards": RetrievalSettings(top_k=1)}))
     got = c.post("/search", json={"call_id": "u", "query": "lost card complaint rate loans", "tier": "unverified"},
                  headers={**auth("u"), "X-Synapse-Agent": "cards"}).json()

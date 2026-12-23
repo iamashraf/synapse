@@ -22,10 +22,22 @@ MAX_ANSWER_BYTES = 65536
 RECORD_TIMEOUT = 2.0
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 NOT_IN_CONTEXT = "not_in_context"
+PAST_DETAIL = "past edition could not be retrieved"   # the service's 503 for a past-period ask no provider could answer (knowledge/app.py)
 
 
 class KnowledgeUnavailable(Exception):
     pass
+
+
+class PastUnavailable(KnowledgeUnavailable):
+    """The service could not read the past edition the caller asked about. Not "there is no such edition": the caller is told it could not be retrieved."""
+
+
+def _is_past_refusal(r: httpx.Response) -> bool:
+    try:
+        return len(r.content) <= MAX_ANSWER_BYTES and r.json().get("detail") == PAST_DETAIL
+    except (ValueError, AttributeError):
+        return False
 
 
 class KnowledgeClient:
@@ -84,6 +96,8 @@ class KnowledgeClient:
         if r.status_code == 422:
             raise ValueError("the knowledge service refused the request")
         if r.status_code != 200 or len(r.content) > MAX_ANSWER_BYTES:
+            if r.status_code == 503 and _is_past_refusal(r):
+                raise PastUnavailable("status 503")
             raise KnowledgeUnavailable(f"status {r.status_code}")
         try:
             data = r.json()

@@ -72,3 +72,13 @@ def test_the_text_of_a_replaced_edition_is_approved_text_and_a_plain_withdrawal_
     lookup = ApprovedTexts(h.store)
     assert lookup("manual-v1") is not None and "restart the worker" in lookup("manual-v1").text.lower()
     assert lookup("note-v1") is None and lookup("manual-v2") is not None
+
+
+def test_the_list_marks_a_replaced_edition_superseded_and_a_plain_withdrawal_not(h):
+    h.approve("manual-v1")
+    h.approve("manual-v2")
+    h.withdraw("manual-v1", edition="manual-v2")
+    h.approve("note-v1")
+    h.withdraw("note-v1")
+    rows = {r["id"]: r for r in h.store.list()}
+    assert rows["manual-v1"]["superseded"] is True and "superseded" not in rows["note-v1"] and "superseded" not in rows["manual-v2"]

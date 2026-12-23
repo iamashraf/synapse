@@ -31,6 +31,16 @@ def test_client_maps_failures(reply, exc):
         asyncio.run(go())
 
 
+def test_a_503_with_the_past_detail_is_a_past_refusal_and_any_other_503_is_not():
+    past = httpx.Response(503, json={"detail": knowledge_client.PAST_DETAIL})
+    with pytest.raises(knowledge_client.PastUnavailable):
+        asyncio.run(KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=mock(past)).search("fees"))
+    for other in (httpx.Response(503, json={"detail": "search unavailable"}), httpx.Response(503, text="x")):
+        with pytest.raises(KnowledgeUnavailable) as e:
+            asyncio.run(KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=mock(other)).search("fees"))
+        assert not isinstance(e.value, knowledge_client.PastUnavailable)
+
+
 def test_client_takes_every_passage_the_top_k_setting_allows():
     """top_k is settable up to MAX_TOP_K on the Answer search page: the client must not call that answer bad."""
     reply = httpx.Response(200, json={"status": "ok", "passages": [SWIFT_P] * MAX_TOP_K})

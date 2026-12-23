@@ -83,12 +83,12 @@ def test_an_edition_this_provider_already_tombstoned_stays_a_tombstoning_edition
     assert p.actions == [] and not p.wants["runbook-v2"].doc.keep_superseded and "runbook-v2" in p.synced
 
 
-def test_a_new_edition_with_fewer_readers_than_the_old_one_is_not_retained_and_the_old_one_is_withdrawn():
+def test_a_new_edition_with_fewer_readers_than_the_old_one_is_not_retained_and_the_old_one_is_left_for_a_person():
     narrow = replace(V2, labels=("verified",))   # the old edition is public: a public caller would still read it (E18)
     wants = {"runbook-v1": Want("runbook-v1", "delete", superseded_by="runbook-v2", labels=("public",)), "runbook-v2": Want("runbook-v2", "put", narrow)}
     p = plan(wants, set(wants), {"runbook-v1": old(), "runbook-v2": held(replace(narrow, supersedes=()))}, True)
     assert not p.wants["runbook-v2"].doc.keep_superseded and p.wants["runbook-v2"].doc.supersedes == ()
-    assert p.actions == [Action("runbook-v1", "delete", None, "not_withdrawn")]   # erased as without retain, never kept
+    assert p.actions == [] and p.conflicts == {"runbook-v1": "retain_labels_narrowed"}   # never a delete, never a tombstone
 
 
 def test_a_new_edition_with_the_same_readers_is_retained():

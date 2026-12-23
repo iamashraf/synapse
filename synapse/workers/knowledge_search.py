@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import time
-from datetime import date
 
 from livekit.agents import RunContext, function_tool, llm
 
@@ -24,6 +23,7 @@ from synapse.knowledge.answers import (
     select_current,
     worth_searching,
 )
+from synapse.knowledge.pastrange import utc_today
 from synapse.knowledge.quote import Formatted
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, timed_tool
@@ -33,6 +33,7 @@ from synapse.workers.knowledge_client import (
     TIMEOUT,
     KnowledgeClient,
     KnowledgeUnavailable,
+    PastUnavailable,
 )
 from synapse.workers.knowledge_spec import Speculation, Started
 
@@ -50,6 +51,7 @@ class Searching:
         self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
         self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests,
                                  lambda raw: whole_enough(raw, call_vocab(self.session.userdata)))
+        self._past_down = False  # the service said a past edition could not be retrieved: the down line says so, never that there is none
         self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
 
     async def prefetch(self, text: str, filler: bool = True, early: tuple[asyncio.Task, float, str] | None = None) -> Formatted | str:
@@ -69,6 +71,7 @@ class Searching:
                 bodies, ended = await (early[0] if early else self._search(deps.knowledge, text))
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
+            self._past_down = isinstance(e, PastUnavailable)
             return UNAVAILABLE
         finally:
             if filler:
@@ -78,7 +81,7 @@ class Searching:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        current = select_current(body["passages"], asks_about_past(self._asked or text, date.today()))
+        current = select_current(body["passages"], asks_about_past(self._asked or text, utc_today()))
         cap = getattr(getattr(self.agent, "pinned", None), "max_passages", None)  # the guardrail's cap, over the service's top_k
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
@@ -228,10 +231,10 @@ class Searching:
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             if isinstance(e, KnowledgeUnavailable):
-                self._refusal = lines.KNOWLEDGE_DOWN
+                self._refusal = lines.PAST_DOWN if isinstance(e, PastUnavailable) else lines.KNOWLEDGE_DOWN
         if body is None:
             audited("error", "tool_unavailable")
         else:
             audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
-        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
+        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, utc_today()))

@@ -188,7 +188,7 @@ export default function DocumentDetailScreen() {
   return (
     <div className="dc">
       {d ? (
-        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} supersededBy={d.superseded_by} /><AudiencePill audience={d.audience} /></>}>
+        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} superseded={d.superseded_by !== null} /><AudiencePill audience={d.audience} /></>}>
           <UntrustedText text={d.title} />
         </PageHeader>
       ) : !query.isError && back}

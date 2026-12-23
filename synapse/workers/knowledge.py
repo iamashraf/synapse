@@ -160,7 +160,7 @@ class Grounding(Searching, Recording, Offering):
 
     def _say_fixed(self, result: str) -> str:
         if result == UNAVAILABLE:
-            self._refusal = lines.KNOWLEDGE_DOWN
+            self._refusal = lines.PAST_DOWN if self._past_down else lines.KNOWLEDGE_DOWN
         return self._refusal_line()
 
     def _model_decides(self, result) -> bool:
@@ -181,6 +181,7 @@ class Grounding(Searching, Recording, Offering):
         self._flush_soon()
         self._reset_draft()
         self._refusal, self._searches, self._model_calls, self._fillers = lines.knowledge_refusal(), 0, 0, 0
+        self._past_down = False
         self._answering = answering
         if answering:
             self._prefetched = {"id": new_message.id, "texts": {raw, new_message.text_content or ""}, "result": None}

@@ -7,7 +7,7 @@ import logging
 import math
 import time
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
@@ -15,6 +15,7 @@ from opentelemetry import trace
 from synapse.guard import KEEP_MAX, mask_display, public_numbers
 from synapse.knowledge.answerlog import SERVED_LABEL
 from synapse.knowledge.answers import asks_about_past
+from synapse.knowledge.pastrange import utc_today
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.workers.base import CallDeps
 from synapse.workers.knowledge_offer import _is_no, _is_yes
@@ -164,7 +165,7 @@ class Recording:
         if (turns := getattr(getattr(deps, "evidence", None), "turns", None)) is not None:
             turns.knowledge(status, total_ms / 1000)
         modelled = status in ("cited", "replaced", "partial")
-        past = asks_about_past(self._asked, date.today())
+        past = asks_about_past(self._asked, utc_today())
         shown = list(shown)[:6] if modelled else []
         checks = checks_for(status, failures, shown, past)
         question = mask_display(self._asked)[:300]

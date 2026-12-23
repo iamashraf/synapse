@@ -14,7 +14,7 @@ it('the Withdrawn pill has its own icon, not the lock of the Everyone pill', () 
 });
 
 it('a withdrawn document a newer edition replaced reads Superseded, and a plain withdrawal reads Withdrawn', () => {
-  expect(render(<StatusPill status="withdrawn" supersededBy="runbook-v2" />).container.textContent).toBe('Superseded');
+  expect(render(<StatusPill status="withdrawn" superseded />).container.textContent).toBe('Superseded');
   expect(render(<StatusPill status="withdrawn" />).container.textContent).toBe('Withdrawn');
 });
 

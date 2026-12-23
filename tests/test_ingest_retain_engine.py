@@ -5,7 +5,7 @@ import pytest
 from ingest_fakes import IngestFake
 from ingest_harness import Harness
 
-from synapse.knowledge.sync.outbox import SYNCED
+from synapse.knowledge.sync.outbox import CONFLICT, SYNCED
 
 RETAIN = {"supports": {"ingest": True, "ingest_async": False, "include_superseded": True, "supersedes_mode": "retain"}}
 
@@ -43,6 +43,20 @@ def test_the_new_edition_goes_plain_first_then_with_its_history_and_the_old_one_
     h.tick()   # the next pass sees the old edition linked, and marks it in step
     assert h.row("runbook-v1").state == SYNCED and h.engine.status()["runbook-v1"].state == "synced"
     assert not any(c[0] == "DELETE" for c in fake.calls())
+
+
+def test_a_successor_with_fewer_readers_deletes_and_tombstones_nothing_and_the_old_edition_is_a_conflict(h, fake):
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", aud="verified", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    h.commit(["runbook-v1", "runbook-v2"])
+    h.tick()
+    assert not any(c[0] == "DELETE" for c in fake.calls()) and not fake.tombstones
+    assert "runbook-v1" in fake.docs and "superseded_by" not in fake.docs["runbook-v1"]   # exactly as it was
+    assert "supersedes" not in json.loads(fake.calls("PUT", "/v1/documents/runbook-v2")[-1][3])   # no retain PUT
+    assert h.row("runbook-v1").state == CONFLICT and h.row("runbook-v1").code == "retain_labels_narrowed"
+    assert h.engine.status()["runbook-v1"].state == "failed"
 
 
 def test_a_provider_that_does_not_retain_still_tombstones_the_old_edition(tmp_path):

@@ -330,7 +330,7 @@ A new edition can replace an old one in two ways. A provider that declares `supp
 
 **The route.** For a past ask the first provider that keeps history is asked first. A provider that keeps none answers only with an old edition it leaked, never with today's text as if it were the past. If no provider answers, `/search` is a 503 `past edition could not be retrieved`, never a none, with a note of the earliest edition on file when the period precedes it. An old edition's text starts with `[Old edition, in force from <date> until <date>. Say this period when you use it.]`.
 
-**Labels.** A new edition whose labels are not a subset of a replaced edition's is not retained (the provider would answer 422 for good). The old edition is withdrawn as without retain, and the log says `retain_labels_narrowed`.
+**Labels.** A new edition whose labels are not a subset of a replaced edition's is not retained (the provider would answer 422 for good). Nothing is deleted: no retain PUT is sent, the old edition stays exactly as the provider holds it, and its status is a conflict (`retain_labels_narrowed`) for a person to decide.
 
 A default ask never gets an old edition: the provider's `superseded_by`, or the host's own superseded set, fails it. A 503 whose body is `overloaded` is deferred, not failed. The router falls through, the provider is skipped until its `Retry-After` (whole seconds, at most 300), and its breaker is not touched.
 

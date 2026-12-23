@@ -7,7 +7,7 @@ const sync = object({ state: literal('synced', 'pending', 'failed', 'read_only',
 export type ProviderSync = ReturnType<typeof providerSync>;
 
 const item = {
-  id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, tags: arrayOf(str), sync,
+  id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, superseded: optional(bool), tags: arrayOf(str), sync,
 };
 const detail = { ...item, approved_by: str, sections: num, preview: str, withdrawn_by: nullable(str), withdrawn_at: nullable(str), superseded_by: nullable(str) };
 const reconciler = optional(recordOf(literal('ok', 'incomplete', 'unreachable', 'starting')));

@@ -58,6 +58,7 @@ class Item(BaseModel):
     sha256: safe(r"[0-9a-f]{64}")
     status: Literal["draft", "approved", "withdrawn"]
     builtin: bool
+    superseded: bool = False   # a withdrawn document a newer edition replaced: the list reads Superseded, not Withdrawn
     tags: list[Tag] = Field([], max_length=len(TAGS))
     sync: Sync = Field(default_factory=Sync)
 

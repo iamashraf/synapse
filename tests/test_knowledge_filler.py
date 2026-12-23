@@ -124,3 +124,26 @@ def test_a_prefetch_past_its_budget_says_the_fixed_down_line(tmp_path, monkeypat
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.8), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
     assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN + " " + lines.HUMAN_OFFER and h.llm.requests == []
+
+
+class PastRefusedKnowledge(FakeKnowledge):
+    """A knowledge service that answers a search with its past-period refusal (503, the detail the worker reads)."""
+
+    def handle(self, request):
+        return httpx.Response(503, json={"detail": knowledge_client.PAST_DETAIL, "note": "The earliest edition on file is in force from 2025-01-01."})
+
+
+def test_a_past_edition_the_service_could_not_retrieve_says_so_and_offers_a_person_never_that_it_does_not_exist(tmp_path):
+    h = kharness(tmp_path, knowledge=PastRefusedKnowledge({Q: SWIFT}), responses=[say(Q, ANSWER)])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == lines.PAST_DOWN + " " + lines.HUMAN_OFFER and h.llm.requests == []
+    assert "not have" not in lines.PAST_DOWN and "no such" not in lines.PAST_DOWN
+
+
+def test_a_plain_503_still_says_the_ordinary_down_line(tmp_path):
+    class Down(FakeKnowledge):
+        def handle(self, request):
+            return httpx.Response(503, json={"detail": "search unavailable"})
+    h = kharness(tmp_path, knowledge=Down({Q: SWIFT}), responses=[say(Q, ANSWER)])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN + " " + lines.HUMAN_OFFER

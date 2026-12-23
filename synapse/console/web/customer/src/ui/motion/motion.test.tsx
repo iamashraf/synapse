@@ -5,15 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Composer } from '../../features/chat/Composer';
 import { Log } from '../../features/chat/Log';
 import { initial } from '../../state/machine';
-import { ExpandSearch } from './ExpandSearch';
-import { HelpfulHeart } from './HelpfulHeart';
 import { HOLD_MS, HoldConfirm } from './HoldConfirm';
 import { useFinePointer, useReducedMotion } from './media';
-import { OriginPopover } from './OriginPopover';
 import { MAGNET_MAX_REM, TILT_MAX_DEG, useMagnet, useTilt } from './pointerFx';
 import { ProgressButton } from './ProgressButton';
-import { Switch } from './Switch';
 import css from './motion.css?raw';
+import tokens from '../../styles/tokens.css?raw';
 
 type Listener = () => void;
 /** matchMedia that answers from a table and lets a test flip a query and tell the listeners. */
@@ -35,7 +32,7 @@ const rect = (el: Element, r: { left: number; top: number; width: number; height
   el.getBoundingClientRect = () => ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top, toJSON: () => r });
 };
 
-beforeEach(() => { vi.unstubAllGlobals(); });
+beforeEach(() => { vi.unstubAllGlobals(); vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('media hooks', () => {
@@ -56,43 +53,49 @@ describe('media hooks', () => {
 
 describe('button to progress', () => {
   const order = ['sending', 'delivered', 'answered'] as const;
-  const labels = { idle: 'Send', sending: 'Sending', delivered: 'Delivered', answered: 'Answered' };
-  it('shows the real phase: label, bar segments, busy and one polite line', () => {
-    const { rerender } = render(<ProgressButton phase="idle" order={order} labels={labels} />);
+  const stages = { sending: 'Sending', delivered: 'Sent' };
+  it('keeps one stable name; the stage is a bar and one polite line, silent once answered', () => {
+    const { rerender } = render(<ProgressButton phase="idle" order={order} label="Send" stages={stages} />);
     const button = screen.getByRole('button', { name: 'Send' });
     expect(button.querySelectorAll('.pbar i.on')).toHaveLength(0);
-    rerender(<ProgressButton phase="sending" order={order} labels={labels} />);
-    expect(screen.getByRole('button', { name: 'Sending' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    rerender(<ProgressButton phase="sending" order={order} label="Send" stages={stages} />);
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Sending');
-    rerender(<ProgressButton phase="answered" order={order} labels={labels} />);
-    const done = screen.getByRole('button', { name: 'Answered' });
+    rerender(<ProgressButton phase="answered" order={order} label="Send" stages={stages} />);
+    const done = screen.getByRole('button', { name: 'Send' });
     expect(done.querySelectorAll('.pbar i.on')).toHaveLength(3);
     expect(done.hasAttribute('aria-busy')).toBe(false);
+    expect(screen.getByRole('status')).toHaveTextContent('');
   });
 });
 
 describe('the composer send button', () => {
-  it('goes Sending, Delivered, Answered from real events, and back to Send when the send fails', async () => {
+  it('keeps the name Send while it goes Sending, Sent, answered from real events, and back when the send fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     media(mouse);
     let finish: (ok: boolean) => void = () => undefined;
     const onSend = vi.fn(() => new Promise<boolean>((res) => { finish = res; }));
     const { rerender } = render(<Composer chips={false} replies={0} onSend={onSend} />);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const send = () => screen.getByRole('button', { name: 'Send' });
     await user.type(screen.getByLabelText('Message'), 'hello');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByRole('button', { name: 'Sending' })).toBeTruthy();
+    await user.click(send());
+    expect(send()).toHaveAttribute('data-phase', 'sending');
+    expect(screen.getByRole('status')).toHaveTextContent('Sending');
     await act(async () => { finish(true); await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: 'Delivered' })).toBeTruthy();
+    expect(send()).toHaveAttribute('data-phase', 'delivered');
+    expect(screen.getByRole('status')).toHaveTextContent('Sent');
     rerender(<Composer chips={false} replies={1} onSend={onSend} />);
-    expect(screen.getByRole('button', { name: 'Answered' })).toBeTruthy();
+    expect(send()).toHaveAttribute('data-phase', 'answered');
+    expect(screen.getByRole('status')).toHaveTextContent('');
     act(() => { vi.advanceTimersByTime(4000); });
-    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(send()).toHaveAttribute('data-phase', 'idle');
 
     await user.type(screen.getByLabelText('Message'), 'again');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(send());
     await act(async () => { finish(false); await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(send()).toHaveAttribute('data-phase', 'idle');
     expect(screen.getByLabelText<HTMLInputElement>('Message').value).toBe('again');
   });
 });
@@ -141,102 +144,15 @@ describe('hold to confirm', () => {
     act(() => { vi.advanceTimersByTime(HOLD_MS); });
     expect(onConfirm).toHaveBeenCalledOnce();
   });
-  it('confirms at once on one press with reduced motion', async () => {
+  it('is not drawn with reduced motion: End chat beside it is the one press', () => {
     media({ [REDUCED]: true });
-    const { onConfirm, button } = setup();
-    await userEvent.setup().click(button);
-    expect(onConfirm).toHaveBeenCalledOnce();
+    render(<HoldConfirm onConfirm={vi.fn()} hint="Hold for a second">Hold to end</HoldConfirm>);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText('Hold for a second')).toBeNull();
   });
   it('names its hint for screen readers', () => {
     const { button } = setup();
     expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')).toHaveTextContent('Hold for a second');
-  });
-});
-
-describe('switch', () => {
-  it('is a labelled switch that toggles by click, Space and Enter', async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    const { rerender } = render(<Switch checked={false} onChange={onChange}>Captions</Switch>);
-    const sw = screen.getByRole('switch', { name: 'Captions' });
-    expect(sw).toHaveAttribute('aria-checked', 'false');
-    await user.click(sw);
-    expect(onChange).toHaveBeenLastCalledWith(true);
-    sw.focus();
-    await user.keyboard(' ');
-    await user.keyboard('{Enter}');
-    expect(onChange).toHaveBeenCalledTimes(3);
-    rerender(<Switch checked onChange={onChange}>Captions</Switch>);
-    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-  });
-});
-
-describe('origin-aware popover', () => {
-  it('opens from its button, sets the origin from the button, and closes on Escape with focus back', async () => {
-    const user = userEvent.setup();
-    render(<OriginPopover label="Line menu"><p>Inside</p></OriginPopover>);
-    const button = screen.getByRole('button', { name: 'Line menu' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) { return (this.classList.contains('pop') ? { left: 100, top: 140, width: 200, height: 100 } : { left: 100, top: 100, width: 100, height: 40 }) as DOMRect; });
-    await user.click(button);
-    spy.mockRestore();
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    const pop = screen.getByRole('group', { name: 'Line menu' });
-    expect(pop.style.getPropertyValue('--origin')).toBe('25% 0%');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('group')).toBeNull();
-    expect(document.activeElement).toBe(button);
-  });
-  it('closes on a press outside', async () => {
-    const user = userEvent.setup();
-    render(<><OriginPopover label="Line menu"><p>Inside</p></OriginPopover><p>Elsewhere</p></>);
-    await user.click(screen.getByRole('button', { name: 'Line menu' }));
-    await user.click(screen.getByText('Inside'));
-    expect(screen.getByRole('group')).toBeTruthy();
-    await user.click(screen.getByText('Elsewhere'));
-    expect(screen.queryByRole('group')).toBeNull();
-  });
-});
-
-describe('search expand', () => {
-  it('opens from a labelled button, filters, and Escape clears, closes and returns focus', async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    const { rerender } = render(<ExpandSearch label="Filter lines" value="" onChange={onChange} />);
-    expect(screen.getByRole('button', { name: 'Filter lines' })).toHaveAttribute('aria-expanded', 'false');
-    await user.click(screen.getByRole('button', { name: 'Filter lines' }));
-    const box = screen.getByRole('searchbox', { name: 'Filter lines' });
-    expect(document.activeElement).toBe(box);
-    await user.type(box, 'c');
-    expect(onChange).toHaveBeenLastCalledWith('c');
-    rerender(<ExpandSearch label="Filter lines" value="c" onChange={onChange} />);
-    await user.keyboard('{Escape}');
-    expect(onChange).toHaveBeenLastCalledWith('');
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter lines' }));
-  });
-  it('stays open while it holds text', () => {
-    render(<ExpandSearch label="Filter lines" value="card" onChange={() => undefined} />);
-    expect(screen.getByRole('searchbox')).toBeTruthy();
-  });
-});
-
-describe('liquid heart', () => {
-  it('toggles aria-pressed, keeps its name, and reports the change', async () => {
-    const onChange = vi.fn();
-    render(<HelpfulHeart label="Helpful" onChange={onChange} />);
-    const heart = screen.getByRole('button', { name: 'Helpful' });
-    expect(heart).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.setup().click(heart);
-    expect(heart).toHaveAttribute('aria-pressed', 'true');
-    expect(onChange).toHaveBeenLastCalledWith(true);
-    fireEvent.click(heart);
-    expect(heart).toHaveAttribute('aria-pressed', 'false');
-  });
-  it('gives each heart its own clip path', () => {
-    render(<><HelpfulHeart label="Helpful" /><HelpfulHeart label="Helpful" /></>);
-    const ids = [...document.querySelectorAll('clipPath')].map((c) => c.id);
-    expect(new Set(ids).size).toBe(2);
   });
 });
 
@@ -323,13 +239,13 @@ describe('skeleton handoff in the log', () => {
     expect(screen.getByText('Second').closest('.msg')?.className).toContain('enter');
     expect(screen.getByText('First').closest('.msg')?.className).not.toContain('enter');
   });
-  it('puts the heart on assistant answers only', () => {
+  it('puts no feedback button on any answer: nothing is saved, so nothing is offered', () => {
     const items = [
       { id: 'a', from: 'assistant' as const, text: 'Answer', secret: false }, { id: 'b', from: 'you' as const, text: 'Question', secret: false },
-      { id: 'c', from: 'agent' as const, text: 'Person', secret: false }, { id: 'd', from: 'assistant' as const, text: 'Cut', secret: false, truncated: true },
     ];
     render(<Log state={log({ items })} />);
-    expect(screen.getAllByRole('button', { name: 'Helpful' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Helpful' })).toBeNull();
+    expect(document.querySelector('.heart')).toBeNull();
   });
 });
 
@@ -337,8 +253,15 @@ describe('the motion stylesheet', () => {
   it('has one reduced-motion block', () => {
     expect(css.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1);
   });
-  it('keeps the hold token equal to the hold time in code', () => {
-    expect(css).toContain(`--dur-hold: ${String(HOLD_MS)}ms`);
+  it('keeps the hold token, in tokens.css, equal to the hold time in code', () => {
+    expect(tokens).toContain(`--dur-hold: ${String(HOLD_MS)}ms`);
+    expect(css).not.toMatch(/^\s*--[\w-]+\s*:/m);
+  });
+  it('keeps the selected tab visible in forced colours', () => {
+    expect(css).toMatch(/@media \(forced-colors: active\)\s*\{[^}]*\.tabs button\[aria-selected=true\]\s*\{[^}]*border-bottom-color:\s*Highlight/);
+  });
+  it('has no rule left for removed controls', () => {
+    expect(css).not.toMatch(/\.(heart|switch|pop|popwrap|xfield|xsearch)\b/);
   });
   it('uses no px except a hairline', () => {
     expect([...css.matchAll(/(?<![\w.-])(\d*\.?\d+)px\b/g)].filter((m) => Number(m[1]) > 1)).toEqual([]);

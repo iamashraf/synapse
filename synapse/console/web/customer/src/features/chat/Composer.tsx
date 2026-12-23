@@ -8,7 +8,7 @@ const ORDER = ['sending', 'delivered', 'answered'] as const;
 /** How long Delivered or Answered stays on the button before it goes back to Send. */
 const SHOW_MS = 4000;
 
-/** `replies` counts the answers so far: when it rises after a send, the question was answered. */
+/** `replies` counts the assistant and agent lines so far. When it rises after a send the bar fills its last segment; any reply counts, not only one to this message. */
 export function Composer({ chips, replies, onSend }: { chips: boolean; replies: number; onSend: (text: string) => Promise<boolean> }) {
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -43,7 +43,7 @@ export function Composer({ chips, replies, onSend }: { chips: boolean; replies: 
       <label htmlFor="msg">{t('f_msg')}</label>
       <div className="f">
         <input ref={input} className="in" id="msg" autoComplete="off" placeholder={t('f_ph')} aria-describedby="msg-h" />
-        <ProgressButton ref={button} phase={phase} order={ORDER} icon="send" labels={{ idle: t('f_send'), sending: t('f_sending'), delivered: t('f_delivered'), answered: t('f_answered') }} />
+        <ProgressButton ref={button} phase={phase} order={ORDER} icon="send" label={t('f_send')} stages={{ sending: t('f_sending'), delivered: t('f_sent_stage') }} />
       </div>
       <span className="hint" id="msg-h">{t('f_secure_note')}</span>
     </form>

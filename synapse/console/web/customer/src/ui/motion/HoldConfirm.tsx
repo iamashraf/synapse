@@ -6,8 +6,8 @@ export const HOLD_MS = 900;
 
 /**
  * A second, slower way to confirm. Hold the button (pointer, Enter or Space) until the fill completes. It sits beside
- * the plain confirm button, which stays on the page for anyone who cannot hold. With reduced motion there is no
- * hold: one press confirms. Letting go, leaving the button or pressing Escape cancels.
+ * the plain confirm button, which stays on the page for anyone who cannot hold. With reduced motion it is not drawn at all
+ * (a hold is a timed effort, and the plain button beside it already ends the chat in one press). Letting go, leaving the button or pressing Escape cancels.
  */
 export function HoldConfirm({ onConfirm, hint, children }: { onConfirm: () => void; hint: string; children: ReactNode }) {
   const reduced = useReducedMotion();
@@ -26,6 +26,7 @@ export function HoldConfirm({ onConfirm, hint, children }: { onConfirm: () => vo
     timer.current = setTimeout(() => { done.current = true; cancel(); onConfirm(); }, HOLD_MS);
   };
   useEffect(() => cancel, []);
+  if (reduced) return null;
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Escape') { cancel(); return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -36,9 +37,8 @@ export function HoldConfirm({ onConfirm, hint, children }: { onConfirm: () => vo
     <>
       <button
         type="button" className={`btn end hold${holding ? ' holding' : ''}`} aria-describedby={hintId}
-        onPointerDown={(e) => { if (e.button === 0 && !reduced) start(); }} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => { e.preventDefault(); }}
-        onKeyDown={reduced ? undefined : (e) => { key(e, true); }} onKeyUp={reduced ? undefined : (e) => { key(e, false); }} onBlur={cancel}
-        onClick={reduced ? () => { onConfirm(); } : undefined}
+        onPointerDown={(e) => { if (e.button === 0) start(); }} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => { e.preventDefault(); }}
+        onKeyDown={(e) => { key(e, true); }} onKeyUp={(e) => { key(e, false); }} onBlur={cancel}
       >
         <span className="holdfill" aria-hidden="true" />
         <span className="holdtext">{children}</span>

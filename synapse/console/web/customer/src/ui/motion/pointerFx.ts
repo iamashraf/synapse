@@ -21,7 +21,9 @@ export function useMagnet(ref: RefObject<HTMLElement | null>): void {
     const el = ref.current;
     if (!el || !fine || reduced) return undefined;
     const reset = () => { el.style.removeProperty('--mx'); el.style.removeProperty('--my'); };
-    const move = (e: PointerEvent) => {
+    let frame = 0;
+    let at: PointerEvent | null = null;
+    const paint = (e: PointerEvent) => {
       if (el.getAttribute('aria-disabled') === 'true') { reset(); return; }
       const r = el.getBoundingClientRect();
       const dx = e.clientX - (r.left + r.width / 2);
@@ -31,9 +33,14 @@ export function useMagnet(ref: RefObject<HTMLElement | null>): void {
       el.style.setProperty('--mx', `${String(clamp(dx / 8 / remPx(), MAGNET_MAX_REM))}rem`);
       el.style.setProperty('--my', `${String(clamp(dy / 8 / remPx(), MAGNET_MAX_REM))}rem`);
     };
+    // One layout read per frame, not per pointer event.
+    const move = (e: PointerEvent) => {
+      at = e;
+      if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; if (at) paint(at); });
+    };
     window.addEventListener('pointermove', move);
     document.addEventListener('pointerleave', reset);
-    return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); reset(); };
+    return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); cancelAnimationFrame(frame); reset(); };
   }, [ref, fine, reduced]);
 }
 

@@ -15,7 +15,7 @@ const HELP = { id: 'f_id_h', dob: 'f_dob_h', code: 'f_code_h' } as const;
  * callback and the input is cleared. It is never in state, the DOM text, a log or a URL.
  * With onVoice the caller can speak the answer instead: the clip goes to the callback once and is not kept.
  */
-export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKind; note: State['secretNote']; onSubmit: (value: string) => void; onVoice?: (clip: ArrayBuffer) => void }) {
+export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKind; note: State['secretNote']; onSubmit: (value: string) => Promise<boolean>; onVoice?: (clip: ArrayBuffer) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [tooShort, setTooShort] = useState(false);
   const clip = useRef<ClipRecording | null>(null);
@@ -47,7 +47,7 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
     setTooShort(false);
     el.value = '';
     setSent({ note, kind });
-    onSubmit(value);
+    void onSubmit(value).then((ok) => { if (!ok) setSent(null); });
   };
 
   const finish = async () => {
@@ -82,7 +82,7 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
           {...(kind === 'code' ? { inputMode: 'numeric' as const, maxLength: 6 } : {})}
           onChange={() => { setTooShort(false); }}
         />
-        <ProgressButton phase={checking ? 'sending' : 'idle'} order={ORDER} icon="send" labels={{ idle: t('f_send'), sending: t('f_checking'), delivered: '', answered: '' }} />
+        <ProgressButton phase={checking ? 'sending' : 'idle'} order={ORDER} icon="send" label={t('f_send')} stages={{ sending: t('f_checking') }} />
         {onVoice ? (
           <button type="button" className="btn" aria-pressed={listening} onClick={() => { void voice(); }}>
             <Icon name="mic" />{listening ? t('f_voice_stop') : t('f_voice')}

@@ -3,7 +3,6 @@ import { t } from '../../messages';
 import type { Item, LivePartial, State } from '../../state/machine';
 import type { From } from '../../transport/types';
 import { Icon } from '../../ui/Icon';
-import { HelpfulHeart } from '../../ui/motion/HelpfulHeart';
 
 const whoOf = (from: From) => (from === 'you' ? t('who_you') : from === 'agent' ? t('who_person') : t('who_ai'));
 const kindOf = (from: From) => (from === 'you' ? 'me' : from === 'agent' ? 'agent' : 'bot');
@@ -18,7 +17,6 @@ function Row({ item, enter }: { item: Item; enter: boolean }) {
     <div className={`msg ${kindOf(item.from)}${enter ? ' enter' : ''}`}>
       <span className="who"><Icon name={iconOf(item.from)} small />{whoOf(item.from)}</span>
       <div className={`b ${item.secret ? 'sec' : ''}`.trim()}>{item.text}</div>
-      {item.from === 'assistant' && !item.secret && !item.truncated ? <HelpfulHeart label={t('helpful')} /> : null}
       {item.truncated ? <span className="cut"><span className="bar" aria-hidden="true" />{t('lt_stopped')}</span> : null}
     </div>
   );

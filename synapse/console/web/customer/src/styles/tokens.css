@@ -52,6 +52,11 @@
   /* motion */
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
   --ease: cubic-bezier(.2,.0,0,1);
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+  --dur-hold: 900ms;
+  --squash: .96;
+  /* rest values for the pointer effects: pointerFx sets these on one element and removes them to come back here */
+  --mx: 0rem; --my: 0rem; --ry: 0deg;
 }
 
 @media (prefers-color-scheme: dark) {

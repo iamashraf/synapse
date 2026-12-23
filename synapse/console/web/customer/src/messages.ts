@@ -109,9 +109,8 @@ export const MSG = {
   live_connecting: 'Connecting your call', live_live: 'Call connected', live_hold: 'You are in the queue for a person',
   live_agent: '{0} has joined the call', live_recon: 'Connection lost. Reconnecting', live_ended: 'Call ended',
   live_queue: 'Connecting you to a person in chat', live_chat_agent: '{0} has joined the chat',
-  f_sending: 'Sending', f_delivered: 'Delivered', f_answered: 'Answered', f_checking: 'Checking',
-  hold_end: 'Hold to end chat', hold_end_h: 'Press and hold for one second to end the chat, or use End chat.',
-  helpful: 'Helpful',
+  f_sending: 'Sending', f_sent_stage: 'Sent', f_checking: 'Checking',
+  hold_end: 'Hold to end chat', hold_end_h: 'Press and hold to end the chat, or use End chat.',
   live_down: 'Our systems are down', live_exp: 'Your session has expired', live_forgot: 'Your voice has been deleted',
 } as const;
 

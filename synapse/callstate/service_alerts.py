@@ -200,8 +200,8 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
     """One snapshot from what the monitor read already: call snapshots (live and recently ended), the waiting count per
     queue, the observer's newest signals (call_id, name, value, at), the wall clock, and the studio bundle as call-state
     adopted it (StudioSnapshot.adopted: its audit rows and log name the lines)."""
-    from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN  # lazy: the worker's line text, the only knowledge signal here
-    down_texts = (KNOWLEDGE_DOWN, CHAT.KNOWLEDGE_DOWN)   # a prefix: the person offer may follow it
+    from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN, PAST_DOWN  # lazy: the worker's line text, the only knowledge signal here
+    down_texts = (KNOWLEDGE_DOWN, CHAT.KNOWLEDGE_DOWN, PAST_DOWN, CHAT.PAST_DOWN)   # a prefix: the person offer may follow it
     studio = studio or {}
     gaps, newest_caller, down = [], None, 0
     for c in calls:

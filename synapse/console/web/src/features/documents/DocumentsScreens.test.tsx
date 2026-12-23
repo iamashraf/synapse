@@ -436,10 +436,10 @@ describe('new edition (K1)', () => {
   it('approving as a new edition withdraws the old one and links them', async () => {
     const dialog = await openApprove();
     await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
-    expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
+    expect(within(dialog).getByText(/loan-rates-2025 is replaced/)).toBeTruthy();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn for good. It is in the provider, so callers can find it.")).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is replaced. It is in the provider, so callers can find it.")).toBeTruthy();
     mountDetail('loan-rates-2025');
     expect(await screen.findByText('Replaced by')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'wire-fees' }).getAttribute('href')).toBe('/knowledge/documents/wire-fees');
@@ -524,7 +524,7 @@ describe('a slow write (result not known)', () => {
     fixtureControl.scenario = 'landed';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText("Approved. loan-rates-2025 is withdrawn for good. It is in the provider, so callers can find it.")).toBeTruthy();
+    expect(await screen.findByText("Approved. loan-rates-2025 is replaced. It is in the provider, so callers can find it.")).toBeTruthy();
   });
   it('an edition still in flight stays not known and keeps Replaces selected', async () => {
     const dialog = await openApprove();
@@ -534,7 +534,7 @@ describe('a slow write (result not known)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
     expect(await within(dialog).findByText('The result is not known.')).toBeTruthy();
     await waitFor(() => { expect(within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }).textContent).toContain('loan-rates-2025'); });
-    expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
+    expect(within(dialog).getByText(/loan-rates-2025 is replaced/)).toBeTruthy();
     expect(within(dialog).getByRole('textbox')).toHaveProperty('value', 'wire-fees');
   });
   it('a withdraw that landed after the timeout shows it withdrawn', async () => {

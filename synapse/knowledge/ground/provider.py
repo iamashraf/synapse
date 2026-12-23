@@ -2,7 +2,7 @@
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from synapse.knowledge.ground.breaker import Breaker
@@ -10,11 +10,13 @@ from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable
+from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.result import SearchResult
 from synapse.knowledge.settings import RetrievalSettings
 
 log = logging.getLogger("synapse.knowledge.ground")
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
+SHED_FLOOR_S = 1.0   # how long a shed 503 with no usable Retry-After parks its provider (S11 says it sends one: this guards the one that does not)
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
 NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
 
@@ -28,7 +30,9 @@ class Ask:
     scope: str
     cfg: RetrievalSettings
     agent: str = ""   # the agent call state names, never a header: it becomes a label, so it is access
-    as_of: date | None = None   # shortcut: /search carries no as_of yet, so this is always None; it is in the cache key already for when it does
+    as_of: date | None = None   # a past-period question (contract v0.4 E9): the editions in force on this UTC date
+    include_superseded: bool = False   # a past-period question without a date (E11): current and old editions, newest first
+    window: PastRange | None = None   # the period that question names (E21): the host keeps the editions in force in it, whatever the provider sent
 
 
 class RemoteProvider:
@@ -46,6 +50,7 @@ class RemoteProvider:
         self.judges = judges   # whether its none may be trusted as final; false: a score gate only (search sets its none and its low-confidence found aside)
         self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
+        self.shed_until = 0.0   # a 503 overloaded's Retry-After: this provider is skipped until then, and the breaker never hears of it
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
 
@@ -69,6 +74,11 @@ class RemoteProvider:
             return None
         supports = self.caps.get("supports")
         return isinstance(supports, dict) and supports.get("ingest") is True
+
+    def retains(self) -> bool:
+        """True when the capabilities declare supports.supersedes_mode = retain and include_superseded (contract v0.4 E1, E2): an edition's PUT may keep what it replaces."""
+        supports = (self.caps or {}).get("supports")
+        return isinstance(supports, dict) and supports.get("supersedes_mode") == "retain" and supports.get("include_superseded") is True
 
     def usable(self) -> bool:
         """Whether its capabilities have loaded and allow its evidence to be used."""
@@ -117,6 +127,8 @@ class RemoteProvider:
             raise Unavailable("no_time")
         if self.breaker.blocked():
             raise Unavailable("breaker_open")
+        if self.clock() < self.shed_until:
+            raise Unavailable("overloaded")
         start = self.clock()
         await self._ensure_caps(deadline_s)
         prefix = self._prefix()
@@ -125,12 +137,21 @@ class RemoteProvider:
             raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
         if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
             raise Unavailable("no_time")
+        supports = self.caps.get("supports")
+        supports = supports if isinstance(supports, dict) else {}
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
+        keeps = supports.get("include_superseded") is True   # a provider that keeps history is asked for it, never for a date: as_of would hide an unchanged document dated at upload (E21)
+        as_of = ask.as_of if ask.as_of is not None and not keeps and supports.get("as_of") is True else None
+        past = (ask.include_superseded or ask.as_of is not None) and as_of is None   # a date the provider does not take is asked as a range (E21), never both (E11)
         try:
-            got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag),
-                                           as_of=ask.as_of, prefix=prefix)
+            got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
+                                           include_superseded=past and keeps)
         except Unavailable as e:
+            if e.reason == "overloaded":   # deferred, not failed (S11): skip for Retry-After, no failure, no trip
+                self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
+                self.breaker.neutral()
+                raise
             if e.retry_after_s:
                 self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
             else:
@@ -142,9 +163,25 @@ class RemoteProvider:
             raise Unavailable("error") from None
         self.breaker.success()
         self.index_version = got.index_version
+        if ask.as_of is not None and got.result.passages:
+            got = replace(got, result=_in_force(got.result, ask.as_of, self.name))   # a provider that cannot date its editions is checked here, one that can is not trusted blindly (E16)
         if not self.judges:   # it answered well, but its none or its thin found proves nothing about the documents: the route's fallback decides
             if got.result.status != "ok":
                 raise Unavailable(NONE_UNJUDGED)
             if got.low or not got.confident:   # silence is not confidence: a reply without an explicit low_confidence = false is low
                 raise Unavailable(LOW_UNJUDGED)
         return got.result, got.cacheable
+
+
+def _in_force(result: SearchResult, day: date, name: str) -> SearchResult:
+    """The editions in force on `day` (E9: effective_date <= day < valid_until), judged within each lineage of the reply (E21): an old edition with no valid_until
+    is never in force on a date, and a document with no lineage in the reply is kept as it is. Nothing left is Unavailable: the provider returned no edition
+    that answers that date, which says nothing about the documents."""
+    iso = day.isoformat()
+    linked = {p.doc_id for p, _ in result.passages if p.superseded_by} | {p.superseded_by for p, _ in result.passages if p.superseded_by}
+    kept = [(p, s) for p, s in result.passages if p.doc_id not in linked or (p.effective_date <= iso and (p.valid_until is None and not p.superseded_by or p.valid_until is not None and iso < p.valid_until))]
+    if len(kept) < len(result.passages):
+        log.info("ground provider=%s dropped %d evidence items outside the asked date", name, len(result.passages) - len(kept))
+    if not kept:
+        raise Unavailable("out_of_range")
+    return SearchResult(result.status, result.gate_score, kept)

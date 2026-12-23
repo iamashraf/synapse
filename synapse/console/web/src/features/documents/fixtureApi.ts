@@ -38,7 +38,7 @@ async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown>
   if (scenario === 'notWired') throw new ApiError('http', 'fixture not wired', 503, 'not_configured');
   return JSON.parse(JSON.stringify(make())) as unknown;
 }
-const summary = ({ approved_by: _a, sections: _s, preview: _p, withdrawn_by: _b, withdrawn_at: _w, superseded_by: _r, ...rest }: Doc) => rest;
+const summary = ({ approved_by: _a, sections: _s, preview: _p, withdrawn_by: _b, withdrawn_at: _w, superseded_by: _r, ...rest }: Doc) => ({ ...rest, ...(rest.status === 'withdrawn' && _r !== null ? { superseded: true } : {}) });
 const find = (id: string | undefined): Doc => {
   const d = docs.find((x) => x.id === decodeURIComponent(id ?? ''));
   if (!d) throw new ApiError('http', 'not found', 404, 'not_found');

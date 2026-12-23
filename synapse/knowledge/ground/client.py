@@ -19,6 +19,8 @@ log = logging.getLogger("synapse.knowledge.ground")
 MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
 GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
 RETRY_AFTER_CAP_S = 30.0
+OVERLOADED_CAP_S = 300.0   # contract v0.4 S11: a shed reply's Retry-After is trusted this far
+ERROR_BODY = 1 << 14   # the part of a 503 reply read to find its code
 NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refused
 DEFAULT_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) a provider must hold unless its entry names another: a server with the same host name is refused
 
@@ -62,6 +64,8 @@ class GroundClient:
                     if r.status_code != 200:
                         if 400 <= r.status_code < 500 and r.status_code not in NOT_AN_OUTAGE:
                             raise Unavailable(f"config_http_{r.status_code}")
+                        if r.status_code == 503 and await _is_overloaded(r):   # shed before work started: not an outage, breaker-neutral (v0.4 S11)
+                            raise Unavailable("overloaded", _retry_after(r, OVERLOADED_CAP_S))
                         raise Unavailable(f"http_{r.status_code}", _retry_after(r) if r.status_code == 429 else 0.0)
                     if r.headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
                         raise Unavailable("encoding")
@@ -79,15 +83,17 @@ class GroundClient:
             raise Unavailable("tls" if _is_tls(e) else "closed" if isinstance(e, (httpx.ReadError, httpx.RemoteProtocolError)) else "transport") from None
 
     async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
-                     prefix: str) -> Grounded:
+                     prefix: str, include_superseded: bool = False) -> Grounded:
         labels = labels_for(tier, agent)
         body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(deadline_s * 1000)), "max_items": top_k}
         if tags:
             body["tags"] = tags
         if as_of:
             body["as_of"] = as_of.isoformat()
+        if include_superseded:   # never null and never false: v0.4 reads a null in a known field as invalid
+            body["include_superseded"] = True
         raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
-        return parse(raw, frozenset(labels), top_k, allow_old=as_of is not None, prefix=prefix)
+        return parse(raw, frozenset(labels), top_k, allow_old=bool(as_of) or include_superseded, prefix=prefix)
 
     async def capabilities(self, budget_s: float) -> dict:
         try:
@@ -108,7 +114,21 @@ def _is_tls(e: BaseException) -> bool:
     return False
 
 
-def _retry_after(r: httpx.Response) -> float:
+def _retry_after(r: httpx.Response, cap: float = RETRY_AFTER_CAP_S) -> float:
     """Seconds from a Retry-After header, capped; an HTTP date or junk is no hint."""
     value = r.headers.get("Retry-After", "")
-    return min(float(value), RETRY_AFTER_CAP_S) if value.isascii() and value.isdigit() else 0.0
+    return min(float(value), cap) if value.isascii() and value.isdigit() else 0.0
+
+
+async def _is_overloaded(r: httpx.Response) -> bool:
+    """Whether a 503's body says error = overloaded. Any other body, or none, is an ordinary outage. The body is never logged."""
+    data = bytearray()
+    async for chunk in r.aiter_bytes():
+        data += chunk
+        if len(data) > ERROR_BODY:
+            return False
+    try:
+        body = json.loads(data)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(body, dict) and body.get("error") == "overloaded"

@@ -146,6 +146,11 @@ class DocStore:
         found = self._find(doc_id)
         return found[1] if found and found[0] == "approved" else None
 
+    def superseded_file(self, doc_id: str) -> Path | None:
+        """The file of an edition a newer one replaced (its withdrawal sidecar names the successor), None for any other id. A plain withdrawal has none."""
+        found = self._find(doc_id)
+        return found[1] if found and found[0] == "withdrawn" and self.withdrawal(doc_id)["superseded_by"] else None
+
     def list(self) -> list[dict]:
         rows = []
         for status, root, builtin in (("draft", self.drafts, False), ("approved", self.approved, False), ("approved", self.bank, True),
@@ -155,7 +160,8 @@ class DocStore:
                     m = _meta(p)
                 except (ValueError, OSError, UnicodeDecodeError):
                     continue   # an unreadable file is not listed, never echoed
-                rows.append({k: m[k] for k in ("id", "title", "audience", "effective_date", "tags", "chars", "sha256")} | {"status": status, "builtin": builtin})
+                rows.append({k: m[k] for k in ("id", "title", "audience", "effective_date", "tags", "chars", "sha256")} | {"status": status, "builtin": builtin}
+                            | ({"superseded": True} if status == "withdrawn" and self.withdrawal(p.stem)["superseded_by"] else {}))   # replaced by a newer edition, not just withdrawn
         return rows
 
     def get(self, doc_id: str) -> dict:

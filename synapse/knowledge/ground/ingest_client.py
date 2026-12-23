@@ -23,9 +23,9 @@ log = logging.getLogger("synapse.knowledge.ground")
 RETRY_AFTER_CAP_S = 300.0   # a write is not on a caller's clock: a provider's Retry-After is honoured far longer than a search's 30 s
 ERROR_BODY = 1 << 14   # the part of an error reply that is read, to find its code
 KNOWN = frozenset({"invalid", "unsupported_field", "unauthorized", "forbidden", "too_large", "overloaded", "busy", "unavailable", "stale_revision",
-                   "revision_conflict", "withdrawn", "sha_mismatch", "label_not_allowed"})   # the contract's list: any other code is only its status
+                   "revision_conflict", "withdrawn", "superseded", "sha_mismatch", "label_not_allowed"})   # the contract's list: any other code is only its status
 PER_DOCUMENT = frozenset({400, 409, 413, 422})
-FIELD = frozenset({"id", "text", "labels", "effective_date", "supersedes", "tags", "documents", "reason", "updated_since", "content_sha256"})
+FIELD = frozenset({"id", "text", "labels", "effective_date", "supersedes", "keep_superseded", "tags", "documents", "reason", "updated_since", "content_sha256"})
 BODY_CODES = frozenset({"json", "schema", "oversize"})   # a reply that broke the wire is a provider fault: try again later
 
 

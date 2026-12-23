@@ -101,7 +101,9 @@ def test_every_place_that_mounts_the_read_token_makes_the_write_token_too():
 
 def test_the_bank_script_runs_in_the_knowledge_container_by_hand_and_is_not_part_of_up():
     fn = re.search(r"^ingest_bank\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
-    assert 'podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank' in fn and "|| echo" in fn and "running*" in fn
+    # the supersede flag is passed with -e only when the caller's shell sets it (${VAR:+...}): off by default
+    assert re.search(r'podman exec (\$\{KNOWLEDGE_SYNC_ALLOW_SUPERSEDE:\+-e KNOWLEDGE_SYNC_ALLOW_SUPERSEDE="\$KNOWLEDGE_SYNC_ALLOW_SUPERSEDE"\} )?"\$P-knowledge-1" python -m synapse\.knowledge\.sync\.bank', fn)
+    assert "|| echo" in fn and "running*" in fn
     assert "ingest-bank) ingest_bank ;;" in TEXT
     assert "ingest_bank" not in re.search(r"^ready\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0) and "ingest_bank" not in re.search(r"^up\(\) \{.*?^\}", TEXT, re.DOTALL | re.MULTILINE).group(0)
 

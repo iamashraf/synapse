@@ -14,7 +14,7 @@ Withdraw stops serving. Purge destroys. They are two operations with two tokens.
 
 ## POST /v1/documents/{id}/purge
 
-Auth: the purge token only, in the same bearer header. The write token is refused (403 `forbidden`). The purge token is refused on every other route. A leaked write token can withdraw, never destroy.
+Auth: the purge token only, in the same bearer header. The write token is refused (403 `forbidden`). The purge token is refused on every route except this one and `GET /v1/documents/{id}` (to verify). A leaked write token can withdraw, never destroy.
 
 Request:
 
@@ -41,7 +41,7 @@ Request:
 
 `editions` lists every kept generation of the id that the purge removes.
 
-### Real reply (200 done, 202 accepted)
+### Real reply (200 done, 202 stores still moving)
 
 ```json
 {"purge_id": "pg-0042", "id": "runbook-v1", "purge_request_id": "pr-7f3a9c", "purged_at": "2026-12-23T10:00:00Z",
@@ -49,7 +49,7 @@ Request:
  "stores": {"index": "erased", "text": "erased", "vectors": "hidden", "derived": "erased", "cache": "erased", "backups": "hidden"}}
 ```
 
-- Each store is `hidden` (never served, bytes still on disk) or `erased` (bytes gone). The reply is sent only after every store is at least `hidden`.
+- Each store is `hidden` (never served, bytes still on disk) or `erased` (bytes gone). Either reply is sent only after every store is at least `hidden`: 200 means every store is `erased`, or only backups are left before `backups_expire_on`. 202 means serving has stopped and some store is still moving.
 - `index_version` changes once, when the purge takes effect.
 - Retry with the same `purge_request_id` and body returns the same receipt with current store statuses. The same id with another body is 409 `purge_conflict`.
 - A provider without `supports.purge` answers 422 `unsupported`. An unknown id is 404.
@@ -67,7 +67,8 @@ E17: a PUT for an id that has a purge record is 409 `purged`, whatever its conte
 
 ## Host rules (for the provider's information)
 
-- The host sends a purge only after the withdraw is confirmed at that provider, and retries with the same `purge_request_id` until GET shows no store as anything but `hidden` or `erased`.
+- The host sends a purge only after the withdraw is confirmed at that provider, and retries with the same `purge_request_id` until GET shows every store at least `hidden` (host state `verified`).
+- Host state `complete` means every store is `erased`, or only backups are left before `backups_expire_on`. The host alarms when a purge is not complete after `purge_complete_days`.
 - The host alerts when a purged id answers 200 on GET (a restore from backup) and sends a new purge. The provider replays its purge ledger after any restore before it serves.
 - The host's own copies (file, caches, quoted text in answer logs for `erasure`) are the host's to erase.
 

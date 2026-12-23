@@ -306,9 +306,13 @@ def test_main_binds_loopback_by_default(monkeypatch):
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     monkeypatch.setattr(main_module, "DocStore", lambda *dirs: "store")
     monkeypatch.setattr(main_module.SyncEngine, "open", lambda store, router: ("sync", store, router))
+    monkeypatch.setattr(main_module.purge_clients, "build", lambda: {})
+    monkeypatch.setattr(main_module, "AnswerLog", lambda path: "answers")
+    monkeypatch.setattr(main_module.PurgeEngine, "open", lambda store, sync, clients, answers: ("purge", sync, clients, answers))
     main_module.main()
     assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "args": ("router", count_words),
-                    "kw": {"docstore": "store", "sync": ("sync", "store", "router")}}
+                    "kw": {"docstore": "store", "sync": ("sync", "store", "router"),
+                           "purge": ("purge", ("sync", "store", "router"), {}, "answers")}}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"

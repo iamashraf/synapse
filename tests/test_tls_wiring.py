@@ -58,7 +58,7 @@ def test_every_route_has_a_policy_entry(tmp_path, no_tls_env, monkeypatch):
     app = callstate_app(dispatcher=FakeDispatcher())
     check_policy(app, callstate_main.policy_for(app))  # the posture row is dropped while its route is absent
     check_policy(memory_app(FakeCallState(), str(tmp_path / "m.db")), MEMORY)
-    check_policy(knowledge_app(tmp_path, callstate=FakeCallState()), KNOWLEDGE)
+    check_policy(knowledge_app(tmp_path, callstate=FakeCallState()), type(KNOWLEDGE)({k: v for k, v in KNOWLEDGE.items() if not k.endswith("/purge")}))   # the purge routes exist only with a purge engine
 
 
 def test_callstate_policy_covers_the_worker_reports():

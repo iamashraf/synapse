@@ -132,7 +132,7 @@ MEMORY = {
 }
 KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /answers/misses": C, "GET /answers/{answer_id}": C, "POST /answers/{answer_id}/review": C,
              "GET /documents": C, "GET /documents/_sync/log": C, "POST /documents/_sync/ack": C, "GET /documents/{doc_id}": C, "POST /documents": C, "POST /documents/{doc_id}/approve": C, "DELETE /documents/{doc_id}": C,
-             "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
+             "POST /documents/{doc_id}/withdraw": C, "POST /documents/{doc_id}/purge": C, "GET /documents/{doc_id}/purge": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}
 MCP = {"MOUNT /mcp": A, "GET /servers": C, "GET /healthz": W}

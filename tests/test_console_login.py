@@ -470,7 +470,7 @@ def test_reason_is_a_closed_set():
                             "tool_config_invalid", "tool_bad_shape", "tool_breaker_open", "tool_gate_unavailable", "tool_no_flow", "tool_not_in_step", "tool_unavailable", "output_filtered", "first_token_deadline", "model_failed", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                             "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
                             "transferred", "unlocked", "was_not_locked",
-                            "withdrawn", "in use", "rollback failed", "reviewed", "superseded", "synced", "sync_pending", "sync_failed", "read_only",
+                            "withdrawn", "in use", "rollback failed", "purged", "purge_refused", "reviewed", "superseded", "synced", "sync_pending", "sync_failed", "read_only",
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                             "own_call_unlock", "own_call_score",
                             "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",

@@ -13,7 +13,7 @@ ITEM = {"answer_id": AID, "call_id": "c" * 32, "created_at": "2026-11-17T10:00:0
         "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": ["fees"], "review": None}
 DETAIL = {**ITEM, "trace_id": "ab" * 16, "spoken": "A SWIFT payment costs fifteen pounds.", "failures": [],
           "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"},
-          "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": ["fees"]}],
+          "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": ["fees"], "purged_at": None}],
           "provider": "citetrail", "route": "general", "route_why": "default"}
 
 

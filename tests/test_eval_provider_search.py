@@ -80,7 +80,7 @@ def second():
 
 def test_the_questions_agent_is_the_route_scope_and_the_label(tmp_path, fake, second):
     path = Path(grounding(tmp_path, fake, second))   # p0 is the default route's primary
-    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nname = "loans"\nscope = ["products_loans"]\nprimary = "p1"\n\n[[route]]\nname = "general"', 1))
+    path.write_text(path.read_text().replace("[[route]]", '[[route]]\nname = "products"\nscope = ["products_loans"]\nprimary = "p1"\n\n[[route]]\nname = "default"', 1))
     search = provider_search(from_file(path), count_words, 300, asyncio.new_event_loop())
     search("what does a SWIFT payment cost", (), "general_help")
     assert fake.calls[0][1]["labels"] == ["public", "verified", "agent:general_help"] and second.calls == []

@@ -11,6 +11,7 @@ url = "https://ground-relay:8720"
 secret_file = "{token}"
 server_name = "host.containers.internal"
 timeout_s = 5.0
+judges = true
 
 [providers.citesearch]
 url = "http://search.local:9000"

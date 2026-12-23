@@ -27,6 +27,7 @@ url = "https://localhost:{port}"
 secret_file = "{read}"
 write_secret_file = "{write}"
 server_name = "host.containers.internal"
+judges = true
 {extra}
 
 [[route]]

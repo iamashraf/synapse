@@ -28,7 +28,7 @@ def die(*a, **k):
 
 
 store = DocStore(root / "bank", root / "drafts", root / "approved", root / "withdrawn")
-router = GroundRouter({"p0": RemoteProvider("p0", GroundClient(url, read), ingest=IngestClient(url, write, timeout_s=1.0))}, [Route(primary="p0")])
+router = GroundRouter({"p0": RemoteProvider("p0", GroundClient(url, read), judges=True, ingest=IngestClient(url, write, timeout_s=1.0))}, [Route(primary="p0")])
 engine = SyncEngine(store, router, Outbox(root / "data" / "sync.db"))
 KNOWLEDGE_READ, KNOWLEDGE_WRITE = "r" * 48, "w" * 48   # the console's tokens for this service: not the provider's
 app = create_app(router, lambda s: len(s.split()), callstate=State(), read_token=KNOWLEDGE_READ, write_token=KNOWLEDGE_WRITE, docstore=store, sync=engine,

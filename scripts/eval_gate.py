@@ -40,6 +40,9 @@ from synapse.evals.answers import (THRESHOLDS, agent_for, answer_metrics, answer
 from synapse.evals.client import ClaudeClient  # noqa: E402
 from synapse.evals.harness import AGENTS, Outcome  # noqa: E402
 from synapse.knowledge.answers import search_query, worth_searching  # noqa: E402
+from synapse.knowledge.approved import ApprovedTexts  # noqa: E402
+from synapse.knowledge.doc_routes import store_dirs  # noqa: E402
+from synapse.knowledge.docstore import DocStore  # noqa: E402
 from synapse.knowledge.ground.client import GRACE_S  # noqa: E402
 from synapse.knowledge.ground.config import GroundingConfig, load_grounding  # noqa: E402
 from synapse.knowledge.ground.mapping import Unavailable  # noqa: E402
@@ -106,6 +109,7 @@ def preflight(loop: asyncio.AbstractEventLoop, allow_fallback: bool = False) -> 
     except ConfigError as err:   # names the file, the entry and the field, never a value
         print(f"refused: {err}")
         return None
+    router.approved = ApprovedTexts(DocStore(*store_dirs()))   # the folders the providers are seeded from (sync.bank): evidence is checked against them, as in the service
     down = loop.run_until_complete(router.probe())
     primaries = {r.primary for r in cfg.route}
     if hard := [n for n in down if n in primaries]:

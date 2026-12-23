@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from synapse.knowledge import result as gate
 from synapse.knowledge.answer_routes import add_answer_routes
 from synapse.knowledge.answerlog import AnswerLog, db_path
+from synapse.knowledge.approved import ApprovedTexts
 from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
 from synapse.knowledge.docstore import DocStore
@@ -87,6 +88,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*store_dirs())
     docstore.recover()   # an edition a crash left half done is finished before any document request
+    ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
         sync.snapshot()
@@ -134,11 +136,13 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None,
-             scope: str = "-", top_k: int = 0, by: str = "", failed: str = "", route: str = "-") -> None:
-        """by, failed, route: once a provider was asked: who answered, the code the provider failed with (a hidden outage still shows), and the route's name."""
+             scope: str = "-", top_k: int = 0, by: str = "", failed: str = "", route: str = "-", served: ground_router.Served | None = None) -> None:
+        """by, failed, route: once a provider was asked: who answered, the code the provider failed with (a hidden outage still shows), and the route's name.
+        served: the answer, for why the route and provider were chosen, the provider's time, its breaker and the evidence check."""
         log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d%s ms=%.1f", call_id, status,
                  "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k,
-                 f" served={by} provider_error={failed or '-'} route={route}" if by else "", (time.perf_counter() - started) * 1000)
+                 f" served={by} provider_error={failed or '-'} route={route} route_why={served.why if served else '-'} verify={served.verify if served else '-'}"
+                 if by else "", (time.perf_counter() - started) * 1000)
         span = trace.get_current_span()   # ids and scores only, never the query
         span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))
         span.set_attribute("synapse.knowledge.tag", tag or "")
@@ -147,6 +151,11 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             span.set_attribute("synapse.knowledge.route", route)
             span.set_attribute("synapse.knowledge.served", by)
             span.set_attribute("synapse.knowledge.provider_error", failed or "-")
+        if served:
+            span.set_attribute("synapse.knowledge.route_why", served.why)
+            span.set_attribute("synapse.knowledge.provider_ms", round(served.provider_ms, 1))
+            span.set_attribute("synapse.knowledge.breaker", served.breaker)
+            span.set_attribute("synapse.knowledge.verify", served.verify)
 
     @app.get("/healthz")
     async def healthz():
@@ -199,8 +208,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served, route: str):
         result = served.result
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k,
-             served.by, served.primary_error, route)
-        return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route}
+             served.by, served.primary_error, route, served)
+        return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route, "provider": served.provider, "route_why": served.why}
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
     add_document_routes(app, docstore, sync)

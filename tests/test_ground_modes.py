@@ -4,13 +4,17 @@ import re
 import pytest
 
 from synapse.knowledge.ground import router as gr
+from synapse.knowledge.ground.breaker import Breaker
 from synapse.knowledge.ground.config import (
+    BREAKER_COOLDOWN_S,
+    BREAKER_THRESHOLD,
     DEFAULT_FILE,
     Route,
     check_route_budgets,
     load_grounding,
 )
-from synapse.knowledge.ground.router import SEARCH_BUDGET_S, Breaker, from_file
+from synapse.knowledge.ground.router import SEARCH_BUDGET_S, from_file
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.providers.secrets import ConfigError
 
 HOST_FILE = DEFAULT_FILE.with_name("grounding.host.toml")
@@ -20,6 +24,7 @@ HEAD = """
 url = "http://trail.local:8720"
 secret_file = "{token}"
 timeout_s = 3.0
+judges = true
 
 [providers.citemind]
 url = "http://mind.local:8730"
@@ -77,7 +82,8 @@ def test_every_new_key_defaults_to_todays_behaviour(tmp_path, token):
     cfg = load_grounding(put(tmp_path, token, THREE))
     assert (cfg.mode, cfg.single) == ("routed", None)
     for e in cfg.providers.values():
-        assert (e.speaks, e.judges, e.breaker_threshold, e.breaker_cooldown_s) == (True, False, gr.BREAKER_THRESHOLD, gr.BREAKER_COOLDOWN_S) == (True, False, 3, 10.0)
+        assert (e.speaks, e.breaker_threshold, e.breaker_cooldown_s) == (True, BREAKER_THRESHOLD, BREAKER_COOLDOWN_S) == (True, 3, 10.0)
+    assert {n: e.judges for n, e in cfg.providers.items()} == {"citetrail": True, "citemind": False, "citesearch": False}   # only the fixture's citetrail sets it
     assert [r.name for r in cfg.route] == ["guides", "fees", "general"]
 
 
@@ -86,7 +92,7 @@ def test_the_keys_load_and_reach_the_provider(tmp_path, token):
     r = from_file(put(tmp_path, token, text))
     p = r.providers["citemind"]
     assert p.judges is True and (p.breaker.threshold, p.breaker.cooldown_s) == (5, 2.5)
-    assert not r.providers["citetrail"].judges and r.providers["citetrail"].breaker.threshold == 3
+    assert not r.providers["citesearch"].judges and r.providers["citetrail"].breaker.threshold == 3
 
 
 def test_the_breaker_uses_its_own_threshold_and_cooldown():
@@ -126,6 +132,13 @@ def test_a_provider_that_may_not_speak_cannot_be_in_a_route(tmp_path, token):
         assert "does not speak" in msg and "route" in msg and "bearer-value" not in msg
     only_fallback = THREE.replace('[providers.citetrail]', '[providers.citetrail]\nspeaks = false').replace('[[route]]\nname = "general"\nprimary = "citetrail"', '[[route]]\nname = "general"\nprimary = "citemind"')
     assert "does not speak" in refusal(tmp_path, token, only_fallback)
+
+
+def test_a_route_with_no_judging_provider_stops_the_start_and_names_the_route(tmp_path, token):
+    no_judge = THREE.replace("judges = true\n", "")
+    assert "route 1 has no provider with judges = true" in refusal(tmp_path, token, no_judge)   # citemind then citetrail: none judges
+    single = 'mode = "single"\nsingle = "citemind"\n' + no_judge
+    assert load_grounding(put(tmp_path, token, single)).route[0].primary == "citemind"   # single names its own provider: the route table is not read
 
 
 def test_a_provider_that_speaks_nowhere_may_be_defined_and_unrouted(tmp_path, token):
@@ -240,7 +253,7 @@ def test_a_document_has_every_route_it_shares_a_tag_with_and_always_the_default(
 def test_route_name_is_the_matched_routes_name_or_a_dash():
     named = gr.GroundRouter({}, [Route(name="fees", tags=["fees"], primary="x"), Route(name="general", primary="x")])
     unnamed = gr.GroundRouter({}, [Route(primary="x")])
-    ask = lambda tag: gr.Ask("q", "unverified", tag, "shared", gr.RetrievalSettings())
+    ask = lambda tag: gr.Ask("q", "unverified", tag, "shared", RetrievalSettings())
     assert (named.route_name(ask("fees")), named.route_name(ask(None)), named.route_name(ask(("fees", "cards")))) == ("fees", "general", "general")
     assert unnamed.route_name(ask("fees")) == "-"
 

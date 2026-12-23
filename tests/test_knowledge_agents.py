@@ -1009,7 +1009,7 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
                                       ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
 def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
     from synapse.workers.knowledge import Grounding
-    a = object.__new__(Grounding); a._gate, a._low = None, False
+    a = object.__new__(Grounding); a._gate, a._low, a._served = None, False, {}
     for g in seen:
         a._observe({"gate_score": g})
     assert a._gate == want

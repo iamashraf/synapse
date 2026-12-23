@@ -24,7 +24,7 @@ class Harness:
         for d in (self.store.bank, self.store.drafts, self.store.approved, self.store.withdrawn):
             d.mkdir(exist_ok=True)
         self.fakes = fakes
-        self.providers = {f"p{i}": RemoteProvider(f"p{i}", GroundClient(f.url, READ), ingest=IngestClient(f.url, WRITE, timeout_s=1.0) if write else None)
+        self.providers = {f"p{i}": RemoteProvider(f"p{i}", GroundClient(f.url, READ), judges=True, ingest=IngestClient(f.url, WRITE, timeout_s=1.0) if write else None)
                           for i, f in enumerate(fakes)}
         names = list(self.providers)
         self.router = GroundRouter(self.providers, routes or [Route(primary=names[0], fallback=names[1:])])

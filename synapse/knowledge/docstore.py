@@ -141,6 +141,11 @@ class DocStore:
                 return status, root / f"{doc_id}.md"
         return None
 
+    def approved_file(self, doc_id: str) -> Path | None:
+        """The file of an approved document (an upload or the bank's own), None for a draft, a withdrawn or an unknown id."""
+        found = self._find(doc_id)
+        return found[1] if found and found[0] == "approved" else None
+
     def list(self) -> list[dict]:
         rows = []
         for status, root, builtin in (("draft", self.drafts, False), ("approved", self.approved, False), ("approved", self.bank, True),

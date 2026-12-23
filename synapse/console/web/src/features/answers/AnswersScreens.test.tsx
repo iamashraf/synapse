@@ -96,6 +96,14 @@ describe('answer detail', () => {
     expect(screen.getByText('Opening this answer is recorded in the audit log.')).toBeTruthy();
   });
 
+  it('shows which provider answered, by which route and why', async () => {
+    mountDetail(1);
+    expect(await screen.findByText('Provider')).toBeTruthy();
+    expect(screen.getByText('citetrail')).toBeTruthy();
+    expect(screen.getByText('Why this route')).toBeTruthy();
+    expect(screen.getByText('default')).toBeTruthy();
+  });
+
   it('marks the cited passage', async () => {
     mountDetail(1);
     const table = await screen.findByRole('table', { name: 'Passages shown' });

@@ -1,0 +1,150 @@
+"""One grounding provider as the router uses it: its capabilities, its breaker and one search, with the rules for a provider that does not judge."""
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date
+
+from synapse.knowledge.ground.breaker import Breaker
+from synapse.knowledge.ground.client import GroundClient
+from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD
+from synapse.knowledge.ground.ingest_client import IngestClient
+from synapse.knowledge.ground.mapping import PREFIX, Unavailable
+from synapse.knowledge.result import SearchResult
+from synapse.knowledge.settings import RetrievalSettings
+
+log = logging.getLogger("synapse.knowledge.ground")
+CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
+CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
+NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
+
+
+@dataclass(frozen=True)
+class Ask:
+    """One search as the service sees it, after the call-state check."""
+    query: str
+    tier: str
+    tag: str | tuple[str, ...] | None
+    scope: str
+    cfg: RetrievalSettings
+    agent: str = ""   # the agent call state names, never a header: it becomes a label, so it is access
+    as_of: date | None = None   # shortcut: /search carries no as_of yet, so this is always None; it is in the cache key already for when it does
+
+
+class RemoteProvider:
+    """A provider over HTTP. Nothing contacts it at construction: one that is down at start leaves the service degraded, not stopped.
+    Its capabilities decide whether it may be used at all, so none of its evidence is accepted before they have loaded."""
+
+    def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
+                 ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S):
+        self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
+        self.timeout_s = timeout_s   # the router caps this provider's deadline at it
+        self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
+        self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
+        self.caps: dict | None = None
+        self.judges = judges   # whether its none may be trusted as final; false: a score gate only (search sets its none and its low-confidence found aside)
+        self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
+        self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
+        self._caps_try = float("-inf")
+        self._refresh: asyncio.Task | None = None
+
+    async def refresh_caps(self, budget_s: float = CAPS_BUDGET_S) -> None:
+        """Keeps the old capabilities when a refresh fails. Never raises."""
+        self._caps_try = self.clock()
+        try:
+            self.caps = await self.client.capabilities(budget_s)
+            if isinstance(version := self.caps.get("index_version"), str) and version:
+                self.index_version = version
+        except Unavailable as e:
+            (log.error if e.reason.startswith("config_") else log.warning)("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
+        except Exception as e:   # a bug or an odd error: the old capabilities stay, and the type is logged, never its text
+            log.error("ground provider=%s capabilities unavailable code=error type=%s", self.name, type(e).__name__)
+
+    def takes_documents(self) -> bool | None:
+        """True when a write client is configured and the capabilities declare supports.ingest; None until the capabilities have loaded."""
+        if self.ingest is None:
+            return False
+        if self.caps is None:
+            return None
+        supports = self.caps.get("supports")
+        return isinstance(supports, dict) and supports.get("ingest") is True
+
+    def usable(self) -> bool:
+        """Whether its capabilities have loaded and allow its evidence to be used."""
+        try:
+            self._prefix()
+        except Unavailable:
+            return False
+        return True
+
+    def _prefix(self) -> str:
+        """The namespace of the provider's evidence ids: its declared name. Raises Unavailable when it may not be used at all."""
+        caps = self.caps or {}
+        name = (caps.get("provider") or {}).get("name") if isinstance(caps.get("provider"), dict) else None
+        if caps.get("provenance") != "quotable" or not str(caps.get("contract", "")).startswith("0.") or not (isinstance(name, str) and PREFIX.fullmatch(name)):
+            raise Unavailable("unsupported")   # an ungrounded provider may only be a shadow; another contract major is not ours to read
+        return name
+
+    async def _ensure_caps(self, deadline_s: float) -> None:
+        if self.caps is None:
+            if self.clock() - self._caps_try < CAPS_RETRY_S:
+                raise Unavailable("caps_unknown")
+            await self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2))
+            if self.caps is None:
+                self.breaker.failure()
+                raise Unavailable("caps_unknown")
+        else:
+            self.kick_refresh()
+
+    def caps_due(self) -> bool:
+        return self.caps is None or self.clock() - self._caps_try >= CAPS_REFRESH_S
+
+    def kick_refresh(self) -> None:
+        """Off the call path: a provider that turned ungrounded, or moved to a new index version, is seen by the next call."""
+        if self.caps is not None and self.clock() - self._caps_try >= CAPS_REFRESH_S and not (self._refresh and not self._refresh.done()):
+            self._refresh = asyncio.create_task(self.refresh_caps())
+
+    def sent_tags(self, tag) -> list[str]:
+        """Only the tags the provider declares: a provider may refuse a tag it does not know."""
+        declared = (self.caps or {}).get("tags")
+        wanted = (tag,) if isinstance(tag, str) else tag or ()
+        return [t for t in wanted if isinstance(declared, list) and t in declared]
+
+    async def search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
+        """(result, cacheable). Raises Unavailable."""
+        if deadline_s < 0.05:
+            raise Unavailable("no_time")
+        if self.breaker.blocked():
+            raise Unavailable("breaker_open")
+        start = self.clock()
+        await self._ensure_caps(deadline_s)
+        prefix = self._prefix()
+        limit = (self.caps.get("limits") or {}).get("max_query_chars") if isinstance(self.caps.get("limits"), dict) else None
+        if len(ask.query) > (limit if type(limit) is int else self.max_query_chars):
+            raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
+        if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
+            raise Unavailable("no_time")
+        if not self.breaker.allow():
+            raise Unavailable("breaker_open")
+        try:
+            got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag),
+                                           as_of=ask.as_of, prefix=prefix)
+        except Unavailable as e:
+            if e.retry_after_s:
+                self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
+            else:
+                self.breaker.failure()
+            raise
+        except Exception as e:   # anything else is an outage too: the breaker counts it and the next provider is asked
+            self.breaker.failure()
+            log.error("ground provider=%s search raised type=%s", self.name, type(e).__name__)
+            raise Unavailable("error") from None
+        self.breaker.success()
+        self.index_version = got.index_version
+        if not self.judges:   # it answered well, but its none or its thin found proves nothing about the documents: the route's fallback decides
+            if got.result.status != "ok":
+                raise Unavailable(NONE_UNJUDGED)
+            if got.low:
+                raise Unavailable(LOW_UNJUDGED)
+        return got.result, got.cacheable

@@ -46,7 +46,8 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `single` | top level | none | The provider for `mode = "single"`. It must exist and speak. Set with `routed`, it stops the start |
 | `name` | route | none | Logged as `route=` on the search line. Required once there are two routes, and unique |
 | `speaks` | provider | `true` | `false` means no route may name it, as primary or fallback. The design says `false`; `true` keeps today's files working |
-| `judges` | provider | `false` | Kept on the provider for the evidence rules that come later. Nothing reads it yet |
+| `judges` | provider | `false` | `true`: its none is final. `false`: it has a score gate only, and the evidence rules below apply. Set it on a provider that judges relevance itself (citetrail). A route with no judging provider in its chain stops the start in `routed` mode, so a file that forgets it fails loudly. `single` is not checked: it may name a score-gate provider for a measurement run |
+| `verify_evidence` | top level | `log` | `off`, `log` or `enforce`. Whether each evidence item must be part of the host's approved text. See Evidence rules |
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
 
@@ -58,7 +59,21 @@ A route is a knowledge type. One route picks both the providers a document is se
 
 **Mass unroute guard.** A full pass that would unroute at least 5 documents, and more than a quarter of what the provider holds, is refused: nothing is deleted, and an error line `document.sync provider=<name> result=mass_unroute_refused` says so every pass. Withdrawals and puts still go. A wrong route table is likelier than a meant change of that size. To allow a meant one, start knowledge with `KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE=1`, and unset it after the pass. Before a restart that changes routes, run `python -m synapse.knowledge.sync.bank --dry-run`: each provider's line ends `unrouted=N`, the documents a pass would delete there.
 
-**Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply. `/healthz` reports `mode`.
+**Evidence rules.** Every provider's evidence is checked against the host's approved document, whatever `judges` says. The text must be a substring of the document body after the contract's normalisation (NFKC, white space collapsed) with zero-width and other format characters dropped from both sides. A quote may start or end mid-sentence. The sha256 of the item is checked against its own text at the boundary, as before.
+
+| `verify_evidence` | An item that fails |
+|---|---|
+| `off` | Nothing is read or checked |
+| `log` | Kept. A warning names the provider, the count and the passage ids, with a reason: `text_mismatch`, or `document_unavailable` (a draft, withdrawn, unknown or unreadable document) |
+| `enforce` | Dropped, logged at error. Nothing left makes the provider unavailable (`unverified_evidence`), so the fallback is asked. A partly dropped answer is not cached |
+
+A provider with `judges = false` is held to three more rules:
+
+- Its none is unavailable (`none_unjudged`) and is not cached, so the fallback is asked. With no other provider in the route it is a none as before, still not cached. If it is the last of several, the search is unavailable: only a provider that judges can end in the refusal line.
+- A found with `low_confidence` or `degraded` is unavailable (`low_unjudged`), not used and not cached.
+- On a route with `tags`, an item whose document has none of the route's tags is dropped. The host's own record of the document decides, not the tags the provider sends. Nothing left is unavailable (`out_of_scope`).
+
+**Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply, with `provider` and `route_why`: `tags`, `scope`, `default`, or `fallback:<code>` when the primary failed with that code. The log line also has `route_why` and `verify`. The span adds `synapse.knowledge.route_why`, `.provider_ms`, `.breaker` (closed, open or half_open) and `.verify` (ok, mismatch, dropped, cached, off, or `-`). The answer record keeps `provider`, `route` and `route_why`, and the console's answer detail shows them. `/healthz` reports `mode`. Metrics are in [observability](../ops/observability.md).
 
 **`speaks` default.** The spec default is `false`. It is `true` here so the providers in today's files keep answering with no edit. A provider that must not answer sets `speaks = false`.
 

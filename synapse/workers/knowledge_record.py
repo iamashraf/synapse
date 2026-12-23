@@ -13,6 +13,7 @@ from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
 from synapse.guard import KEEP_MAX, mask_display, public_numbers
+from synapse.knowledge.answerlog import SERVED_LABEL
 from synapse.knowledge.answers import asks_about_past
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.workers.base import CallDeps
@@ -57,6 +58,7 @@ class Recording:
         self._deps: CallDeps | None = None  # the session is gone when the shutdown callback flushes
         self._gate: float | None = None
         self._low = False
+        self._served: dict[str, str] = {}   # which provider answered, by which route and why: the last search of the reply that said
 
     def _metric(self, ev) -> None:
         if getattr(ev, "type", "") != "llm_metrics":
@@ -95,7 +97,7 @@ class Recording:
             log.warning("call %s: answer record not stored: %s", rec["call_id"], type(e).__name__)
 
     def _reset_draft(self) -> None:
-        self._gate, self._low, self._hit = None, False, None
+        self._gate, self._low, self._hit, self._served = None, False, None, {}
 
     def _observe(self, body: dict) -> None:
         try:
@@ -107,6 +109,7 @@ class Recording:
             g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise
             self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
+        self._served |= {k: v for k in ("provider", "route", "route_why") if isinstance(v := body.get(k), str) and SERVED_LABEL.fullmatch(v)}   # a bad value is left out, never fails the record
 
     def _begin(self) -> None:
         if self._began is None:
@@ -174,7 +177,7 @@ class Recording:
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
-            "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+            "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), **self._served, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         deps.grounding = self._grounding(status, passages, shown, checks, spoken)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()

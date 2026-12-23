@@ -12,7 +12,7 @@ from synapse.knowledge import result as gate
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import MAX_BODY, GroundClient
-from synapse.knowledge.ground.config import Route
+from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD, Route
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import Passage
 from synapse.knowledge.result import SearchResult
@@ -31,7 +31,7 @@ def fake():
 
 
 def provider(fake, clock=time.monotonic) -> gr.RemoteProvider:
-    return gr.RemoteProvider("ground", GroundClient(fake.url, "secret-token"), clock)
+    return gr.RemoteProvider("ground", GroundClient(fake.url, "secret-token"), clock, judges=True)
 
 
 def run(coro):
@@ -216,7 +216,7 @@ def dead_url() -> str:
 
 
 def test_a_provider_that_is_down_is_unavailable_not_an_error():
-    p = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"))   # construction touches nothing
+    p = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"), judges=True)   # construction touches nothing
     with pytest.raises(Unavailable, match="caps_unknown"):
         run(p.search(ASK, 1.0))
 
@@ -270,13 +270,13 @@ def test_breaker_opens_after_three_failures_and_lets_one_probe_through(fake):
             run(p.search(ASK, 1.0))
     with pytest.raises(Unavailable, match="breaker_open"):
         run(p.search(ASK, 1.0))
-    now[0] += gr.BREAKER_COOLDOWN_S
+    now[0] += BREAKER_COOLDOWN_S
     with pytest.raises(Unavailable, match="http_503"):   # the probe fails: open again, for a full cooldown
         run(p.search(ASK, 1.0))
     with pytest.raises(Unavailable, match="breaker_open"):
         run(p.search(ASK, 1.0))
     assert len(fake.calls) == 4
-    now[0] += gr.BREAKER_COOLDOWN_S
+    now[0] += BREAKER_COOLDOWN_S
     fake.reply = Reply()
     assert run(p.search(ASK, 1.0))[0].status == "ok"
     assert run(p.search(ASK, 1.0))[0].status == "ok"   # closed again
@@ -289,7 +289,7 @@ def test_a_probe_the_worker_cancelled_does_not_wedge_the_breaker(fake):
     for _ in range(3):
         with pytest.raises(Unavailable):
             run(p.search(ASK, 1.0))
-    now[0] += gr.BREAKER_COOLDOWN_S
+    now[0] += BREAKER_COOLDOWN_S
     fake.reply = Reply(delay=3.0)
 
     async def go():
@@ -300,7 +300,7 @@ def test_a_probe_the_worker_cancelled_does_not_wedge_the_breaker(fake):
             await probe
     run(go())
     assert p.breaker.blocked()   # one probe at a time
-    now[0] += gr.BREAKER_COOLDOWN_S
+    now[0] += BREAKER_COOLDOWN_S
     assert not p.breaker.blocked()
 
 
@@ -326,7 +326,7 @@ def router(fake, second=None, clock=time.monotonic, **kw) -> gr.GroundRouter:
     """One default route: the fake provider "ground", then `second` (another fake) as its fallback."""
     providers = {"ground": provider(fake, clock)}
     if second:
-        providers["second"] = gr.RemoteProvider("second", GroundClient(second.url, "t"), clock)
+        providers["second"] = gr.RemoteProvider("second", GroundClient(second.url, "t"), clock, judges=True)
     return gr.GroundRouter(providers, [Route(primary="ground", fallback=["second"] if second else [])], clock)
 
 
@@ -442,8 +442,8 @@ def test_no_time_left_asks_no_provider(fake, second):
 
 
 def test_a_provider_down_at_start_leaves_the_service_degraded_not_stopped(second):
-    down = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"))
-    r = gr.GroundRouter({"ground": down, "second": gr.RemoteProvider("second", GroundClient(second.url, "t"))},
+    down = gr.RemoteProvider("ground", GroundClient(dead_url(), "t"), judges=True)
+    r = gr.GroundRouter({"ground": down, "second": gr.RemoteProvider("second", GroundClient(second.url, "t"), judges=True)},
                         [Route(primary="ground", fallback=["second"])])
     assert run(r.search(ASK, 2.0)).result.status == "ok"
 
@@ -468,7 +468,7 @@ def three():
 
 
 def routed(fakes, routes, clock=time.monotonic) -> gr.GroundRouter:
-    providers = {n: gr.RemoteProvider(n, GroundClient(f.url, "t"), clock) for n, f in zip("abc", fakes, strict=False)}
+    providers = {n: gr.RemoteProvider(n, GroundClient(f.url, "t"), clock, judges=True) for n, f in zip("abc", fakes, strict=False)}
     return gr.GroundRouter(providers, routes, clock)
 
 
@@ -508,12 +508,12 @@ def test_the_fallback_of_a_route_is_asked_only_when_the_primary_is_unavailable(t
 def test_two_routes_naming_one_provider_share_its_breaker_and_caps(three):
     three[0].reply = Reply(500)
     r = routed(three, [Route(scope=["cards_help"], primary="a"), Route(primary="a")])
-    for i in range(gr.BREAKER_THRESHOLD):
+    for i in range(BREAKER_THRESHOLD):
         with pytest.raises(Unavailable):
             run(r.search(ask_in("cards_help", query=f"question {i}"), 2.0))
     with pytest.raises(Unavailable, match="breaker_open"):   # the other route sees the same provider, already open
         run(r.search(ask_in("loans_help", query="another one"), 2.0))
-    assert len(three[0].calls) == gr.BREAKER_THRESHOLD and len(r.providers) == 3
+    assert len(three[0].calls) == BREAKER_THRESHOLD and len(r.providers) == 3
 
 
 def test_the_cache_is_per_serving_provider(three):
@@ -524,16 +524,16 @@ def test_the_cache_is_per_serving_provider(three):
 
 def test_the_providers_own_limit_beats_the_file_default(fake):
     long = ask_in(query="q" * 50)
-    small = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10)
+    small = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10, judges=True)
     with pytest.raises(Unavailable, match="query_too_long"):   # capabilities declare no limit: the file's default
         fake.caps = Reply(payload={k: v for k, v in CAPS.items() if k != "limits"})
         run(small.search(long, 1.0))
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 500}})
-    fresh = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10)
+    fresh = gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=10, judges=True)
     assert run(fresh.search(long, 1.0))[0].status == "ok"   # the provider's 500 is the ceiling, not the 10
     fake.caps = Reply(payload={**CAPS, "limits": {"max_query_chars": 20}})
     with pytest.raises(Unavailable, match="query_too_long"):
-        run(gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=1000).search(long, 1.0))
+        run(gr.RemoteProvider("ground", GroundClient(fake.url, "t"), max_query_chars=1000, judges=True).search(long, 1.0))
 
 
 @pytest.mark.parametrize("caps,down", [(Reply(payload=CAPS), []), (Reply(500), ["ground"]),

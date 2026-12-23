@@ -47,6 +47,9 @@ function Detail({ a }: { readonly a: AnswerDetail }) {
             <dt>{m.detail.call}</dt><dd className="mono"><UntrustedText text={a.call_id} /></dd>
             <dt>{m.detail.trace}</dt><dd className="mono">{a.trace_id === null ? m.detail.noTrace : <UntrustedText text={a.trace_id} />}</dd>
             <dt>{m.detail.agent}</dt><dd>{a.agent === null ? m.outcome.none : <UntrustedText text={agentLabel(a.agent)} />}</dd>
+            <dt>{m.detail.provider}</dt><dd className="mono">{a.provider === null ? m.outcome.none : <UntrustedText text={a.provider} />}</dd>
+            <dt>{m.detail.route}</dt><dd className="mono">{a.route === null ? m.outcome.none : <UntrustedText text={a.route} />}</dd>
+            <dt>{m.detail.routeWhy}</dt><dd className="mono">{a.route_why === null ? m.outcome.none : <UntrustedText text={a.route_why} />}</dd>
           </dl>
         </Panel>
       </div>

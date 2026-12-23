@@ -128,7 +128,8 @@ def test_detail_exact_body(env):
                  "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": [], "review": None, "trace_id": "ab" * 16,
                  "spoken": "A SWIFT payment costs 15 pounds.", "failures": [],
                  "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"},
-                 "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": None}]}
+                 "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": None}],
+                 "provider": None, "route": None, "route_why": None}   # a record from before they were kept
 
 
 def test_not_found_and_malformed_look_the_same(env):

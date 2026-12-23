@@ -21,6 +21,7 @@ from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
+from synapse.knowledge.ground.provider import CAPS_REFRESH_S, CAPS_RETRY_S
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.redteam.ground_fakes import CAPS, FakeProvider, Reply, body, ev
 
@@ -96,7 +97,7 @@ def test_a_failed_capabilities_fetch_is_retried_after_a_pause_not_on_every_call(
     fake.caps = Reply(payload=CAPS)
     with pytest.raises(Unavailable, match="caps_unknown"):   # inside the pause: no new fetch
         run(p.search(ASK, 2.0))
-    now[0] += gr.CAPS_RETRY_S
+    now[0] += CAPS_RETRY_S
     assert run(p.search(ASK, 2.0))[0].status == "ok"
 
 
@@ -113,7 +114,7 @@ def test_capabilities_are_refreshed_and_a_provider_that_turns_ungrounded_stops_b
     async def go():
         await p.search(ASK, 2.0)
         fake.caps = Reply(payload={**CAPS, "provenance": "ungrounded"})
-        now[0] += gr.CAPS_REFRESH_S
+        now[0] += CAPS_REFRESH_S
         await p.search(ask("another question"), 2.0)   # kicks the refresh, off the call path
         await asyncio.sleep(0.5)
         with pytest.raises(Unavailable, match="unsupported"):
@@ -273,7 +274,7 @@ def test_a_changed_index_version_is_noticed_within_the_refresh_interval(fake):
         assert len(fake.calls) == 1   # cached
         fake.caps = Reply(payload={**CAPS, "index_version": "v2"})
         fake.reply = Reply(payload=body(index_version="v2"))
-        now[0] += gr.CAPS_REFRESH_S
+        now[0] += CAPS_REFRESH_S
         await r.search(ASK, 2.0)   # this one may still be served from the cache; it starts the refresh
         await asyncio.sleep(0.5)
         await r.search(ASK, 2.0)
@@ -292,7 +293,7 @@ def test_the_refresh_is_not_started_twice_and_not_before_it_is_due(fake):
         for _ in range(3):
             await r.search(ASK, 2.0)
         assert r.providers["ground"]._refresh is None   # nothing due yet
-        now[0] += gr.CAPS_REFRESH_S
+        now[0] += CAPS_REFRESH_S
         await r.search(ASK, 2.0)
         first = r.providers["ground"]._refresh
         await r.search(ASK, 2.0)

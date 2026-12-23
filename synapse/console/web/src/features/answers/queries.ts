@@ -12,7 +12,7 @@ const item = {
 const parseList = object({ answers: rowsOf(object(item)), dropped: field('answers', droppedOf(object(item))) });
 const parseDetail = object({
   ...item,
-  trace_id: nullable(str), spoken: str, failures: arrayOf(str),
+  trace_id: nullable(str), spoken: str, failures: arrayOf(str), provider: nullable(str), route: nullable(str), route_why: nullable(str),
   checks: object(Object.fromEntries(checkKeys.map((k) => [k, check])) as Record<(typeof checkKeys)[number], typeof check>),
   passages: arrayOf(object({ passage_id: str, n: num, document: str, tags: nullable(arrayOf(str)) })),
 });

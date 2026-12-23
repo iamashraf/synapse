@@ -180,8 +180,10 @@ describe('magnetic button', () => {
     const x = parseFloat(button.style.getPropertyValue('--mx'));
     expect(x).toBeGreaterThan(0);
     expect(x).toBeLessThanOrEqual(MAGNET_MAX_REM);
+    expect(button.hasAttribute('data-near')).toBe(true);
     fireEvent.pointerMove(window, { clientX: 900, clientY: 900 });
     expect(button.style.getPropertyValue('--mx')).toBe('');
+    expect(button.hasAttribute('data-near')).toBe(false);
   });
   it.each([['reduced motion', { [FINE]: true, [REDUCED]: true }], ['touch', { [FINE]: true, [COARSE]: true }], ['no fine pointer', {}]])('does nothing with %s', (_n, table) => {
     media(table);
@@ -211,8 +213,10 @@ describe('velocity tilt', () => {
     const card = screen.getByText('Card');
     sweep(card);
     expect(card.style.getPropertyValue('--ry')).toBe(`${String(TILT_MAX_DEG)}deg`);
+    expect(card.hasAttribute('data-near')).toBe(true);
     fireEvent.pointerLeave(card);
     expect(card.style.getPropertyValue('--ry')).toBe('');
+    expect(card.hasAttribute('data-near')).toBe(false);
   });
   it.each([['reduced motion', { [FINE]: true, [REDUCED]: true }], ['touch', { [FINE]: true, [COARSE]: true }]])('does nothing with %s', (_n, table) => {
     media(table);
@@ -256,6 +260,12 @@ describe('the motion stylesheet', () => {
   it('keeps the hold token, in tokens.css, equal to the hold time in code', () => {
     expect(tokens).toContain(`--dur-hold: ${String(HOLD_MS)}ms`);
     expect(css).not.toMatch(/^\s*--[\w-]+\s*:/m);
+  });
+  it('keeps no transform at rest on the magnet and the line cards', () => {
+    expect(css).not.toMatch(/\.magnet\s*\{[^}]*transform:\s*(translate|perspective)/);
+    expect(css).not.toMatch(/\.lines label\s*\{[^}]*transform:\s*(translate|perspective)/);
+    expect(css).toMatch(/\.magnet\[data-near\]\s*\{[^}]*transform:\s*translate/);
+    expect(css).toMatch(/\.lines label\[data-near\]\s*\{[^}]*transform:\s*perspective/);
   });
   it('keeps the selected tab visible in forced colours', () => {
     expect(css).toMatch(/@media \(forced-colors: active\)\s*\{[^}]*\.tabs button\[aria-selected=true\]\s*\{[^}]*border-bottom-color:\s*Highlight/);

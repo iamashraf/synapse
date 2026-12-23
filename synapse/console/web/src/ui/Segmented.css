@@ -21,4 +21,6 @@
 .seg button[role="tab"][aria-selected="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); } /* its underline is the gliding indicator */
 .seg button[aria-pressed="true"], .seg button[aria-checked="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
 .seg button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
+/* Forced colours drop the fill and the underline, so the pressed or selected option keeps a system-colour outline. */
+@media (forced-colors: active) { .seg button[aria-pressed="true"], .seg button[aria-checked="true"], .seg button[role="tab"][aria-selected="true"] { outline: var(--bw-2) solid Highlight; outline-offset: calc(-1 * var(--bw-2)); } }
 @media (max-width: 48rem) { .seg button { min-height: var(--target-touch); min-width: var(--target-touch); } }

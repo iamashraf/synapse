@@ -20,7 +20,7 @@ export function useMagnet(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const el = ref.current;
     if (!el || !fine || reduced) return undefined;
-    const reset = () => { el.style.removeProperty('--mx'); el.style.removeProperty('--my'); };
+    const reset = () => { el.removeAttribute('data-near'); el.style.removeProperty('--mx'); el.style.removeProperty('--my'); };
     let frame = 0;
     let at: PointerEvent | null = null;
     const paint = (e: PointerEvent) => {
@@ -30,6 +30,7 @@ export function useMagnet(ref: RefObject<HTMLElement | null>): void {
       const dy = e.clientY - (r.top + r.height / 2);
       const reach = MAGNET_REACH_REM * remPx();
       if (Math.abs(dx) > r.width / 2 + reach || Math.abs(dy) > r.height / 2 + reach) { reset(); return; }
+      el.setAttribute('data-near', '');
       el.style.setProperty('--mx', `${String(clamp(dx / 8 / remPx(), MAGNET_MAX_REM))}rem`);
       el.style.setProperty('--my', `${String(clamp(dy / 8 / remPx(), MAGNET_MAX_REM))}rem`);
     };
@@ -52,8 +53,9 @@ export function useTilt(ref: RefObject<HTMLElement | null>): void {
     const el = ref.current;
     if (!el || !fine || reduced) return undefined;
     let last: { x: number; t: number } | null = null;
-    const reset = () => { last = null; el.style.removeProperty('--ry'); };
+    const reset = () => { last = null; el.removeAttribute('data-near'); el.style.removeProperty('--ry'); };
     const move = (e: PointerEvent) => {
+      el.setAttribute('data-near', '');
       if (last && e.timeStamp > last.t) el.style.setProperty('--ry', `${String(clamp(((e.clientX - last.x) / (e.timeStamp - last.t)) * 2, TILT_MAX_DEG))}deg`);
       last = { x: e.clientX, t: e.timeStamp };
     };

@@ -2,8 +2,12 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Segmented } from './Segmented';
+import css from './Segmented.css?raw';
 
 describe('Segmented', () => {
+  it('marks the pressed option with a system-colour outline in forced colours', () => {
+    expect(css).toMatch(/@media \(forced-colors: active\)[^{]*\{[^}]*aria-pressed="true"[^}]*outline:[^;}]*Highlight/);
+  });
   it('is a labelled group of toggle buttons with one pressed', async () => {
     const onChange = vi.fn();
     render(

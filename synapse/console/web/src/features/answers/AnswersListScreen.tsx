@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DroppedNote, EmptyState, formatClock, formatDateTime, href, Icon, PageHeader, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
+import { DroppedNote, EmptyState, formatClock, formatDateTime, href, Icon, PageHeader, Segmented, SkeletonHandoff, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
 import { isRefused, Outcome, ReviewPill, score } from './outcome';
 import { Problem } from './Problem';
@@ -32,6 +32,7 @@ export default function AnswersListScreen() {
         <span className="sm muted"><Icon name="info" size="sm" /> {m.detail.auditNotice}</span>
       </div>
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
+      <SkeletonHandoff loading={!rows && !query.isError} skeleton={<SkeletonRows label={m.list.loading} />}>
       {rows ? (
         <div className="an-scroll">
           <Table
@@ -45,9 +46,8 @@ export default function AnswersListScreen() {
           />
           <DroppedNote count={query.data?.dropped} />
         </div>
-      ) : query.isError ? null : (
-        <SkeletonRows label={m.list.loading} />
-      )}
+      ) : null}
+      </SkeletonHandoff>
     </div>
   );
 }

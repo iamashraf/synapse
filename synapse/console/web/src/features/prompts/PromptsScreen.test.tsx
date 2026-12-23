@@ -206,7 +206,7 @@ describe('feedback', () => {
     const form = within(panel).getByRole('form', { name: 'Add feedback' });
     await user.type(within(form).getByLabelText('Note'), 'Asked twice for the date of birth');
     expect(within(form).getByText('33 of 200 characters')).toBeTruthy();
-    await user.click(within(form).getByLabelText('Improve this'));
+    await user.click(within(form).getByRole('switch', { name: 'Improve this' }));
     await user.type(within(form).getByLabelText('Call id (optional)'), 'b7e1d00d00000000000000000000000b');
     await user.click(within(form).getByRole('button', { name: 'Add feedback' }));
     expect(await within(panel).findByText('Asked twice for the date of birth')).toBeTruthy();

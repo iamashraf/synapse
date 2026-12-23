@@ -31,6 +31,7 @@ import {
   SOUND_KEYS,
   useLocalFlag,
   useNewIdBeep,
+  Switch,
 } from '@/ui';
 import { messages } from './messages';
 import { DEFAULT_WAIT_LIMIT_SECONDS, POLL_MS, useLoudAlertIds, useQueueOverview, type AbandonedCall, type QueueAgent, type WaitingCaller } from './queries';
@@ -318,7 +319,7 @@ export default function QueueScreen({ endCall }: { readonly endCall?: (callId: s
         actions={
           <>
             {sound.blocked && <Button size="sm" onClick={sound.enable}>{messages.sound.off}</Button>}
-            <label className="sm"><input type="checkbox" checked={soundOn} onChange={(e) => { setSoundOn(e.target.checked); if (e.target.checked) sound.enable(); }} /> {messages.sound.label}</label>
+            <Switch checked={soundOn} onChange={(on) => { setSoundOn(on); if (on) sound.enable(); }}>{messages.sound.label}</Switch>
             {data && <span className="sm muted">{messages.updated(Math.floor(age / 1000))}</span>}
             <Button size="sm" onClick={retry}>{messages.refresh}</Button>
           </>

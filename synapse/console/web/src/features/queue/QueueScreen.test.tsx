@@ -222,8 +222,8 @@ describe('queue target and sound', () => {
   });
   it('keeps the alert sound off until the toggle is turned on', async () => {
     await openQueue();
-    const box = screen.getByRole('checkbox', { name: 'Sound for new alerts' });
-    expect((box as HTMLInputElement).checked).toBe(false);
+    const box = screen.getByRole('switch', { name: 'Sound for new alerts' });
+    expect(box.getAttribute('aria-checked')).toBe('false');
     await userEvent.click(box);
     expect(window.localStorage.getItem('synapse.sound.alerts')).toBe('1');
     window.localStorage.clear();

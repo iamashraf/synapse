@@ -192,6 +192,19 @@ describe('review panel', () => {
     expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: 'good answer' });
   });
 
+  it('the heart marks the answer helpful: it sets the Correct verdict and saves through the same review call', async () => {
+    mountDetail(1);
+    await screen.findByText('Your review');
+    const heart = screen.getByRole('button', { name: /Mark as helpful/ });
+    expect(heart.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(heart);
+    expect(heart.getAttribute('aria-pressed')).toBe('true');
+    expect(save().getAttribute('aria-disabled')).toBeNull();
+    await userEvent.click(save());
+    await screen.findByText('Review saved');
+    expect(reviewPosts.at(-1)).toEqual({ verdict: 'correct', note: '' });
+  });
+
   it('a double click sends one request', async () => {
     mountDetail(1);
     await screen.findByText('Your review');

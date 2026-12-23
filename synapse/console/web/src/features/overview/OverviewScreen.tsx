@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, formatUsd, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, useTilt, formatDateTime, formatUsd, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -23,6 +23,7 @@ interface CardProps<T> {
 
 function Card<T>({ title, to, page, q, empty = null, wide = false, children }: CardProps<T>) {
   const e = q.error;
+  const tilt = useTilt<HTMLDivElement>();
   let body: ReactNode;
   if (q.data !== undefined) body = empty ? <EmptyState title={empty.title}>{empty.body}</EmptyState> : children(q.data);
   else if (q.isError) {
@@ -31,7 +32,7 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
       : <ErrorState title={messages.errorTitle(title)} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{messages.errorBody}</ErrorState>;
   } else body = <SkeletonRows label={messages.loading(title)} />;
   return (
-    <div className={wide ? 'ov-wide' : undefined}>
+    <div ref={wide ? undefined : tilt} className={wide ? 'ov-wide' : undefined}>
       <PanelErrorBoundary what={title}>
         <Panel title={title} headingLevel={2} footer={<Link to={to}>{messages.open(page)}</Link>}>{body}</Panel>
       </PanelErrorBoundary>

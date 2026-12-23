@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, Field, formatDateTime, Panel, Segmented, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Field, formatDateTime, LiquidHeart, Panel, Segmented, UntrustedText, useToast } from '@/ui';
 import { messages as m } from './messages';
 import { ReviewPill } from './outcome';
 import { useReview, type AnswerDetail, type ReviewBody } from './queries';
@@ -41,6 +41,7 @@ export function ReviewPanel({ a }: { readonly a: AnswerDetail }) {
         </Field>
         <p className="sm muted" id={noteInfo}><span>{p.count(note.trim().length)}</span>. {p.neverShown}</p>
         <div className="row g2">
+          <LiquidHeart pressed={verdict === 'correct'} onChange={(on) => { setVerdict(on ? 'correct' : ''); }} label={p.helpful} />
           <Button type="submit" variant="primary" loading={save.isPending} {...(verdict === '' ? { disabledReason: p.needVerdict } : {})}>{save.isPending ? p.saving : p.save}</Button>
         </div>
       </form>

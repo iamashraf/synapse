@@ -18,7 +18,6 @@
 .prompts-feedback li:last-child { border-bottom: 0; padding-bottom: 0; }
 .prompts-form { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--bw) solid var(--line); }
 .prompts-count { margin-top: calc(-1 * var(--s-2)); }
-.prompts-check { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
 .prompts-pick { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-3); }
 /* The prompt text is shown as lines of plain text; colour marks the change, and the +/- marker and a hidden word say it too. */
 .prompts-diff { list-style: none; margin: 0; padding: var(--s-2) 0; background: var(--bg-sunken); border: var(--bw) solid var(--line); border-radius: var(--r-1); max-height: 60vh; overflow: auto; font-size: var(--fs-sm); line-height: var(--lh-sm); }

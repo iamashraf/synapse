@@ -39,6 +39,28 @@ describe('documents list', () => {
     expect(within(row(0)).getByText('17 Nov 2026')).toBeTruthy();
   });
 
+  it('filters the loaded list by name, title or topic; Escape clears it', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    await userEvent.click(screen.getByRole('button', { name: 'Search documents' }));
+    await userEvent.keyboard('zzzz-no-such');
+    expect(await screen.findByText('No document matches')).toBeTruthy();
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search documents' }));
+    await userEvent.keyboard('wire');
+    expect(rows().length).toBeGreaterThan(0);
+    expect(rows().length).toBeLessThan(3);
+    await userEvent.keyboard('{Escape}');
+    expect(rows().length).toBe(3);
+  });
+
+  it('withdraw offers the hold beside the plain confirm button', async () => {
+    mountDetail('loan-rates-2025');
+    await userEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    const d = await screen.findByRole('dialog');
+    expect(within(d).getByRole('button', { name: 'Hold to confirm' })).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Withdraw document' })).toBeTruthy();
+  });
+
   it('uploads a good file as a draft and shows it', async () => {
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });

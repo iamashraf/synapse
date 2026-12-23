@@ -25,6 +25,7 @@ export const messages = {
     hint: 'Numbers are hidden when saved.',
     neverShown: 'The note is kept for tuning exports only. It is never shown here, not even to you.',
     count: (n: number) => `${String(n)} of 500`,
+    helpful: 'Mark as helpful (sets the verdict to Correct)',
     save: 'Save review',
     saving: 'Saving',
     saved: 'Review saved',

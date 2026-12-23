@@ -52,13 +52,8 @@ def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]], sup
         try:
             held = {d.id: d for d in p.ingest.list_documents()}
         except IngestError:
-            if dry_run:   # what it holds is unknown: not "nothing", so nothing is planned or shown for it
-                out[p.name] = {"wanted": len(mine), "synced": 0, "pending": len(mine), "failed": 0, "unrouted": 0, "list_failed": 1}
-            else:
-                engine.tick_provider(p)   # the same list again: it plans only when the list is complete
-                out[p.name] = _counts(engine, p, mine, set())
-                if engine.reconciler.get(p.name) != "ok":
-                    out[p.name]["list_failed"] = 1
+            # what it holds is unknown: not "nothing", so nothing is planned, shown or sent for it, and no second list is tried
+            out[p.name] = {"wanted": len(mine), "synced": 0, "pending": len(mine), "failed": 0, "unrouted": 0, "list_failed": 1} if dry_run else {**_counts(engine, p, mine, set()), "list_failed": 1}
             continue
         everything = {i for i, w in wants.items() if p in engine.chain(w)}   # the deletes too: a link's old id is judged where it is held
         pl = plan(wants, everything, held)

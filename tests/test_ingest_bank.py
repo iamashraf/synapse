@@ -459,6 +459,15 @@ def test_a_real_run_whose_list_failed_plans_no_supersedes_or_delete_and_exits_no
     assert fake.calls("PUT") == [] and fake.calls("DELETE") == [] and fake.tombstones == {}
 
 
+def test_a_real_run_whose_first_list_failed_does_not_run_a_pass_on_a_second_list(h, fake, run, allow):
+    _edition(h)
+    _hold(fake)
+    _list_fails(fake, times=1)
+    code, out = run()
+    assert code == 1 and "p0: list failed" in out
+    assert fake.calls("PUT") == [] and fake.calls("DELETE") == [] and fake.tombstones == {}
+
+
 def _lag(h, fake, run):
     """The old id was sent and synced, then the provider's list stops showing it; the link is added after."""
     ingest_bank(h.store, h.router, h.outbox)

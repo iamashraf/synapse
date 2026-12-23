@@ -110,3 +110,8 @@ def test_a_withdrawn_id_the_old_provider_holds_as_a_tombstone_is_left_alone():
 def test_ids_only_the_provider_holds_are_counted_and_never_touched():
     p = run([put()], [held(put()), RemoteDoc("bank-doc", 1, "indexed", "v1"), RemoteDoc("other", 1, "withdrawn", "v1")])
     assert p.actions == [] and p.unknown == 2
+
+
+def test_a_superseded_bank_edition_is_never_put_and_waits_for_its_new_edition():
+    p = run([put("fees"), delete("fees-2025", by="fees")])
+    assert p.actions == [Action("fees", "put", None, "missing")] and p.waiting == {"fees-2025"}

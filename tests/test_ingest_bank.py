@@ -1,4 +1,6 @@
 """The bank's own documents, put to every provider that takes documents by one script that uses the same client (not the console)."""
+import json
+
 import pytest
 from ingest_fakes import IngestFake, err
 from ingest_harness import FM, Harness
@@ -77,3 +79,51 @@ def test_the_command_exits_nonzero_when_something_is_left_and_prints_counts_only
     assert main([]) == 1
     out = capsys.readouterr().out
     assert "p0" in out and "failed" in out and "twelve pounds" not in out
+
+
+def _edition(h):
+    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="superseded_by: card-fees\n", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+
+
+def _put_bodies(fake):
+    return [(c[1], json.loads(c[3])) for c in fake.calls("PUT") if "dry_run" not in c[1]]
+
+
+def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_one_put(h, fake):
+    _edition(h)
+    first = ingest_bank(h.store, h.router, h.outbox)
+    assert first == {"p0": {"wanted": 2, "synced": 2, "pending": 0, "failed": 0}}
+    assert set(fake.docs) == {"card-fees", "wire-fees"} and "card-fees-2025" in fake.tombstones
+    sent = _put_bodies(fake)
+    assert not any(path.endswith("/card-fees-2025") for path, _ in sent) and len(sent) == 2
+    assert dict(sent)["/v1/documents/card-fees"]["supersedes"] == ["card-fees-2025"]
+    assert all("supersedes" not in body for path, body in sent if not path.endswith("/card-fees"))
+    assert fake.calls("DELETE") == []
+
+
+def test_a_second_run_sends_nothing_and_the_old_edition_is_not_a_conflict(h, fake):
+    _edition(h)
+    ingest_bank(h.store, h.router, h.outbox)
+    before = len(fake.log)
+    assert ingest_bank(h.store, h.router, h.outbox)["p0"]["failed"] == 0
+    assert [c for c in fake.log[before:] if c[0] in ("PUT", "DELETE")] == []
+
+
+def test_a_provider_that_holds_both_editions_live_is_repaired_by_one_revised_put(h, fake):
+    ingest_bank(h.store, h.router, h.outbox)
+    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+    ingest_bank(h.store, h.router, h.outbox)
+    assert set(fake.docs) == {"card-fees", "wire-fees", "card-fees-2025"}   # the state the old bug left behind
+    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="superseded_by: card-fees\n", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+    n = len(fake.calls("PUT"))
+    out = ingest_bank(h.store, h.router, h.outbox)
+    assert out["p0"]["failed"] == 0 and set(fake.docs) == {"card-fees", "wire-fees"} and "card-fees-2025" in fake.tombstones
+    new = [json.loads(c[3]) for c in fake.calls("PUT")[n:]]
+    assert len(new) == 1 and new[0]["supersedes"] == ["card-fees-2025"] and new[0]["revision"] == 2 and fake.calls("DELETE") == []
+
+
+def test_a_dry_run_counts_the_new_edition_and_not_the_superseded_one(h, fake):
+    _edition(h)
+    out = ingest_bank(h.store, h.router, h.outbox, dry_run=True)
+    assert out == {"p0": {"wanted": 2, "synced": 0, "pending": 2, "failed": 0, "unrouted": 0}}
+    assert fake.docs == {} and fake.calls("PUT") == []

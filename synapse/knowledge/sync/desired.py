@@ -4,7 +4,7 @@ The folders are the truth (level-triggered sync): nothing here remembers an even
 loses nothing. Drafts are never wanted. The bank's own documents are wanted only for the one-shot bulk ingest (include_bank)."""
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from synapse.knowledge import passages
@@ -52,16 +52,30 @@ def _sidecar_editions(store: DocStore) -> dict[str, str]:
 
 
 def desired_state(store: DocStore, *, include_bank: bool = False) -> dict[str, Want]:
+    """The one edition rule: a document whose front matter says `superseded_by: X`, with X a wanted document, is replaced by X. X's PUT lists every
+    replaced id in supersedes (those named by front matter and by a withdrawal sidecar), and the provider withdraws them in the same swap. The old id
+    is never a put: it is a delete that waits for X. An X that is not there leaves the old document a plain put (nothing to supersede it)."""
     editions = _sidecar_editions(store)
     wants: dict[str, Want] = {}
+    named: dict[str, str] = {}
     roots = [store.approved, *([store.bank] if include_bank else [])]
     for root in roots:
         for p in passages.document_paths(root) if root.is_dir() else []:
-            supersedes = tuple(sorted(old for old, new in editions.items() if new == p.stem))
             try:
-                wants[p.stem] = _doc(p, supersedes, approved=True)
+                wants[p.stem] = _doc(p, (), approved=True)
+                named[p.stem] = passages.parse(p)[0].get("superseded_by", "")
             except (ValueError, OSError, UnicodeDecodeError, WireError):
                 log.error("sync skips an unreadable approved document id=%s", p.stem)   # never listed, never deleted from a provider
+    for old, new in named.items():
+        if new != old and new in wants:
+            editions[old] = new
+    for old in named:
+        if (new := editions.get(old)) and new != old and new in wants:
+            w = wants[old]
+            wants[old] = Want(old, "delete", superseded_by=new, scope=w.scope, tags=w.tags)
+    for id, w in list(wants.items()):
+        if w.op == "put" and (supersedes := tuple(sorted(old for old, new in editions.items() if new == id))):
+            wants[id] = replace(w, doc=replace(w.doc, supersedes=supersedes))
     for p in passages.document_paths(store.withdrawn) if store.withdrawn.is_dir() else []:
         try:
             meta = passages.parse(p)[0]

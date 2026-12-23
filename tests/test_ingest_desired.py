@@ -102,3 +102,32 @@ def test_a_draft_is_built_without_an_approver_for_the_dry_run(store):
     put(store.drafts, "wire-fees", by="draft")
     w = draft_want(store, "wire-fees")
     assert w.doc.approved_by == "" and w.doc.labels == ("public",)
+
+
+def test_a_bank_edition_carries_the_ids_that_name_it_and_the_old_one_is_a_delete_never_a_put(store):
+    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    put(store.bank, "fees")
+    first = desired_state(store, include_bank=True)
+    assert first["fees"].op == "put" and first["fees"].doc.supersedes == ("fees-2025",)
+    assert (first["fees-2025"].op, first["fees-2025"].superseded_by, first["fees-2025"].doc) == ("delete", "fees", None)
+    assert desired_state(store, include_bank=True)["fees"].fingerprint == first["fees"].fingerprint
+
+
+def test_an_old_edition_whose_new_one_is_not_there_stays_a_plain_put_and_nothing_supersedes(store):
+    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    w = desired_state(store, include_bank=True)["fees-2025"]
+    assert w.op == "put" and w.doc.supersedes == ()
+
+
+def test_the_bank_editions_do_not_exist_for_the_service_that_does_not_sync_the_bank(store):
+    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    put(store.bank, "fees")
+    assert desired_state(store) == {}
+
+
+def test_front_matter_and_a_withdrawal_sidecar_name_the_replaced_ids_together(store):
+    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    put(store.approved, "fees")
+    withdraw(store, "fees-2024", edition="fees")
+    w = desired_state(store, include_bank=True)
+    assert w["fees"].doc.supersedes == ("fees-2024", "fees-2025")

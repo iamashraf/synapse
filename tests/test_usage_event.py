@@ -46,6 +46,16 @@ def test_default_scope_is_sandbox_so_an_undeclared_process_fails_safe():
     assert u.current_scope().mode is u.ExecMode.SANDBOX
 
 
+def test_a_scope_bound_by_one_test_is_gone_for_the_next_part_1():
+    u.declare_process(u.ExecMode.LIVE, "agent")   # what a job entrypoint under test does
+    u.bind_scope(call_id="leaky")                 # the agent job binds its call id and never resets it
+
+
+def test_a_scope_bound_by_one_test_is_gone_for_the_next_part_2():
+    """Runs after part 1 (file order): the autouse fixture in conftest must have dropped its process mode and bound scope."""
+    assert u.current_scope() == u.UsageScope(u.ExecMode.SANDBOX, "unknown")
+
+
 def test_declare_process_sets_the_mode_and_a_scope_overrides_it(monkeypatch):
     monkeypatch.setattr(u, "_PROCESS", u._PROCESS)
     u.declare_process(u.ExecMode.LIVE, "agent")

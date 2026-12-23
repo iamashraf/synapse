@@ -23,11 +23,15 @@ def _let_through(src: str) -> bool:
 
 
 def test_every_dockerfile_copy_source_is_allowed_by_containerignore():
-    missing = []
-    for df in sorted((ROOT / "deploy").glob("*.Dockerfile")):
+    missing, checked = [], 0
+    dockerfiles = sorted((ROOT / "deploy").glob("*.Dockerfile"))
+    assert dockerfiles, "no deploy/*.Dockerfile found: nothing to check"
+    for df in dockerfiles:
         for src in _sources(df):
             if src.startswith(("$", "http")) or "*" in src or not (ROOT / src).exists():
                 continue   # not in this context (livekit.Dockerfile builds from its own source tree)
+            checked += 1
             if not _let_through(src):
                 missing.append(f"{df.name}: {src}")
+    assert checked, "no COPY source was in the build context: nothing was checked"
     assert not missing, f"COPY sources the build context drops: {missing}"

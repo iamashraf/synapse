@@ -73,6 +73,13 @@ export const messages = {
         unavailable: 'the provider is not available',
         supersede_refused: 'the edition would withdraw an older document for good, and nobody has allowed that yet',
         supersede_unconfirmed: 'the old document stays: its new edition is not confirmed at this provider',
+        retain_labels_narrowed: 'the new edition has fewer readers than the old one, so the old one is kept as it is until a person decides',
+        retain_unsupported: 'the provider stopped keeping old editions before the history was linked, so nothing was withdrawn and a person decides',
+        retained_unrouted: 'a replaced edition kept here is no longer routed here, so it is left as it is until a person decides',
+        retain_target_failed: 'the old edition failed at this provider, so it is left as it is until a person decides',
+        retain_not_applied: 'the new edition is in place but the provider did not link the old one, so a person looks',
+        retain_unverifiable: 'the provider gives no record hash, so the kept history cannot be confirmed',
+        predecessor_timeout: 'an old edition never finished indexing at this provider, so the history is not linked and a person decides',
         reply_mismatch: 'the provider\'s answer did not match what was sent',
       };
       return words[code] === undefined ? code : `${words[code]} (${code})`;

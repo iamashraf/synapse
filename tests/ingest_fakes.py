@@ -190,9 +190,13 @@ class IngestFake:
             return err(409, "revision_conflict")
         if dry:
             return Reply(200, {"valid": True, "id": id, "revision": rev, "record_sha256": rec_sha, "content_sha256": p["content_sha256"], "index_version": f"v{self.version}"})
-        rec = {"revision": rev, "content_sha256": p["content_sha256"], "record_sha256": rec_sha, "labels": p["labels"], "tags": p.get("tags"), "supersedes": p.get("supersedes"), "text": text}
+        rec = {"revision": rev, "content_sha256": p["content_sha256"], "record_sha256": rec_sha, "labels": p["labels"], "tags": p.get("tags"), "supersedes": p.get("supersedes"), "keep": bool(p.get("keep_superseded")), "text": text}
         if live and live["revision"] == rev:
             return Reply(200, self.state(id, live))   # an exact repeat: no new index_version
+        if live and live.get("keep") and (not p.get("keep_superseded") or not set(live.get("supersedes") or ()) <= set(p.get("supersedes") or ())):
+            return err(422, "invalid", "keep_superseded")   # E7: a later revision keeps keep_superseded and every id it superseded
+        if not p.get("keep_superseded") and any(self.docs.get(t, {}).get("superseded_by") for t in p.get("supersedes", [])):
+            return err(409, "superseded")   # E5: a tombstoning PUT never names an edition that is retained
         if p.get("keep_superseded"):   # contract v0.4 retain: a target must be live and indexed (E4), and stays, linked
             if self.caps["supports"].get("supersedes_mode") != "retain" or any(self.docs.get(t, {}).get("state", "indexed") != "indexed" or t not in self.docs for t in p["supersedes"]):
                 return err(422, "invalid", "supersedes")

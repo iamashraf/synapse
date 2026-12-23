@@ -105,11 +105,16 @@ class GroundRouter:
     def _screen(self, p: RemoteProvider, result: SearchResult, past: bool = False) -> tuple[SearchResult, bool]:
         """(result, whole). Evidence whose document is withdrawn is dropped, fail closed and loudly: a provider that still serves it is faulty.
         Nothing left is Unavailable, never a none: it says nothing about the corpus."""
-        gone = self.withdrawn() if past else self.withdrawn() | self.superseded()
-        kept = [(ps, s) for ps, s in result.passages if ps.doc_id not in gone]
+        withdrawn = self.withdrawn()
+        replaced = frozenset() if past else self.superseded() - withdrawn
+        kept = [(ps, s) for ps, s in result.passages if ps.doc_id not in withdrawn and ps.doc_id not in replaced]
         if len(kept) == len(result.passages):
             return result, True
-        log.error("ground provider=%s served %d evidence items of withdrawn documents: dropped", p.name, len(result.passages) - len(kept))
+        gone = sum(1 for ps, _ in result.passages if ps.doc_id in withdrawn)
+        if gone:
+            log.error("ground provider=%s served %d evidence items of withdrawn documents: dropped", p.name, gone)
+        if gone < len(result.passages) - len(kept):   # a replaced edition is expected while its successor is going in (both are current for a while): not a fault
+            log.warning("ground provider=%s served %d evidence items of replaced editions on a default ask: dropped", p.name, len(result.passages) - len(kept) - gone)
         if not kept:
             raise Unavailable("withdrawn_evidence")
         return SearchResult(result.status, result.gate_score, kept), False

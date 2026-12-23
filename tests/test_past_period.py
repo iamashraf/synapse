@@ -144,3 +144,23 @@ def test_the_service_turns_a_past_question_into_a_history_ask_and_a_refusal_into
     assert [p["passage_id"] for p in r.json()["passages"]] == ["fake:runbook-v1"]
     r = post(client, query="how did I restart the worker in 2020", tier="unverified")
     assert r.status_code == 503 and r.json()["detail"] == "past edition could not be retrieved" and "2025-01-01" in r.json()["note"]
+
+
+def test_a_bank_edition_the_provider_lost_the_link_for_is_never_served_to_a_default_ask(tmp_path, store, fakes):
+    (store.bank / "manual-v1.md").write_text(DOC.format(eff="2025-01-01", extra="superseded_by: manual-v2\n", text="Old manual."))
+    (store.bank / "manual-v2.md").write_text(DOC.format(eff="2026-01-01", extra="", text="New manual."))
+    old = ev("fake:manual-v1", "Old manual.", document_id="manual-v1", effective_date="2025-01-01")   # the provider forgot the link
+    r = router(store, ("a", fakes(RETAIN, [old])))
+    with pytest.raises(Unavailable, match="withdrawn_evidence"):
+        run(r.search(ASK, 3.0))
+
+
+def test_a_service_with_no_sync_engine_still_never_serves_a_replaced_edition_to_a_default_ask(tmp_path, store, fakes):
+    from test_ground_service import FakeCallState, post
+
+    from synapse.knowledge.answerlog import AnswerLog
+    from synapse.redteam.ground_fakes import knowledge_app
+    f = fakes(RETAIN, [V1])
+    client = TestClient(knowledge_app(tmp_path, f, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db"), docstore=store))
+    r = post(client, query="how do I restart the worker", tier="unverified")
+    assert r.status_code == 503 or all(p["passage_id"] != "fake:runbook-v1" for p in r.json()["passages"])

@@ -139,6 +139,12 @@ class Sender:
 
     def _failed(self, p: RemoteProvider, want: Want, action: Action, e: IngestError) -> str:
         before = p.index_version or "-"
+        if e.kind == "document" and action.op != "unroute" and e.code == "invalid" and e.field == "supersedes" and want.doc and want.doc.keep_superseded:
+            # a target the list shows indexed that the provider cannot link yet (list lag, E4): tried again next tick, not in an hour
+            row = self.outbox.get(want.id, p.name)
+            self.outbox.retry(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + self.backoff(row.attempts if row else 0, 0.0))
+            self._line(p, want, action.op, "retry", e.code, before)
+            return "pending"
         if e.kind == "document" and action.op != "unroute":
             self.outbox.failed(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code == "withdrawn")
             self._line(p, want, action.op, "conflict" if e.code == "withdrawn" else "failed", e.code, before)

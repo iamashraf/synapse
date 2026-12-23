@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -15,7 +16,7 @@ from fastapi import FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from synapse.knowledge import result as gate
@@ -57,7 +58,15 @@ class SearchBody(BaseModel):
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
     as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
-    include_superseded: bool = False   # a past-period question without a date (E11)
+    include_superseded: StrictBool = False   # a past-period question without a date (E11)
+
+    @field_validator("as_of", mode="before")
+    @classmethod
+    def _plain_date(cls, v):
+        """Only YYYY-MM-DD: pydantic would also read a timestamp number or a date-time as a date, and a time of day is not a UTC date."""
+        if v is not None and not (isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v)):
+            raise ValueError("as_of must be a YYYY-MM-DD date")
+        return v
 
 
 def _tier(body_tier: str, state: str) -> str:

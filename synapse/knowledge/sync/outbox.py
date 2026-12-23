@@ -19,11 +19,13 @@ from synapse.knowledge.sync.chain import EVENT_FIELDS, GENESIS, chain_hash
 
 PENDING, SYNCED, FAILED, CONFLICT = "pending", "synced", "failed", "conflict"
 PENDING_CODE, TIMEOUT_CODE = "pending", "pending_timeout"   # a record an async provider has not finished; the same, given up on
+WAITING_CODE, WAITING_TIMEOUT_CODE = "waiting_on_predecessor", "predecessor_timeout"   # a retain edition whose replaced editions are not indexed yet; the same, given up on (a conflict for a person)
 SCHEMA = """CREATE TABLE IF NOT EXISTS sync (doc_id TEXT NOT NULL, provider TEXT NOT NULL, op TEXT NOT NULL, fingerprint TEXT NOT NULL,
   state TEXT NOT NULL, code TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL DEFAULT 0,
   index_version TEXT NOT NULL DEFAULT '', withdrawn_index_version TEXT NOT NULL DEFAULT '', since REAL NOT NULL DEFAULT 0, PRIMARY KEY (doc_id, provider));
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, doc_id TEXT NOT NULL, provider TEXT NOT NULL, op TEXT NOT NULL,
   result TEXT NOT NULL, code TEXT NOT NULL, sha TEXT NOT NULL, index_version TEXT NOT NULL, withdrawn_index_version TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS retain (doc_id TEXT NOT NULL, provider TEXT NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (doc_id, provider));
 CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v NOT NULL)"""   # v has no column type: a hash made only of digits must stay text
 EVENT_SELECT = "SELECT seq, ts, doc_id, provider, op, result, code, sha, index_version, withdrawn_index_version, hash FROM events WHERE seq > ? ORDER BY seq LIMIT ?"
 SHA_SHOWN = 16
@@ -101,8 +103,9 @@ class Outbox:
                        "attempts=CASE WHEN ? THEN 0 ELSE sync.attempts + 1 END, "
                        "index_version=CASE WHEN excluded.index_version != '' THEN excluded.index_version ELSE sync.index_version END, "
                        "withdrawn_index_version=CASE WHEN excluded.withdrawn_index_version != '' THEN excluded.withdrawn_index_version ELSE sync.withdrawn_index_version END, "
-                       "since=CASE WHEN excluded.code = ? THEN CASE WHEN sync.since > 0 THEN sync.since ELSE excluded.since END ELSE 0 END",
-                       (doc_id, provider, op, fingerprint, state, code, 0 if reset else 1, at, index_version, withdrawn, self.clock() if code == PENDING_CODE else 0.0, int(reset), PENDING_CODE))
+                       "since=CASE WHEN excluded.code IN (?, ?) THEN CASE WHEN sync.since > 0 THEN sync.since ELSE excluded.since END ELSE 0 END",
+                       (doc_id, provider, op, fingerprint, state, code, 0 if reset else 1, at, index_version, withdrawn, self.clock() if code in (PENDING_CODE, WAITING_CODE) else 0.0, int(reset),
+                        PENDING_CODE, WAITING_CODE))
             if state != PENDING and (before is None or (before[2], before[3]) != (state, code)):
                 result = ("withdrawn_verified" if op == "delete" else "delivered") if state == SYNCED else "failed"
                 self._event(db, doc_id, provider, op, result, code, fingerprint, index_version, withdrawn)
@@ -114,6 +117,13 @@ class Outbox:
         event = dict(zip(EVENT_FIELDS, (last[0] + 1, ts, doc_id, provider, op, result, code, fingerprint[:SHA_SHOWN], index_version, withdrawn), strict=True))
         db.execute("INSERT INTO events (seq, ts, doc_id, provider, op, result, code, sha, index_version, withdrawn_index_version, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                    (*event.values(), chain_hash(last[1], event)))
+
+    def modes(self, provider: str) -> dict[str, bool]:
+        """Edition id -> whether this provider keeps what the edition replaced (True) or tombstones it: decided when the edition was first planned, never again (E20)."""
+        return {doc_id: bool(keep) for doc_id, keep in self._run("SELECT doc_id, keep FROM retain WHERE provider=?", (provider,))}
+
+    def set_mode(self, doc_id: str, provider: str, keep: bool) -> None:
+        self._run("INSERT OR IGNORE INTO retain (doc_id, provider, keep) VALUES (?,?,?)", (doc_id, provider, int(keep)))
 
     def get(self, doc_id: str, provider: str) -> Row | None:
         rows = self._run("SELECT * FROM sync WHERE doc_id=? AND provider=?", (doc_id, provider))
@@ -134,6 +144,9 @@ class Outbox:
         for (name,) in self._run("SELECT DISTINCT provider FROM sync"):
             if name not in providers:
                 self._run("DELETE FROM sync WHERE provider=?", (name,))
+        for (name,) in self._run("SELECT DISTINCT provider FROM retain"):
+            if name not in providers:
+                self._run("DELETE FROM retain WHERE provider=?", (name,))
 
     def _state(self, db, key: str, default):
         row = db.execute("SELECT v FROM state WHERE k=?", (key,)).fetchone()

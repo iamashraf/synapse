@@ -57,7 +57,7 @@ def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]], sup
             continue
         everything = {i for i, w in wants.items() if p in engine.chain(w)}   # the deletes too: a link's old id is judged where it is held
         retain = p.retains()
-        pl = plan(wants, everything, held, retain)
+        pl = plan(wants, everything, held, retain, outbox.modes(p.name))
         if shown := {i: (list(w.doc.supersedes), list(pl.dropped.get(i, ()))) for i, w in pl.wants.items() if i in mine and (w.doc.supersedes or i in pl.dropped)}:
             supersedes[p.name] = shown
         if not retain and (ids := _withdrawn_by(pl.wants, mine, held, [a.id for a in pl.actions if a.op == "delete" and wants[a.id].by_link])):

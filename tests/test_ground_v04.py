@@ -55,12 +55,16 @@ def test_a_shed_503_skips_the_provider_until_retry_after_and_never_counts_as_a_f
     assert run(p.search(ASK, 1.0))[0].status == "ok" and len(fake.calls) == 2
 
 
-def test_a_shed_503_without_a_usable_retry_after_falls_through_with_no_skip_and_no_failure(fake):
-    p = provider(fake)
+def test_a_shed_503_without_a_usable_retry_after_still_backs_off_a_little_and_is_never_a_failure(fake):
+    now = [100.0]
+    p = provider(fake, lambda: now[0])
     for header in (None, "Wed, 21 Oct 2026 07:28:00 GMT", "abc"):
         fake.reply = shed(header)
         with pytest.raises(Unavailable, match="overloaded"):
             run(p.search(ASK, 1.0))
+        with pytest.raises(Unavailable, match="overloaded"):   # inside the floor: skipped without a call
+            run(p.search(ASK, 1.0))
+        now[0] += 2.0
     assert len(fake.calls) == 3 and p.breaker.failures == 0
 
 
@@ -94,6 +98,7 @@ def test_a_shed_reply_to_the_half_open_probe_neither_closes_nor_re_opens_the_bre
     with pytest.raises(Unavailable, match="overloaded"):
         run(p.search(ASK, 1.0))
     assert p.breaker.state() == "half_open" and p.breaker.failures == 1   # the probe slot is free again: the next call is the probe
+    now[0] += 2.0   # past the short rest a shed reply with no Retry-After gets
     fake.reply = Reply()
     assert run(p.search(ASK, 1.0))[0].status == "ok" and p.breaker.state() == "closed"
 
@@ -110,12 +115,27 @@ def test_the_router_falls_through_to_the_fallback_on_a_shed_reply(fake):
         other.close()
 
 
-def test_a_date_goes_to_a_provider_that_takes_it_and_never_with_include_superseded(fake):
-    supports(fake, as_of=True, include_superseded=True)
+def test_a_date_goes_to_a_provider_that_only_dates_and_never_with_include_superseded(fake):
+    supports(fake, as_of=True)
     fake.reply = Reply(payload=body(evidence=[V2]))
     run(provider(fake).search(_past(as_of=date(2026, 7, 1)), 1.0))
     sent = fake.calls[0][1]
     assert sent["as_of"] == "2026-07-01" and "include_superseded" not in sent and None not in sent.values()
+
+
+def test_a_provider_that_keeps_history_is_asked_for_it_and_never_for_a_date(fake):
+    supports(fake, as_of=True, include_superseded=True)   # as_of would hide an unchanged document dated at upload (E21)
+    fake.reply = Reply(payload=body(evidence=[V2]))
+    run(provider(fake).search(_past(as_of=date(2026, 7, 1)), 1.0))
+    sent = fake.calls[0][1]
+    assert sent["include_superseded"] is True and "as_of" not in sent and None not in sent.values()
+
+
+def test_a_document_with_no_edition_history_is_kept_for_a_past_date(fake):
+    supports(fake, include_superseded=True)
+    fake.reply = Reply(payload=body(evidence=[V2]))   # one edition, dated June: no lineage in the reply, so the date drops nothing
+    got, _ = run(provider(fake).search(_past(as_of=date(2026, 3, 1)), 1.0))
+    assert [p.doc_id for p, _ in got.passages] == ["runbook-v2"]
 
 
 def _past(**kw) -> gr.Ask:
@@ -150,8 +170,7 @@ def test_a_provider_with_no_history_answers_a_date_from_what_it_has_and_sends_no
     p = provider(fake)
     assert run(p.search(_past(as_of=date(2026, 7, 1)), 1.0))[0].status == "ok"
     assert fake.calls[0][1].keys().isdisjoint({"as_of", "include_superseded"})
-    with pytest.raises(Unavailable, match="out_of_range"):   # v2 did not exist in March: no edition on file answers that day
-        run(p.search(_past(as_of=date(2026, 3, 1)), 1.0))
+    assert run(p.search(_past(as_of=date(2026, 3, 1)), 1.0))[0].status == "ok"   # no lineage in the reply: the router decides from the host table (E21)
     assert fake.calls[1][1].keys().isdisjoint({"as_of", "include_superseded"})
 
 
@@ -182,3 +201,31 @@ def test_a_superseded_edition_is_served_to_a_past_ask_and_never_to_a_default_one
     r.withdrawn = lambda: frozenset({"runbook-v1"})   # a withdrawn one is never served, past or not
     with pytest.raises(Unavailable, match="withdrawn_evidence"):
         run(r.search(_past(include_superseded=True), 3.0))
+
+
+def test_a_superseded_drop_is_a_warning_and_a_withdrawn_drop_is_an_error(fake, caplog):
+    import logging
+    supports(fake, include_superseded=True)
+    r = gr.GroundRouter({"ground": provider(fake)}, [Route(primary="ground")])
+    r.superseded = lambda: frozenset({"runbook-v1"})
+    fake.reply = Reply(payload=body(evidence=[V2, V1 | {"superseded_by": None}]))
+    with caplog.at_level(logging.INFO, logger="synapse.knowledge.ground"):
+        run(r.search(ASK, 3.0))
+    drops = [x for x in caplog.records if "dropped" in x.getMessage()]
+    assert drops and all(x.levelno == logging.WARNING for x in drops)
+    caplog.clear()
+    r.withdrawn = lambda: frozenset({"runbook-v1"})
+    with caplog.at_level(logging.INFO, logger="synapse.knowledge.ground"):
+        run(r.search(ASK, 3.0))
+    assert any(x.levelno == logging.ERROR and "withdrawn" in x.getMessage() for x in caplog.records)
+
+
+@pytest.mark.parametrize("field,value", [("as_of", 1767225600), ("as_of", "2026-01-01T00:00:00"), ("as_of", "20260101"), ("include_superseded", "yes"), ("include_superseded", 1)])
+def test_the_search_body_takes_only_a_utc_date_and_a_real_boolean(field, value):
+    from pydantic import ValidationError
+
+    from synapse.knowledge.app import SearchBody
+    base = {"call_id": "c1", "query": "q", "tier": "unverified"}
+    with pytest.raises(ValidationError):
+        SearchBody.model_validate(base | {field: value})
+    assert SearchBody.model_validate(base | {"as_of": "2026-01-01", "include_superseded": True}).as_of == date(2026, 1, 1)

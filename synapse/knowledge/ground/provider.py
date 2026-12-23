@@ -16,6 +16,7 @@ from synapse.knowledge.settings import RetrievalSettings
 
 log = logging.getLogger("synapse.knowledge.ground")
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
+SHED_FLOOR_S = 1.0   # how long a shed 503 with no usable Retry-After parks its provider (S11 says it sends one: this guards the one that does not)
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
 NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
 
@@ -140,14 +141,15 @@ class RemoteProvider:
         supports = supports if isinstance(supports, dict) else {}
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
-        as_of = ask.as_of if supports.get("as_of") is True else None
+        keeps = supports.get("include_superseded") is True   # a provider that keeps history is asked for it, never for a date: as_of would hide an unchanged document dated at upload (E21)
+        as_of = ask.as_of if ask.as_of is not None and not keeps and supports.get("as_of") is True else None
         past = (ask.include_superseded or ask.as_of is not None) and as_of is None   # a date the provider does not take is asked as a range (E21), never both (E11)
         try:
             got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
-                                           include_superseded=past and supports.get("include_superseded") is True)
+                                           include_superseded=past and keeps)
         except Unavailable as e:
             if e.reason == "overloaded":   # deferred, not failed (S11): skip for Retry-After, no failure, no trip
-                self.shed_until = self.clock() + e.retry_after_s
+                self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
                 self.breaker.neutral()
                 raise
             if e.retry_after_s:
@@ -172,10 +174,12 @@ class RemoteProvider:
 
 
 def _in_force(result: SearchResult, day: date, name: str) -> SearchResult:
-    """The passages in force on `day` (E9: effective_date <= day < valid_until). An old edition with no valid_until is never in force on a date. Nothing left
-    is Unavailable: the provider returned no edition that answers that date, which says nothing about the documents."""
+    """The editions in force on `day` (E9: effective_date <= day < valid_until), judged within each lineage of the reply (E21): an old edition with no valid_until
+    is never in force on a date, and a document with no lineage in the reply is kept as it is. Nothing left is Unavailable: the provider returned no edition
+    that answers that date, which says nothing about the documents."""
     iso = day.isoformat()
-    kept = [(p, s) for p, s in result.passages if p.effective_date <= iso and (p.valid_until is None and not p.superseded_by or p.valid_until is not None and iso < p.valid_until)]
+    linked = {p.doc_id for p, _ in result.passages if p.superseded_by} | {p.superseded_by for p, _ in result.passages if p.superseded_by}
+    kept = [(p, s) for p, s in result.passages if p.doc_id not in linked or (p.effective_date <= iso and (p.valid_until is None and not p.superseded_by or p.valid_until is not None and iso < p.valid_until))]
     if len(kept) < len(result.passages):
         log.info("ground provider=%s dropped %d evidence items outside the asked date", name, len(result.passages) - len(kept))
     if not kept:

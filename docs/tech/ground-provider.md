@@ -314,11 +314,15 @@ write_tls_dir = "/run/synapse/tls/ingest"   # the knowledge-ingest client certif
 
 A new edition can replace an old one in two ways. A provider that declares `supports.supersedes_mode = "retain"` and `supports.include_superseded` keeps the old edition, linked to its successor. Any other provider tombstones it, as before. Synapse sends the retain form only to a retain provider. The choice is made once per edition and provider: an edition a provider already holds as a tombstoning edition stays one.
 
-**Sending.** For a retain provider the engine sends an edition in two steps. Step one is a plain PUT of the new edition (runbook v2). Step two waits until v2 and every edition it replaces (runbook v1) read `indexed`, then PUTs v2 again at the next revision with `supersedes` and `keep_superseded: true`. A refused history, for example narrower labels, then never blocks v2 itself. A replaced edition that is still `pending` is waited for under the code `waiting_on_predecessor`, which never times out the new edition.
+**Sending.** For a retain provider the engine sends an edition in two steps. Step one is a plain PUT of the new edition (runbook v2). Step two waits until v2 and every edition it replaces (runbook v1) read `indexed`, then PUTs v2 again at the next revision with `supersedes` and `keep_superseded: true`. A refused history, for example narrower labels, then never blocks v2 itself. A replaced edition that is still `pending` holds back only step two, under the code `waiting_on_predecessor`. Step one is never held back. After 15 minutes the wait ends as a conflict (`predecessor_timeout`) for a person, and the edition is not failed.
+
+**Decided once.** Keep or erase is decided for an edition and a provider the first time the edition is planned, and stored in the outbox (contract E20). A later capabilities change never changes it. If the provider stops retaining before step two, the edition stays plain, nothing is tombstoned, and the edition and the old edition show the conflict `retain_unsupported`. A list sent once is never sent shorter (E7), even for an id the provider no longer lists.
 
 - The old edition is never deleted at a retain provider. The console shows it as Superseded. A plain withdrawal still deletes it and shows Withdrawn.
 - The list sent is cut to the ids the provider holds, because a retain PUT of an unknown id is a 422. Once a provider holds a list, it is never shortened (the provider refuses a shorter one).
-- An edition in step whose old edition the provider did not link is a conflict (`retain_not_applied`) for a person, never a delete.
+- An edition in step whose old edition the provider did not link is a conflict (`retain_not_applied`) for a person, never a delete. A `pending` edition is not a conflict yet.
+- A retained edition that is no longer routed to the provider is left as it is, and the status shows the conflict `retained_unrouted`. A failed old edition is a conflict too (`retain_target_failed`). A provider that leaves the record hash out of its list is asked once for it; if it still gives none, the edition shows `retain_unverifiable`.
+- A step-two 422 on `supersedes` (the list shows the old edition indexed before the provider can link it) is tried again at the next tick, not in an hour.
 - A retain is not final, so `KNOWLEDGE_SYNC_ALLOW_SUPERSEDE` does not gate it.
 - Null is never sent. `keep_superseded` is in the body and the record hash only when true.
 

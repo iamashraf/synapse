@@ -22,9 +22,9 @@ from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.ingest_client import IngestError
 from synapse.knowledge.ground.router import GroundRouter, RemoteProvider
 from synapse.knowledge.sync.desired import Want, desired_state
-from synapse.knowledge.sync.outbox import CONFLICT, SYNCED, Outbox
+from synapse.knowledge.sync.outbox import CONFLICT, SYNCED, WAITING_CODE, WAITING_TIMEOUT_CODE, Outbox
 from synapse.knowledge.sync.plan import Plan, plan
-from synapse.knowledge.sync.send import RETRY_DOCUMENT_S, Sender
+from synapse.knowledge.sync.send import PENDING_MAX_S, RETRY_DOCUMENT_S, Sender
 from synapse.knowledge.sync.status import DocSync, doc_sync
 
 log = logging.getLogger("synapse.knowledge.sync")
@@ -130,7 +130,10 @@ class SyncEngine:
 
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
-        pl = plan(wants, mine, remote, p.retains())
+        remote = self._with_record_hashes(p, wants, remote)
+        pl = plan(wants, mine, remote, p.retains(), self.outbox.modes(p.name))
+        for id, keep in pl.decided.items():   # keep or erase is decided once for an edition and a provider, and kept: a capabilities change later never changes it (E20)
+            self.outbox.set_mode(id, p.name, keep)
         wants = pl.wants   # this provider's own records: the supersedes cut to what it holds
         if full and self._mass_unroute(p, pl, len(remote)):
             pl.actions = [a for a in pl.actions if a.op != "unroute"]   # withdrawals and puts still go
@@ -151,9 +154,9 @@ class SyncEngine:
         for id in pl.waiting:
             if self._note(p, wants[id], epoch) and wants[id].op == "put":
                 self.sender.wait(p, wants[id])   # an async provider's record: looked at again, and given up on after PENDING_MAX_S
-        for id in pl.predecessor:   # its history is not indexed yet: not an async timeout, so a slow old edition never fails the new one
+        for id in pl.predecessor:   # its history is not indexed yet: not an async failure of the new edition, but not for ever either
             if self._note(p, wants[id], epoch):
-                self.outbox.retry(id, p.name, "put", wants[id].fingerprint, "waiting_on_predecessor", now)
+                self._wait_for_predecessor(p, wants[id], now)
         for a in pl.actions:
             want = wants[a.id]
             if self._stale(a.id, epoch):
@@ -177,6 +180,30 @@ class SyncEngine:
             else:
                 self.sender.send(p, want, a)
         return pl
+
+    def _with_record_hashes(self, p: RemoteProvider, wants: dict[str, Want], remote: dict) -> dict:
+        """A provider that leaves the record hash out of its list is asked for it once, for each retain edition: its history is part of that hash (v0.4 I2)."""
+        if not p.retains():
+            return remote
+        out = dict(remote)
+        for id, held in remote.items():
+            if held.record_sha256 is None and held.state == "indexed" and (w := wants.get(id)) and w.op == "put" and w.doc.supersedes:
+                try:
+                    out[id] = p.ingest.get(id) or held
+                except IngestError:
+                    pass   # the next pass asks again: the edition stays unconfirmed meanwhile
+        return out
+
+    def _wait_for_predecessor(self, p: RemoteProvider, want: Want, now: float) -> None:
+        """A retain edition waits for its old editions to be indexed (E4). One that never are is a conflict for a person after PENDING_MAX_S, not a silent wait."""
+        row = self.outbox.get(want.id, p.name)
+        if row and row.state == CONFLICT and row.code == WAITING_TIMEOUT_CODE and row.current("put", want.fingerprint) and row.next_at > now:
+            return   # given up on: looked at again when the hourly retry is due
+        self.outbox.retry(want.id, p.name, "put", want.fingerprint, WAITING_CODE, now)
+        row = self.outbox.get(want.id, p.name)
+        if row and row.since and now - row.since > PENDING_MAX_S:
+            self.outbox.failed(want.id, p.name, "put", want.fingerprint, WAITING_TIMEOUT_CODE, now + RETRY_DOCUMENT_S, conflict=True)
+            log.error("document.sync provider=%s id=%s result=conflict code=%s: an old edition is not indexed there; a person decides", p.name, want.id, WAITING_TIMEOUT_CODE)
 
     def _passes(self, p: RemoteProvider, wants: dict[str, Want], epoch: int, fetch, full: bool = False) -> Plan:
         """Fetch what the provider holds, reconcile, and once more when sending something let a waiting old edition go (its edition's PUT withdrew it)."""

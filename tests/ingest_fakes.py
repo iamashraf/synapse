@@ -193,15 +193,19 @@ class IngestFake:
         rec = {"revision": rev, "content_sha256": p["content_sha256"], "record_sha256": rec_sha, "labels": p["labels"], "tags": p.get("tags"), "supersedes": p.get("supersedes"), "keep": bool(p.get("keep_superseded")), "text": text}
         if live and live["revision"] == rev:
             return Reply(200, self.state(id, live))   # an exact repeat: no new index_version
-        if live and live.get("keep") and (not p.get("keep_superseded") or not set(live.get("supersedes") or ()) <= set(p.get("supersedes") or ())):
-            return err(422, "invalid", "keep_superseded")   # E7: a later revision keeps keep_superseded and every id it superseded
+        before = set(live.get("supersedes") or ()) if live and live.get("keep") else set()
+        if before and not p.get("keep_superseded"):
+            return err(422, "invalid", "keep_superseded")   # E7: a later revision keeps keep_superseded...
+        if before and not before <= set(p.get("supersedes") or ()):
+            return err(422, "invalid", "supersedes")   # ...and every id it superseded: a shorter list is a supersedes error
         if not p.get("keep_superseded") and any(self.docs.get(t, {}).get("superseded_by") for t in p.get("supersedes", [])):
             return err(409, "superseded")   # E5: a tombstoning PUT never names an edition that is retained
         if p.get("keep_superseded"):   # contract v0.4 retain: a target must be live and indexed (E4), and stays, linked
-            if self.caps["supports"].get("supersedes_mode") != "retain" or any(self.docs.get(t, {}).get("state", "indexed") != "indexed" or t not in self.docs for t in p["supersedes"]):
-                return err(422, "invalid", "supersedes")
+            if self.caps["supports"].get("supersedes_mode") != "retain" or any(t not in before and (t not in self.docs or self.docs[t].get("state", "indexed") != "indexed") for t in p["supersedes"]):
+                return err(422, "invalid", "supersedes")   # E4: a target must be indexed, unless this record already holds it
             for t in p["supersedes"]:
-                self.docs[t] |= {"superseded_by": id, "valid_until": p["effective_date"]}
+                if t in self.docs:
+                    self.docs[t] |= {"superseded_by": id, "valid_until": p["effective_date"]}
             self.docs[id] = rec
             self.bump()
             return Reply(200, self.state(id, rec))

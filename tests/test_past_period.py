@@ -26,7 +26,8 @@ RETAIN = {"supports": {"include_superseded": True, "supersedes_mode": "retain"}}
 ASK = gr.Ask("how do I restart the worker", "unverified", None, "shared", RetrievalSettings())
 
 
-def past(window=PastRange(date(2025, 1, 1), date(2025, 12, 31))) -> gr.Ask:
+def past(window: PastRange | None = None) -> gr.Ask:
+    window = window or PastRange(date(2025, 1, 1), date(2025, 12, 31))
     return gr.Ask(ASK.query, ASK.tier, ASK.tag, ASK.scope, ASK.cfg, include_superseded=True, window=window)
 
 
@@ -131,19 +132,79 @@ def test_an_old_edition_is_labelled_with_its_period_inside_its_text():
     assert out["passages"][0]["text"].startswith("[Old edition, in force from 2025-01-01 until 2026-01-01. Say this period")
 
 
-def test_the_service_turns_a_past_question_into_a_history_ask_and_a_refusal_into_could_not_be_retrieved(tmp_path, store, fakes):
-    from test_ground_service import FakeCallState, post
+def service(tmp_path, store, f):
+    from test_ground_service import FakeCallState
 
     from synapse.knowledge.answerlog import AnswerLog
     from synapse.redteam.ground_fakes import knowledge_app
+    return TestClient(knowledge_app(tmp_path, f, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db"), docstore=store))
+
+
+def test_the_service_turns_the_workers_period_into_a_history_ask_and_a_period_before_the_record_into_a_404(tmp_path, store, fakes):
+    from test_ground_service import post
     f = fakes(RETAIN, [V1, V2])
-    client = TestClient(knowledge_app(tmp_path, f, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db"), docstore=store))
-    r = post(client, query="how did I restart the worker in 2025", tier="unverified")
+    client = service(tmp_path, store, f)
+    r = post(client, query="how did I restart the worker in [number withheld]", tier="unverified", past={"start": "2025-01-01", "end": "2025-12-31"})   # the masked query has lost the year
     sent = f.calls[-1][1]
     assert r.status_code == 200 and sent["include_superseded"] is True and "as_of" not in sent and None not in sent.values()
     assert [p["passage_id"] for p in r.json()["passages"]] == ["fake:runbook-v1"]
-    r = post(client, query="how did I restart the worker in 2020", tier="unverified")
-    assert r.status_code == 503 and r.json()["detail"] == "past edition could not be retrieved" and "2025-01-01" in r.json()["note"]
+    r = post(client, query="how did I restart the worker", tier="unverified", past={"start": "2020-01-01", "end": "2020-12-31"})
+    assert r.status_code == 404 and r.json()["detail"] == "no edition in that period" and "2025-01-01" in r.json()["note"]   # NM3, m-new-3: no outage
+
+
+def test_the_service_never_reads_a_period_from_the_query_text(tmp_path, store, fakes):   # NM3
+    from test_ground_service import post
+    f = fakes(RETAIN, [V2])
+    r = post(service(tmp_path, store, f), query="can I transfer 2000 pounds today but how do I restart the worker in 2025", tier="unverified")
+    assert r.status_code == 200 and "include_superseded" not in f.calls[-1][1]
+
+
+@pytest.mark.parametrize("past", [{"start": "2025-1-1"}, {"start": "2025-12-31", "end": "2025-01-01"}, {"year": 2025}, {"start": 20250101}])
+def test_a_bad_period_is_a_422(tmp_path, store, fakes, past):
+    from test_ground_service import post
+    assert post(service(tmp_path, store, fakes(RETAIN)), tier="unverified", past=past).status_code == 422
+
+
+def test_a_document_that_never_changed_is_kept_for_any_period_and_a_past_ask_without_a_period_still_gets_it(store, fakes):   # NM2
+    fee = ev("fake:fee", "A wire costs twelve pounds.", document_id="fee", effective_date="2026-03-01")
+    r = router(store, ("a", fakes(RETAIN, [fee])))
+    for window in (PastRange(date(2025, 1, 1), date(2025, 12, 31)), PastRange(), PastRange(date(2026, 3, 1), date(2026, 3, 1))):
+        assert [p.doc_id for p, _ in run(r.search(past(window), 3.0)).result.passages] == ["fee"]
+
+
+def test_a_date_is_held_to_the_host_table_so_a_lone_successor_never_answers_for_a_date_before_it_began(store, fakes):   # NM4, P2 and P2b
+    for caps in (RETAIN, {"supports": {}}):
+        r = router(store, ("a", fakes(caps, [V2])))
+        ask = gr.Ask(ASK.query, ASK.tier, ASK.tag, ASK.scope, ASK.cfg, as_of=date(2025, 6, 1), window=PastRange(date(2025, 6, 1), date(2025, 6, 1)))
+        with pytest.raises(Unavailable, match="no_edition_in_range"):
+            run(r.search(ask, 3.0))
+
+
+def test_an_explicit_history_ask_to_a_provider_with_no_history_is_not_answered_with_todays_text(store, fakes):   # NM4, P2c
+    r = router(store, ("a", fakes({"supports": {}}, [V2])))
+    with pytest.raises(Unavailable, match="past_unsupported"):
+        run(r.search(past(PastRange()), 3.0))
+
+
+def test_a_withdraw_that_moves_a_file_mid_scan_is_scanned_again_once(store, monkeypatch):   # m-new-4
+    table, real, calls = EditionTable(store), EditionTable._scan, []
+
+    def flaky(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise FileNotFoundError
+        return real(self)
+    monkeypatch.setattr(EditionTable, "_scan", flaky)
+    assert "runbook-v1" in table.superseded_ids() and len(calls) == 2
+
+
+def test_the_edition_table_is_read_off_the_event_loop(store, fakes, monkeypatch):   # m-new-6
+    import threading
+    where = []
+    real = EditionTable._scan
+    monkeypatch.setattr(EditionTable, "_scan", lambda self: (where.append(threading.current_thread() is threading.main_thread()), real(self))[1])
+    run(router(store, ("a", fakes(RETAIN))).search(past(), 3.0))
+    assert where and not any(where)
 
 
 def test_a_bank_edition_the_provider_lost_the_link_for_is_never_served_to_a_default_ask(tmp_path, store, fakes):
@@ -163,4 +224,4 @@ def test_a_service_with_no_sync_engine_still_never_serves_a_replaced_edition_to_
     f = fakes(RETAIN, [V1])
     client = TestClient(knowledge_app(tmp_path, f, callstate=FakeCallState(), answer_log=AnswerLog(tmp_path / "answers.db"), docstore=store))
     r = post(client, query="how do I restart the worker", tier="unverified")
-    assert r.status_code == 503 or all(p["passage_id"] != "fake:runbook-v1" for p in r.json()["passages"])
+    assert r.status_code == 503 and f.calls[-1][1].get("include_superseded") is None   # the provider returns only v1: withdrawn_evidence, and no past flag

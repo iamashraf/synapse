@@ -54,10 +54,13 @@ class EditionTable:
                 raw.setdefault(path.stem, (meta["effective_date"], by or None))
         return {id: Edition(id, eff, by, raw[by][0] if by in raw else None) for id, (eff, by) in raw.items()}
 
-    def _fresh(self) -> dict[str, Edition]:
+    def fresh(self) -> dict[str, Edition]:
         if self.clock() - self._at >= self.ttl_s:
             try:
-                self._table = self._scan()
+                try:
+                    self._table = self._scan()
+                except FileNotFoundError:   # a withdraw moved a file between the listing and the read: list again, once
+                    self._table = self._scan()
             except OSError:
                 self._at = float("-inf")
                 raise Unavailable("editions_unreadable") from None
@@ -65,7 +68,11 @@ class EditionTable:
         return self._table
 
     def get(self, doc_id: str) -> Edition | None:
-        return self._fresh().get(doc_id)
+        return self.fresh().get(doc_id)
 
     def superseded_ids(self) -> frozenset[str]:
-        return frozenset(i for i, e in self._fresh().items() if e.superseded_by)
+        return frozenset(i for i, e in self.fresh().items() if e.superseded_by)
+
+    def lineage_ids(self) -> frozenset[str]:
+        """Every edition that replaced one or was replaced: the ones that have a period to be chosen by (E21)."""
+        return frozenset(i for e in self.fresh().values() if e.superseded_by for i in (e.id, e.superseded_by))

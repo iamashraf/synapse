@@ -11,7 +11,7 @@ from ingest_harness import Harness
 from test_ingest_retain import KEPT, PLAIN, V2, WANTS, held, old
 
 from synapse.knowledge.ground.ingest_client import IngestError
-from synapse.knowledge.ground.ingest_wire import Doc
+from synapse.knowledge.ground.ingest_wire import Doc, RemoteDoc
 from synapse.knowledge.sync.desired import Want
 from synapse.knowledge.sync.outbox import CONFLICT, PENDING
 from synapse.knowledge.sync.plan import Action, plan
@@ -20,9 +20,9 @@ V1_LINKED = old(superseded_by="runbook-v2")
 RETAIN = {"supports": {"ingest": True, "ingest_async": False, "include_superseded": True, "supersedes_mode": "retain"}}
 
 
-def run(remote, retain=True, routed=None, modes=None, wants=None):
+def run(remote, retain=True, routed=None, modes=None, wants=None, sent=None):
     w = wants or dict(WANTS)
-    return plan(w, set(w) if routed is None else routed, {r.id: r for r in remote}, retain, modes)
+    return plan(w, set(w) if routed is None else routed, {r.id: r for r in remote}, retain, modes, sent)
 
 
 def no_erase(p):
@@ -48,7 +48,7 @@ def test_a_downgrade_between_the_steps_is_a_conflict_and_never_a_tombstone_put()
 
 
 def test_a_downgrade_after_step_two_changes_nothing():
-    p = run([V1_LINKED, held(KEPT)], retain=False, modes={"runbook-v2": True})
+    p = run([V1_LINKED, held(KEPT)], retain=False, modes={"runbook-v2": True}, sent={"runbook-v2": ("runbook-v1",)})
     assert not p.actions and not p.conflicts and set(p.synced) == {"runbook-v1", "runbook-v2"}
 
 
@@ -69,13 +69,13 @@ V3 = Doc("runbook-v3", "# Runbook\n\nDrain, check, then restart.\n", ("public",)
 
 def test_a_list_that_was_cut_once_is_never_shortened_later():
     sent = replace(V3, supersedes=("runbook-v1",), keep_superseded=True)   # P never held v0: it was sent only v1
-    p = run([held(sent)], wants={"runbook-v3": Want("runbook-v3", "put", V3)}, modes={"runbook-v3": True})
+    p = run([held(sent)], wants={"runbook-v3": Want("runbook-v3", "put", V3)}, modes={"runbook-v3": True}, sent={"runbook-v3": ("runbook-v1",)})
     assert not p.actions and set(p.synced) == {"runbook-v3"}
 
 
 def test_a_list_is_never_sent_empty_over_a_record_that_kept_history():
     sent = replace(V3, supersedes=("runbook-v1",), keep_superseded=True)
-    p = run([held(sent), old()], wants={"runbook-v3": Want("runbook-v3", "put", V3)}, modes={"runbook-v3": True})
+    p = run([held(sent), old()], wants={"runbook-v3": Want("runbook-v3", "put", V3)}, modes={"runbook-v3": True}, sent={"runbook-v3": ("runbook-v1",)})
     assert not [a for a in p.actions if a.op == "put" and not p.wants[a.id].doc.keep_superseded]
 
 
@@ -103,6 +103,50 @@ def test_a_failed_old_edition_is_a_conflict_and_never_a_withdrawn_delete():
 def test_a_record_hash_the_provider_omits_is_not_taken_as_in_step():
     p = run([old(), replace(held(PLAIN), record_sha256=None)])
     assert p.conflicts == {"runbook-v2": "retain_unverifiable"}
+
+
+SUCCESSOR_GONE = {"runbook-v1": Want("runbook-v1", "delete", superseded_by="runbook-v2"), "runbook-v2": WANTS["runbook-v2"]}
+
+
+@pytest.mark.parametrize("by_link", [False, True])
+def test_a_route_change_that_moves_only_the_edition_never_erases_the_retained_old_one(by_link):   # NB1
+    wants = {"runbook-v1": Want("runbook-v1", "delete", superseded_by="runbook-v2", by_link=by_link), "runbook-v2": WANTS["runbook-v2"]}
+    p = run([V1_LINKED, held(KEPT)], routed={"runbook-v1"}, wants=wants, modes={"runbook-v2": True})
+    assert not [a for a in p.actions if a.id == "runbook-v1"] and p.conflicts == {"runbook-v1": "retained_unrouted"}   # v2 itself is unrouted, as its route moved
+
+
+@pytest.mark.parametrize("state", ["pending", "failed"])
+@pytest.mark.parametrize("routed", [{"runbook-v2"}, {"runbook-v1"}])
+def test_a_retained_old_edition_that_is_not_indexed_is_never_erased_by_a_route_change(state, routed):   # NB2
+    p = run([old(state, superseded_by="runbook-v2"), held(KEPT)], routed=routed, wants=SUCCESSOR_GONE, modes={"runbook-v2": True})
+    assert not [a for a in p.actions if a.id == "runbook-v1"] and p.conflicts == {"runbook-v1": "retained_unrouted"}
+
+
+def test_an_edited_edition_is_resent_the_list_it_was_sent_though_every_old_edition_is_gone():   # NM1, failure 1
+    edited = replace(V2, text="# Runbook\n\nDrain, check, then restart the worker.\n")
+    p = run([held(KEPT)], wants={"runbook-v2": Want("runbook-v2", "put", edited)}, modes={"runbook-v2": True}, sent={"runbook-v2": ("runbook-v1",)})
+    assert p.actions == [Action("runbook-v2", "put", 2, "drifted")]
+    assert p.wants["runbook-v2"].doc.supersedes == ("runbook-v1",) and p.wants["runbook-v2"].doc.keep_superseded
+
+
+def test_an_edited_edition_keeps_the_cut_list_it_was_sent_when_one_old_edition_is_gone():   # NM1, failure 2
+    sent = replace(V3, keep_superseded=True)
+    edited = replace(V3, text="# Runbook\n\nThird, edited.\n")
+    p = run([held(sent), old(superseded_by="runbook-v3")], wants={"runbook-v3": Want("runbook-v3", "put", edited)}, modes={"runbook-v3": True},
+            sent={"runbook-v3": ("runbook-v0", "runbook-v1")})   # v0 is gone at P: the list is still resent whole
+    assert p.wants["runbook-v3"].doc.supersedes == ("runbook-v0", "runbook-v1")
+
+
+def test_a_downgrade_after_a_partial_step_two_resends_only_what_was_sent():   # m-new-1
+    p = run([held(replace(V3, supersedes=("runbook-v1",), keep_superseded=True)), old(superseded_by="runbook-v3"), RemoteDoc("runbook-v0", 1, "indexed", "i1")],
+            retain=False, wants={"runbook-v3": Want("runbook-v3", "put", V3)}, modes={"runbook-v3": True}, sent={"runbook-v3": ("runbook-v1",)})
+    assert not p.actions and p.wants["runbook-v3"].doc.supersedes == ("runbook-v1",)
+
+
+def test_a_lost_outbox_row_does_not_turn_an_edited_retain_edition_into_a_tombstoning_one():   # m-new-2
+    edited = replace(V2, text="# Runbook\n\nDrain, check, then restart the worker.\n")
+    p = run([V1_LINKED, held(KEPT)], wants={"runbook-v2": Want("runbook-v2", "put", edited)})   # no stored mode, no stored list
+    assert p.decided == {"runbook-v2": True} and p.wants["runbook-v2"].doc.keep_superseded
 
 
 @pytest.fixture
@@ -216,3 +260,87 @@ def test_the_fake_refuses_a_shorter_list_over_a_retained_record_and_a_tombstone_
     with pytest.raises(IngestError) as e:   # E5: a tombstone PUT naming v1, which v2 retains
         api.put(third)
     assert e.value.status == 409
+
+
+def test_an_edited_edition_is_sent_again_with_its_whole_list_after_the_old_editions_are_gone(h, fake):   # NM1 end to end
+    edition(h)
+    h.tick()
+    assert h.outbox.sent("p0") == {"runbook-v2": ("runbook-v1",)}
+    del fake.docs["runbook-v1"]   # the provider lost the old edition
+    h.approve("runbook-v2", title="Runbook", body="Drain, check, then restart the worker.")
+    h.commit(["runbook-v2"])
+    h.tick()
+    last = puts(fake, "runbook-v2")[-1]
+    assert last["supersedes"] == ["runbook-v1"] and last["keep_superseded"] is True and h.row("runbook-v2").state == "synced"
+
+
+def test_a_front_matter_link_is_kept_end_to_end_and_never_tombstoned(h, fake):   # m9: the engine path of a front-matter edition
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v1", extra="superseded_by: runbook-v2\n", title="Runbook", body="Restart the worker.")   # the link is added later
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    newer = h.store.approved / "runbook-v2.md"
+    newer.write_text(newer.read_text(encoding="utf-8").replace("2026-01-01", "2026-06-01"), encoding="utf-8")   # a link needs the newer edition
+    h.commit(["runbook-v1", "runbook-v2"])
+    h.tick()
+    h.tick()
+    assert not fake.tombstones and fake.docs["runbook-v1"].get("superseded_by") == "runbook-v2" and h.row("runbook-v2").state == "synced"
+
+
+def test_a_provider_that_keeps_refusing_the_history_ends_in_a_conflict_not_an_endless_retry(h):   # m1 limit
+    want, act = replace(WANTS["runbook-v2"], doc=KEPT), Action("runbook-v2", "put", 2, "drifted")
+    refuse = IngestError("invalid", 422, field="supersedes")
+    assert h.engine.sender._failed(h.providers["p0"], want, act, refuse) == "pending"
+    h.now[0] += 1000.0
+    assert h.engine.sender._failed(h.providers["p0"], want, act, refuse) == "conflict"
+    assert h.row("runbook-v2").state == CONFLICT and h.row("runbook-v2").code == "predecessor_timeout"
+
+
+def test_a_predecessor_conflict_stays_a_conflict_for_as_long_as_the_old_edition_is_not_indexed(h, fake):   # m-new-5
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    fake.docs["runbook-v1"]["state"] = "pending"
+    h.commit(["runbook-v1", "runbook-v2"])
+    h.tick()
+    h.now[0] += 1000.0
+    h.tick()
+    for _ in range(3):
+        h.now[0] += 4000.0   # past the hourly retry each time
+        h.tick()
+        assert h.row("runbook-v2").state == CONFLICT and h.row("runbook-v2").code == "predecessor_timeout"
+
+
+def test_a_record_hash_asked_for_is_not_asked_again_while_the_revision_is_the_same(h, fake):   # m-new-9
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    real = h.providers["p0"].ingest.list_documents
+    h.providers["p0"].ingest.list_documents = lambda **kw: [replace(d, record_sha256=None) for d in real(**kw)]
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    with h.store.lock:
+        h.engine.note(["runbook-v1", "runbook-v2"])
+    h.tick()
+    h.tick()
+    def gets():
+        return len([c for c in fake.calls() if c[0] == "GET" and c[1].endswith("/runbook-v2")])
+    before = gets()
+    h.tick()
+    h.tick()
+    assert gets() == before
+
+
+def test_an_outbox_made_before_the_sent_list_is_opened_and_read_as_empty(tmp_path):
+    import sqlite3
+
+    from synapse.knowledge.sync.outbox import Outbox
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.executescript("CREATE TABLE retain (doc_id TEXT NOT NULL, provider TEXT NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (doc_id, provider));"
+                     "INSERT INTO retain VALUES ('runbook-v2', 'p0', 1);")
+    db.commit()
+    db.close()
+    box = Outbox(tmp_path / "old.db")
+    assert box.modes("p0") == {"runbook-v2": True} and box.sent("p0") == {}
+    box.set_sent("runbook-v2", "p0", ("runbook-v1", "runbook-v0"))
+    assert box.sent("p0") == {"runbook-v2": ("runbook-v0", "runbook-v1")}

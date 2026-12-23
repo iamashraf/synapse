@@ -20,6 +20,7 @@ from math import ceil
 
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.ingest_client import IngestError
+from synapse.knowledge.ground.ingest_wire import RemoteDoc
 from synapse.knowledge.ground.router import GroundRouter, RemoteProvider
 from synapse.knowledge.sync.desired import Want, desired_state
 from synapse.knowledge.sync.outbox import CONFLICT, SYNCED, WAITING_CODE, WAITING_TIMEOUT_CODE, Outbox
@@ -63,6 +64,7 @@ class SyncEngine:
         self._touched: dict[str, int] = {}   # doc id -> the epoch of its last commit
         self.reconciler: dict[str, str] = {}   # provider -> ok, incomplete or unreachable: what its last full pass could do
         self.withdrawn: frozenset[str] = frozenset()
+        self._hashes: dict[tuple[str, str], RemoteDoc] = {}   # (provider, id) -> the detail asked for a record hash, good for the revision it was read at: not asked again each pass
         self._refused: set[tuple] = set()   # the supersede refusals already logged: once per link and change, not per tick
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
@@ -131,7 +133,7 @@ class SyncEngine:
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
         remote = self._with_record_hashes(p, wants, remote)
-        pl = plan(wants, mine, remote, p.retains(), self.outbox.modes(p.name))
+        pl = plan(wants, mine, remote, p.retains(), self.outbox.modes(p.name), self.outbox.sent(p.name))
         for id, keep in pl.decided.items():   # keep or erase is decided once for an edition and a provider, and kept: a capabilities change later never changes it (E20)
             self.outbox.set_mode(id, p.name, keep)
         wants = pl.wants   # this provider's own records: the supersedes cut to what it holds
@@ -182,14 +184,17 @@ class SyncEngine:
         return pl
 
     def _with_record_hashes(self, p: RemoteProvider, wants: dict[str, Want], remote: dict) -> dict:
-        """A provider that leaves the record hash out of its list is asked for it once, for each retain edition: its history is part of that hash (v0.4 I2)."""
+        """A provider that leaves the record hash out of its list is asked for it once for each retain edition and revision: its history is part of that hash (v0.4 I2)."""
         if not p.retains():
             return remote
         out = dict(remote)
         for id, held in remote.items():
             if held.record_sha256 is None and held.state == "indexed" and (w := wants.get(id)) and w.op == "put" and w.doc.supersedes:
+                if (got := self._hashes.get((p.name, id))) and got.revision == held.revision:
+                    out[id] = got
+                    continue
                 try:
-                    out[id] = p.ingest.get(id) or held
+                    out[id] = self._hashes[p.name, id] = p.ingest.get(id) or held
                 except IngestError:
                     pass   # the next pass asks again: the edition stays unconfirmed meanwhile
         return out
@@ -197,8 +202,8 @@ class SyncEngine:
     def _wait_for_predecessor(self, p: RemoteProvider, want: Want, now: float) -> None:
         """A retain edition waits for its old editions to be indexed (E4). One that never are is a conflict for a person after PENDING_MAX_S, not a silent wait."""
         row = self.outbox.get(want.id, p.name)
-        if row and row.state == CONFLICT and row.code == WAITING_TIMEOUT_CODE and row.current("put", want.fingerprint) and row.next_at > now:
-            return   # given up on: looked at again when the hourly retry is due
+        if row and row.state == CONFLICT and row.code == WAITING_TIMEOUT_CODE and row.current("put", want.fingerprint):
+            return   # given up on: the conflict stays until the old edition's state changes and the plan sends the PUT, so the console never flips back to pending
         self.outbox.retry(want.id, p.name, "put", want.fingerprint, WAITING_CODE, now)
         row = self.outbox.get(want.id, p.name)
         if row and row.since and now - row.since > PENDING_MAX_S:

@@ -20,8 +20,8 @@ def old(state="indexed", **kw) -> RemoteDoc:
     return RemoteDoc("runbook-v1", 1, state, "i1", **kw)
 
 
-def run(remote, retain=True):
-    return plan(dict(WANTS), set(WANTS), {r.id: r for r in remote}, retain)
+def run(remote, retain=True, sent=None):
+    return plan(dict(WANTS), set(WANTS), {r.id: r for r in remote}, retain, sent=sent)
 
 
 def test_the_hash_of_keep_superseded_true_differs_and_false_is_the_old_hash():
@@ -74,7 +74,7 @@ def test_a_kept_old_edition_the_provider_does_not_link_is_a_conflict_not_a_delet
 
 
 def test_an_old_edition_that_is_not_held_has_nothing_to_keep_and_no_tombstone():
-    p = run([held(KEPT)])   # also not shortened: the provider holds the full list (sticky, E7)
+    p = run([held(KEPT)], sent={"runbook-v2": ("runbook-v1",)})   # also not shortened: the provider holds the full list (sticky, E7)
     assert p.actions == [] and p.not_held == {"runbook-v1"}
 
 

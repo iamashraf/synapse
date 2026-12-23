@@ -59,6 +59,7 @@ RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do
                    "Ask the caller what they still need.")
 KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
 PAST_DOWN = "Sorry, I couldn't retrieve that earlier information right now. Please try again in a moment."
+PAST_NONE = "Sorry, I have no record from that period."   # no edition reaches back that far: said plainly, never as an outage; the service's note of where the record starts may follow
 TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."
 WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
                   "help you myself. You can also start a chat or call back later.")

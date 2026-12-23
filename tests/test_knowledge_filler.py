@@ -6,6 +6,7 @@ took a waiting line's length to start (knowledge.FILLER_WORTH_S): before a faste
 later (1.83 s at the median on live calls). The prefetch and the search tool share one count, so the first line is
 never said twice in a turn."""
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -131,6 +132,45 @@ class PastRefusedKnowledge(FakeKnowledge):
 
     def handle(self, request):
         return httpx.Response(503, json={"detail": knowledge_client.PAST_DETAIL, "note": "The earliest edition on file is in force from 2025-01-01."})
+
+
+class RecordingKnowledge(FakeKnowledge):
+    """Keeps each /search body it is sent, and answers with a given response."""
+
+    def __init__(self, replies, response):
+        super().__init__(replies)
+        self.response, self.seen = response, []
+
+    def handle(self, request):
+        self.seen.append(json.loads(request.content))
+        return self.response
+
+
+QY = "what did a SWIFT payment cost in 2025"
+
+
+def test_the_worker_sends_the_period_it_read_from_the_callers_words_and_the_masked_query_carries_none(tmp_path):   # NM3, through mask_search
+    k = RecordingKnowledge({}, httpx.Response(200, json=SWIFT))
+    h = kharness(tmp_path, knowledge=k, responses=[say(QY, ANSWER)])
+    h.run(QY)
+    assert k.seen and k.seen[0]["past"] == {"start": "2025-01-01", "end": "2025-12-31"} and "2025" not in k.seen[0]["query"]
+
+
+def test_a_present_question_with_an_amount_sends_no_period(tmp_path):
+    q = "can I transfer 2000 pounds today"
+    k = RecordingKnowledge({}, httpx.Response(200, json=SWIFT))
+    h = kharness(tmp_path, knowledge=k, responses=[say(q, ANSWER)])
+    h.run(q)
+    assert k.seen and "past" not in k.seen[0]
+
+
+def test_a_period_before_the_record_is_said_plainly_with_where_it_starts_and_is_no_outage(tmp_path):   # m-new-3
+    reply = httpx.Response(404, json={"detail": knowledge_client.NO_EDITION_DETAIL, "note": "The earliest edition on file is in force from 2025-01-01."})
+    h = kharness(tmp_path, knowledge=RecordingKnowledge({}, reply), responses=[say(QY, ANSWER)])
+    h.run(QY)
+    said = h.assistant_texts()[-1]
+    assert said.startswith(lines.PAST_NONE + " The earliest edition on file is in force from 2025-01-01.") and h.llm.requests == []
+    assert not said.startswith((lines.PAST_DOWN, lines.KNOWLEDGE_DOWN))   # service_alerts counts only the down lines
 
 
 def test_a_past_edition_the_service_could_not_retrieve_says_so_and_offers_a_person_never_that_it_does_not_exist(tmp_path):

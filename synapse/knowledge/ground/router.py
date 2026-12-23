@@ -10,7 +10,7 @@ import os
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from synapse.knowledge.editions import EditionTable
@@ -25,10 +25,9 @@ from synapse.knowledge.ground.config import (
 from synapse.knowledge.ground.evidence import ApprovedDoc, Lookup, in_scope, verify
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
+from synapse.knowledge.ground.pastview import in_range
 from synapse.knowledge.ground.provider import NONE_UNJUDGED, Ask, RemoteProvider
 from synapse.knowledge.idtokens import normal
-from synapse.knowledge.passages import Passage
-from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.result import SearchResult
 from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.providers.config import REPO_ROOT
@@ -57,17 +56,6 @@ class Served:
 
 def _past(ask: Ask) -> bool:
     return ask.as_of is not None or ask.include_superseded
-
-
-def _overlaps(ps: Passage, window: PastRange) -> bool:
-    """Whether an edition's period [effective_date, valid_until) meets the asked one (E21). An old edition with no end is kept when it began by the end of the
-    period; one that never was in force (an empty or inverted range) never is."""
-    until = ps.valid_until
-    if until is not None and until <= ps.effective_date:
-        return False
-    if window.end and ps.effective_date > window.end.isoformat():
-        return False
-    return not (window.start and until is not None and until <= window.start.isoformat())
 
 
 class GroundRouter:
@@ -168,30 +156,7 @@ class GroundRouter:
         result, cacheable = await p.search(ask, deadline_s)
         result, whole = self._screen(p, result, _past(ask))
         result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
-        return self._in_range(p, ask, result), cacheable and whole and vetted, verdict
-
-    def _in_range(self, p: RemoteProvider, ask: Ask, result: SearchResult) -> SearchResult:
-        """A past-period answer as the host's own table dates it (E16, E21): each item takes the host's dates (a provider that differs is logged as drift), and
-        only the editions in force in the asked period stay. A provider that keeps no history answers only with an old edition it leaked, never with today's text
-        as if it were the past. Nothing left is Unavailable, with a note of the earliest edition on file: never a none, which says the documents hold no answer."""
-        if ask.window is None or not result.passages:
-            return result
-        kept, earliest = [], []
-        for ps, score in result.passages:
-            if (ed := self.editions.get(ps.doc_id) if self.editions else None) and (ps.effective_date, ps.superseded_by, ps.valid_until) != (ed.effective, ed.superseded_by, ed.valid_until):
-                log.warning("ground provider=%s drift on edition dates doc=%s", p.name, ps.doc_id)
-            if ed:
-                ps = replace(ps, effective_date=ed.effective, superseded_by=ed.superseded_by, valid_until=ed.valid_until)
-            earliest.append(ps.effective_date)
-            if _overlaps(ps, ask.window):
-                kept.append((ps, score))
-        if not p.retains() and not any(ps.superseded_by for ps, _ in kept):
-            raise Unavailable("past_unsupported")
-        if not kept:
-            raise Unavailable("no_edition_in_range", note=f"The earliest edition on file is in force from {min(earliest)}.")
-        if ask.window == PastRange():   # no period named ("it used to"): every edition, newest first
-            kept.sort(key=lambda x: (x[0].effective_date, x[0].doc_id), reverse=True)
-        return SearchResult(result.status, result.gate_score, kept)
+        return in_range(p.name, p.retains(), ask, self.editions, result), cacheable and whole and vetted, verdict
 
     async def _recheck(self, p: RemoteProvider, route: Route, ask: Ask, cached: SearchResult) -> tuple[SearchResult, str] | None:
         """A cached answer as the documents are now: (result, verdict), or None when it no longer holds whole (a document changed, was withdrawn or is no
@@ -207,6 +172,8 @@ class GroundRouter:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises the last Unavailable when nothing in the route answered."""
         route = self._route(ask)
         chain = [self.providers[n] for n in (route.primary, *route.fallback)]
+        if self.editions:
+            await asyncio.to_thread(self.editions.fresh)   # the table reads files: off the event loop, so the screens below only read memory
         if _past(ask):
             chain.sort(key=lambda p: not p.retains())   # stable: the first provider that keeps history is asked first
         for p in chain:

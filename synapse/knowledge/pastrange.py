@@ -1,15 +1,16 @@
 """Which period a past-period question is about, from its words. Pure: the date is given (UTC, contract v0.4 E19), never read here."""
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 _YEAR = r"(?:19|20)\d{2}"   # a run such as 1500 is an amount, not a year
-_BEFORE_LAST = re.compile(r"\byear before last\b", re.I)
-_YEAR_BEFORE = re.compile(rf"\byear before ({_YEAR})\b", re.I)
-_BEFORE = re.compile(rf"\bbefore ({_YEAR})\b", re.I)
-_LAST_YEAR = re.compile(r"\blast year\b", re.I)
-_YEARS = re.compile(rf"\b{_YEAR}\b")
-_OLD = re.compile(r"\b(?:previous|used to|back in|before the change)\b|\bold(?:\s+\w+){0,3}?\s+(?:fees?|rates?|table|prices?|charges?|terms|editions?|versions?|policy)\b", re.I)
+_BEFORE_LAST = re.compile(r"\byear before last\b", re.IGNORECASE)
+_YEAR_BEFORE = re.compile(rf"\byear before ({_YEAR})\b", re.IGNORECASE)
+_BEFORE = re.compile(rf"\bbefore ({_YEAR})\b", re.IGNORECASE)
+_LAST_YEAR = re.compile(r"\blast year\b", re.IGNORECASE)
+_AMOUNT = r"(?!\s*(?:pounds?|dollars?|euros?|gbp|usd|eur|quid|bucks|per|a|an)\b)"   # "in 2000 pounds" is an amount
+_YEARS = re.compile(rf"\b(?:in|during|of|from|to|since|until|between|and)\s+({_YEAR})\b{_AMOUNT}", re.IGNORECASE)   # a year needs a cue word: a bare 4-digit number is an amount
+_OLD = re.compile(r"\b(?:previous|used to|back in|before the change)\b|\bold(?:\s+\w+){0,3}?\s+(?:fees?|rates?|table|prices?|charges?|terms|editions?|versions?|policy)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -20,7 +21,7 @@ class PastRange:
 
 
 def utc_today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _year(y: int) -> PastRange:
@@ -37,6 +38,6 @@ def past_range(text: str, today: date) -> PastRange | None:
         return PastRange(None, date(int(m.group(1)) - 1, 12, 31))
     if _LAST_YEAR.search(text):
         return _year(today.year - 1)
-    if years := [int(y) for y in _YEARS.findall(text) if int(y) < today.year]:
+    if years := [y for y in map(int, _YEARS.findall(text)) if y < today.year]:
         return PastRange(date(min(years), 1, 1), date(max(years), 12, 31))
     return PastRange() if _OLD.search(text) else None

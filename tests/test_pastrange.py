@@ -29,7 +29,8 @@ def test_a_question_about_the_past_names_its_period(text, want):
 
 
 @pytest.mark.parametrize("text", ["what's the card fee abroad", "fees for 2026", "how do I restart the worker", "payments to my old account keep reaching me",
-                                  "the limit is 1500 pounds", "what is planned for 2027"])
+                                  "the limit is 1500 pounds", "what is planned for 2027",
+                                  "can I transfer 2000 pounds today", "can I send 1999 to my savings", "can I pay 2024 euros", "is 2025 per month the fee"])   # an amount is no year
 def test_a_present_question_is_not_past(text):
     assert past_range(text, TODAY) is None
 

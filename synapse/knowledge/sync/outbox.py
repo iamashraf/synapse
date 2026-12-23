@@ -8,6 +8,7 @@ newer one (a withdraw is never turned back into "put synced"). Only note() repla
 
 The events table is the audit trail: one hash-chained row per terminal outcome (delivered, withdrawal verified, unrouted, failed), appended in
 the same transaction as the row it describes. The console reads it and writes its own audit rows (docs/tech/ground-provider.md)."""
+import json
 import sqlite3
 import threading
 import time
@@ -25,7 +26,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS sync (doc_id TEXT NOT NULL, provider TEXT
   index_version TEXT NOT NULL DEFAULT '', withdrawn_index_version TEXT NOT NULL DEFAULT '', since REAL NOT NULL DEFAULT 0, PRIMARY KEY (doc_id, provider));
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, doc_id TEXT NOT NULL, provider TEXT NOT NULL, op TEXT NOT NULL,
   result TEXT NOT NULL, code TEXT NOT NULL, sha TEXT NOT NULL, index_version TEXT NOT NULL, withdrawn_index_version TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS retain (doc_id TEXT NOT NULL, provider TEXT NOT NULL, keep INTEGER NOT NULL, PRIMARY KEY (doc_id, provider));
+CREATE TABLE IF NOT EXISTS retain (doc_id TEXT NOT NULL, provider TEXT NOT NULL, keep INTEGER NOT NULL, sent TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (doc_id, provider));
 CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v NOT NULL)"""   # v has no column type: a hash made only of digits must stay text
 EVENT_SELECT = "SELECT seq, ts, doc_id, provider, op, result, code, sha, index_version, withdrawn_index_version, hash FROM events WHERE seq > ? ORDER BY seq LIMIT ?"
 SHA_SHOWN = 16
@@ -58,6 +59,8 @@ class Outbox:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")   # an acknowledged approval's record survives a power cut
         self._db.executescript(SCHEMA)
+        if "sent" not in {c[1] for c in self._db.execute("PRAGMA table_info(retain)")}:   # an outbox made before the sent list was kept
+            self._db.execute("ALTER TABLE retain ADD COLUMN sent TEXT NOT NULL DEFAULT '[]'")
         Path(path).chmod(0o600)
 
     def _run(self, sql: str, args: tuple = ()) -> list[tuple]:
@@ -124,6 +127,13 @@ class Outbox:
 
     def set_mode(self, doc_id: str, provider: str, keep: bool) -> None:
         self._run("INSERT OR IGNORE INTO retain (doc_id, provider, keep) VALUES (?,?,?)", (doc_id, provider, int(keep)))
+
+    def sent(self, provider: str) -> dict[str, tuple[str, ...]]:
+        """Edition id -> the supersedes list the provider was last sent for it: a provider never takes a shorter one (E7), so it is resent whole, whatever the old editions are now."""
+        return {doc_id: tuple(json.loads(ids)) for doc_id, ids in self._run("SELECT doc_id, sent FROM retain WHERE provider=? AND sent != '[]'", (provider,))}
+
+    def set_sent(self, doc_id: str, provider: str, ids: tuple[str, ...]) -> None:
+        self._run("UPDATE retain SET sent=? WHERE doc_id=? AND provider=?", (json.dumps(sorted(ids)), doc_id, provider))
 
     def get(self, doc_id: str, provider: str) -> Row | None:
         rows = self._run("SELECT * FROM sync WHERE doc_id=? AND provider=?", (doc_id, provider))

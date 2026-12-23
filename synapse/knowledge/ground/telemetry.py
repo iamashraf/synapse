@@ -4,6 +4,11 @@ from synapse import otel
 SKIPPED = frozenset({"breaker_open", "no_time", "caps_unknown", "query_too_long"})   # refused before the provider was asked: no latency to record
 
 
+def evidence_rejected(provider: str, code: str, n: int) -> None:
+    """Items of a provider's answer that failed verification, by the fixed code (text_mismatch, negation_in_quote, not_routed, labels, document_unavailable)."""
+    otel.count(__name__, "synapse.knowledge.evidence.rejected", n, {"synapse.knowledge.provider": provider, "synapse.knowledge.code": code}, unit="{item}")
+
+
 def provider_call(provider: str, route: str | None, outcome: str, code: str, seconds: float) -> None:
     """outcome: found, none or unavailable. code: ok, or the fixed reason an unavailable call failed with."""
     attrs = {"synapse.knowledge.provider": provider, "synapse.knowledge.route": route or "-", "synapse.knowledge.outcome": outcome}

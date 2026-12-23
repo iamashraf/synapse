@@ -8,7 +8,6 @@ from synapse.knowledge import passages
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.evidence import ApprovedDoc
 from synapse.knowledge.ground.ingest_wire import WireError, body_of
-from synapse.knowledge.ground.mapping import fold
 
 log = logging.getLogger("synapse.knowledge")
 
@@ -39,8 +38,8 @@ class ApprovedTexts:
                 return hit[1]
         try:
             meta = passages.parse(path)[0]
-            doc = ApprovedDoc(fold(body_of(path.read_text(encoding="utf-8"))), frozenset(meta.get("tags", "").replace(",", " ").split()), meta["audience"],
-                              meta.get("scope", passages.SHARED))
+            doc = ApprovedDoc.from_body(body_of(path.read_text(encoding="utf-8")), frozenset(meta.get("tags", "").replace(",", " ").split()), meta["audience"],
+                                       meta.get("scope", passages.SHARED))
         except (OSError, ValueError, UnicodeDecodeError, WireError, KeyError):
             log.error("approved document unreadable id=%s", doc_id)
             return None

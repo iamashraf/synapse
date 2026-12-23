@@ -8,7 +8,7 @@ import asyncio
 import logging
 import os
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,7 +124,10 @@ class GroundRouter:
             kept, bad = verify(items, lookup, lambda d: p.name in self._writers(d), labels_for(ask.tier, ask.agent))
             verdict = "ok"
             if bad:
-                codes = ",".join(sorted({why for _, why in bad}))
+                by_code = Counter(why for _, why in bad)
+                for why, n in by_code.items():
+                    telemetry.evidence_rejected(p.name, why, n)
+                codes = ",".join(sorted(by_code))
                 (log.error if self.verify == "enforce" else log.warning)(
                     "ground provider=%s evidence failed verification verify=%s failed=%d of=%d codes=%s ids=%s", p.name, self.verify, len(bad), len(items), codes,
                     ",".join(i for i, _ in bad))

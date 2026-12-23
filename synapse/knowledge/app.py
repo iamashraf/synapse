@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Header
@@ -53,6 +54,8 @@ class SearchBody(BaseModel):
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
+    as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
+    include_superseded: bool = False   # a past-period question without a date (E11)
 
 
 def _tier(body_tier: str, state: str) -> str:
@@ -91,6 +94,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
+        ground.superseded = sync.superseded_ids   # nor of a replaced edition, unless the ask is about the past
         sync.snapshot()
     callstate = callstate or HttpCallState()
     settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
@@ -191,7 +195,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         """The provider layer. Unavailable is a 503, which the worker says as its search-down line; a none is a normal not_in_context."""
         scope, cfg = agent_scope(state)
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
-        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent)
+        ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent,
+                                body.as_of, body.include_superseded)
         route = ground.route_name(ask)
         try:
             served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))

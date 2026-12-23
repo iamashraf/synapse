@@ -29,6 +29,7 @@ class Passage:
     approved_by: str = ""
     tags: tuple[str, ...] = ()
     scope: str = SHARED   # SHARED, or the one agent label that may see this passage
+    valid_until: str | None = None   # exclusive end of an old edition's validity (contract v0.4 E13), None when current or end unknown
 
 
 def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[str]]]]:

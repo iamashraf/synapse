@@ -2,9 +2,10 @@ import { Pill } from '@/ui';
 import { messages as m } from './messages';
 import type { Audience, DocRow } from './queries';
 
-export const StatusPill = ({ status }: { readonly status: 'draft' | 'approved' | 'withdrawn' }) =>
+/** A withdrawn document that a newer edition replaced reads Superseded: it may be kept at a provider to answer questions about the past. A plain withdrawal is erased there. */
+export const StatusPill = ({ status, supersededBy = null }: { readonly status: 'draft' | 'approved' | 'withdrawn'; readonly supersededBy?: string | null }) =>
   status === 'approved' ? <Pill tone="verified" icon="check">{m.status.approved}</Pill>
-    : status === 'withdrawn' ? <Pill tone="unverified" icon="x">{m.status.withdrawn}</Pill>
+    : status === 'withdrawn' ? <Pill tone="unverified" icon="x">{supersededBy === null ? m.status.withdrawn : m.status.superseded}</Pill>
     : <Pill tone="warning" icon="clock">{m.status.draft}</Pill>;
 
 type Sync = DocRow['sync']['state'];

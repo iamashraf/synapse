@@ -35,7 +35,7 @@ export const messages = {
       empty: 'The file is empty.',
     },
   },
-  status: { draft: 'Draft', approved: 'Approved', withdrawn: 'Withdrawn' },
+  status: { draft: 'Draft', approved: 'Approved', withdrawn: 'Withdrawn', superseded: 'Superseded' },
   noSync: 'Not sent',
   progress: {
     sending: 'Sending',

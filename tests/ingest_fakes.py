@@ -20,7 +20,7 @@ CAPS = {"contract": "0.3", "provider": {"name": "fake", "version": "1"}, "proven
 def record_sha(id, p) -> str:
     rec = {"id": id, "text": p["text"], "labels": sorted(set(p["labels"])), "effective_date": p["effective_date"], "tags": sorted(set(p.get("tags") or [])),
            "approved_by": p.get("approved_by") or "", "source": p.get("source") or "", "supersedes": sorted(set(p.get("supersedes") or []))}
-    rec = {k: v for k, v in rec.items() if v not in ("", [], None)}
+    rec = {k: v for k, v in rec.items() if v not in ("", [], None)} | ({"keep_superseded": True} if p.get("keep_superseded") is True else {})
     return hashlib.sha256(json.dumps(rec, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
@@ -99,6 +99,8 @@ class IngestFake:
             out["tags"] = sorted(rec["tags"])
         if rec.get("supersedes"):
             out["supersedes"] = sorted(rec["supersedes"])
+        if rec.get("superseded_by"):
+            out["superseded_by"], out["valid_until"] = rec["superseded_by"], rec["valid_until"]
         if withdrawn:
             out["withdrawn_index_version"] = rec["withdrawn_index_version"]
         return out
@@ -191,6 +193,14 @@ class IngestFake:
         rec = {"revision": rev, "content_sha256": p["content_sha256"], "record_sha256": rec_sha, "labels": p["labels"], "tags": p.get("tags"), "supersedes": p.get("supersedes"), "text": text}
         if live and live["revision"] == rev:
             return Reply(200, self.state(id, live))   # an exact repeat: no new index_version
+        if p.get("keep_superseded"):   # contract v0.4 retain: a target must be live and indexed (E4), and stays, linked
+            if self.caps["supports"].get("supersedes_mode") != "retain" or any(self.docs.get(t, {}).get("state", "indexed") != "indexed" or t not in self.docs for t in p["supersedes"]):
+                return err(422, "invalid", "supersedes")
+            for t in p["supersedes"]:
+                self.docs[t] |= {"superseded_by": id, "valid_until": p["effective_date"]}
+            self.docs[id] = rec
+            self.bump()
+            return Reply(200, self.state(id, rec))
         self.docs[id] = rec
         for old in p.get("supersedes", []):
             self.docs.pop(old, None)

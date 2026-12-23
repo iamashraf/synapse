@@ -15,6 +15,7 @@ import os
 import threading
 import time
 from collections.abc import Iterable
+from dataclasses import replace
 from math import ceil
 
 from synapse.knowledge.docstore import DocStore
@@ -62,6 +63,7 @@ class SyncEngine:
         self._touched: dict[str, int] = {}   # doc id -> the epoch of its last commit
         self.reconciler: dict[str, str] = {}   # provider -> ok, incomplete or unreachable: what its last full pass could do
         self.withdrawn: frozenset[str] = frozenset()
+        self.superseded: frozenset[str] = frozenset()   # withdrawn because a newer edition replaced them: a retain provider may serve them to a past-period ask
         self._refused: set[tuple] = set()   # the supersede refusals already logged: once per link and change, not per tick
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
@@ -86,7 +88,8 @@ class SyncEngine:
         the lock: whoever reads later assigns later, so an older snapshot can never overwrite a newer one."""
         with self.store.lock:
             wants = desired_state(self.store, include_bank=self.include_bank)
-            self.withdrawn = frozenset(i for i, w in wants.items() if w.op == "delete")
+            self.withdrawn = frozenset(i for i, w in wants.items() if w.op == "delete" and not w.superseded_by)
+            self.superseded = frozenset(i for i, w in wants.items() if w.op == "delete" and w.superseded_by)
             return self.epoch, wants
 
     def snapshot(self) -> dict[str, Want]:
@@ -94,6 +97,9 @@ class SyncEngine:
 
     def withdrawn_ids(self) -> frozenset[str]:
         return self.withdrawn
+
+    def superseded_ids(self) -> frozenset[str]:
+        return self.superseded
 
     def _stale(self, doc_id: str, epoch: int) -> bool:
         """A commit touched this document after the snapshot: the snapshot's want may be an older one."""
@@ -122,12 +128,14 @@ class SyncEngine:
     def unreviewed_withdrawals(self, want: Want, remote: dict) -> list[str]:
         """The ids this put, or this delete, would withdraw because of a front-matter link, that the provider does not hold withdrawn yet. A tombstone is
         final, so a run sends such an action only when ALLOW_SUPERSEDE is 1: the dry run listed the ids, and the person running it has looked."""
+        if want.op == "put" and want.doc.keep_superseded:
+            return []   # kept, not tombstoned: a retain can be undone, so no person has to allow it
         ids = want.front if want.op == "put" else ((want.id,) if want.by_link else ())
         return [] if os.environ.get(ALLOW_SUPERSEDE) == "1" else [i for i in ids if not (i in remote and remote[i].state == "withdrawn")]
 
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
-        pl = plan(wants, mine, remote)
+        pl = plan(wants, mine, remote, p.retains())
         wants = pl.wants   # this provider's own records: the supersedes cut to what it holds
         if full and self._mass_unroute(p, pl, len(remote)):
             pl.actions = [a for a in pl.actions if a.op != "unroute"]   # withdrawals and puts still go
@@ -148,6 +156,9 @@ class SyncEngine:
         for id in pl.waiting:
             if self._note(p, wants[id], epoch) and wants[id].op == "put":
                 self.sender.wait(p, wants[id])   # an async provider's record: looked at again, and given up on after PENDING_MAX_S
+        for id in pl.predecessor:   # its history is not indexed yet: not an async timeout, so a slow old edition never fails the new one
+            if self._note(p, wants[id], epoch):
+                self.outbox.retry(id, p.name, "put", wants[id].fingerprint, "waiting_on_predecessor", now)
         for a in pl.actions:
             want = wants[a.id]
             if self._stale(a.id, epoch):
@@ -164,7 +175,12 @@ class SyncEngine:
                 row = self.outbox.get(a.id, p.name)
                 if row and row.next_at > now:
                     continue   # backing off
-            self.sender.send(p, want, a)
+            if a.plain:   # step one of a retain edition: its record is not in step yet, so the row stays pending until the next pass sends the history
+                state = self.sender.send(p, replace(want, doc=replace(want.doc, supersedes=(), keep_superseded=False)), a)
+                if state == "synced":
+                    self.outbox.retry(a.id, p.name, want.op, want.fingerprint, "retain_pending", now)
+            else:
+                self.sender.send(p, want, a)
         return pl
 
     def _passes(self, p: RemoteProvider, wants: dict[str, Want], epoch: int, fetch, full: bool = False) -> Plan:

@@ -12,6 +12,7 @@ import { Pill } from './ui/parts';
 import '../../fonts/plex.css';
 import './styles/tokens.css';
 import './styles/caller.css';
+import './ui/motion/motion.css';
 
 // Present only in a build with VITE_DEMO_PHONE=1: otherwise the condition is false at build time and the module is dropped.
 const DemoPhonePanel = import.meta.env.VITE_DEMO_PHONE === '1' ? lazy(() => import('./features/phone/DemoPhonePanel')) : undefined;
@@ -79,7 +80,7 @@ export function App({ transport, demoPhone }: { transport: CallerTransport; demo
           <Expired onRestart={actions.newSession} />
         ) : (
           <>
-            <div className="tabs" role="tablist" onKeyDown={onTabKey}>
+            <div className="tabs" role="tablist" data-tab={state.tab} onKeyDown={onTabKey}>
               {(['call', 'chat'] as const).map((tab) => (
                 <button
                   key={tab} type="button" role="tab" id={`tab-${tab}`} aria-selected={state.tab === tab} aria-controls={tab}

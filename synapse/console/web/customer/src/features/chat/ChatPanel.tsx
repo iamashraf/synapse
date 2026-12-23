@@ -7,6 +7,7 @@ import { ErrorAlert } from '../../ui/ErrorAlert';
 import { Icon } from '../../ui/Icon';
 import { Keypad } from '../../ui/Keypad';
 import { Alert, Btn, Pill } from '../../ui/parts';
+import { HoldConfirm } from '../../ui/motion/HoldConfirm';
 import { Composer } from './Composer';
 import { Log } from './Log';
 import { SecretField } from './SecretField';
@@ -67,7 +68,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <SecretField kind={kind} note={state.secretNote} onSubmit={(value) => { void actions.submitSecret(kind, value); }} onVoice={(clip) => { void actions.speakSecret(kind, clip); }} />
       </>
     );
-  } else bottom = <Composer chips={state.items.length === 0} onSend={actions.sendMessage} />;
+  } else bottom = <Composer chips={state.items.length === 0} replies={state.items.filter((i) => i.from === 'assistant' || i.from === 'agent').length} onSend={actions.sendMessage} />;
 
   return (
     <section className={`panel ${human ? 'human' : queued || ended ? '' : 'ai'} ${down ? 'off' : ''}`.replace(/\s+/g, ' ').trim()} id="chat" aria-labelledby="h-chat">
@@ -95,7 +96,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <Alert className="top" tone="warning" icon="clock" role="alert" title={t('warn_h')} actions={<Btn variant="primary" onClick={actions.dismissWarn}>{t('warn_btn')}</Btn>}>{t('warn_p')}</Alert>
       ) : null}
       {endq ? (
-        <Alert className="top" tone="warning" icon="alert" role="alert" title={t('endq_h')} actions={<><Btn variant="end" onClick={() => { setEndq(false); void actions.hangup(); }}>{t('endq_yes')}</Btn><Btn onClick={() => { setEndq(false); }}>{t('endq_no')}</Btn></>}>{t('endq_p')}</Alert>
+        <Alert className="top" tone="warning" icon="alert" role="alert" title={t('endq_h')} actions={<><HoldConfirm hint={t('hold_end_h')} onConfirm={() => { setEndq(false); void actions.hangup(); }}>{t('hold_end')}</HoldConfirm><Btn variant="end" onClick={() => { setEndq(false); void actions.hangup(); }}>{t('endq_yes')}</Btn><Btn onClick={() => { setEndq(false); }}>{t('endq_no')}</Btn></>}>{t('endq_p')}</Alert>
       ) : null}
       <Log state={state} />
       {bottom}

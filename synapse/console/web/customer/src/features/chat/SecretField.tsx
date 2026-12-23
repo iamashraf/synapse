@@ -4,8 +4,10 @@ import type { State } from '../../state/machine';
 import { recordClip, type ClipRecording } from '../../transport/micClip';
 import type { SecretKind } from '../../transport/types';
 import { Icon } from '../../ui/Icon';
+import { ProgressButton } from '../../ui/motion/ProgressButton';
 
 const LABEL = { id: 'f_id', dob: 'f_dob', code: 'f_code' } as const;
+const ORDER = ['sending'] as const;
 const HELP = { id: 'f_id_h', dob: 'f_dob_h', code: 'f_code_h' } as const;
 
 /**
@@ -19,6 +21,9 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
   const clip = useRef<ClipRecording | null>(null);
   const [listening, setListening] = useState(false);
   const [micFailed, setMicFailed] = useState(false);
+  // Checking lasts until the answer changes the page: a new note, or the next ask. Nothing is guessed.
+  const [sent, setSent] = useState<{ note: State['secretNote']; kind: SecretKind } | null>(null);
+  const checking = sent !== null && sent.note === note && sent.kind === kind;
 
   useEffect(() => {
     const el = input.current;
@@ -41,6 +46,7 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
     }
     setTooShort(false);
     el.value = '';
+    setSent({ note, kind });
     onSubmit(value);
   };
 
@@ -76,7 +82,7 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
           {...(kind === 'code' ? { inputMode: 'numeric' as const, maxLength: 6 } : {})}
           onChange={() => { setTooShort(false); }}
         />
-        <button type="submit" className="btn primary"><Icon name="send" />{t('f_send')}</button>
+        <ProgressButton phase={checking ? 'sending' : 'idle'} order={ORDER} icon="send" labels={{ idle: t('f_send'), sending: t('f_checking'), delivered: '', answered: '' }} />
         {onVoice ? (
           <button type="button" className="btn" aria-pressed={listening} onClick={() => { void voice(); }}>
             <Icon name="mic" />{listening ? t('f_voice_stop') : t('f_voice')}

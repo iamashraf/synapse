@@ -20,13 +20,14 @@ from synapse.providers.secrets import ConfigError
 
 
 def ingest_bank(store: DocStore, router: GroundRouter, outbox: Outbox, *, dry_run: bool = False,
-                withdraws: dict[str, list[str]] | None = None) -> dict[str, dict[str, int]]:
+                withdraws: dict[str, list[str]] | None = None, supersedes: dict[str, dict[str, tuple[list[str], list[str]]]] | None = None) -> dict[str, dict[str, int]]:
     """provider -> counts of wanted, synced, pending and failed documents; a dry run adds unrouted, the documents a pass would delete as off the route.
     A provider that does not take documents is left out. A provider whose pass would withdraw documents (an edition's supersedes, not yet withdrawn
-    there) gets a "withdraws" count, and `withdraws`, when given, is filled with provider -> those ids: a tombstone is final, so they are shown first."""
+    there) gets a "withdraws" count, and `withdraws`, when given, is filled with provider -> those ids: a tombstone is final, so they are shown first.
+    `supersedes`, when given, is filled with provider -> edition -> (ids its PUT lists, ids left out because the provider never held them)."""
     engine = SyncEngine(store, router, outbox, include_bank=True)
     try:
-        return _run(engine, dry_run, {} if withdraws is None else withdraws)
+        return _run(engine, dry_run, {} if withdraws is None else withdraws, {} if supersedes is None else supersedes)
     finally:
         engine.close()
 
@@ -36,7 +37,7 @@ def _withdrawn_by(wants: dict, mine: set[str], remote: dict, deletes: list[str])
     return sorted({i for id in mine if wants[id].op == "put" for i in wants[id].doc.supersedes if not (i in remote and remote[i].state == "withdrawn")} | set(deletes))
 
 
-def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]]) -> dict[str, dict[str, int]]:
+def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]], supersedes: dict[str, dict[str, tuple[list[str], list[str]]]]) -> dict[str, dict[str, int]]:
     outbox, wants = engine.outbox, engine.snapshot()
     out = {}
     for p in engine.writers():
@@ -49,7 +50,9 @@ def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]]) -> 
             held = {}
         everything = {i for i, w in wants.items() if p in engine.chain(w)}   # the deletes too: a link's old id is judged where it is held
         pl = plan(wants, everything, held)
-        if ids := _withdrawn_by(wants, mine, held, [a.id for a in pl.actions if a.op == "delete" and wants[a.id].by_link]):
+        if shown := {i: (list(w.doc.supersedes), list(pl.dropped.get(i, ()))) for i, w in pl.wants.items() if i in mine and (w.doc.supersedes or i in pl.dropped)}:
+            supersedes[p.name] = shown
+        if ids := _withdrawn_by(pl.wants, mine, held, [a.id for a in pl.actions if a.op == "delete" and wants[a.id].by_link]):
             withdraws[p.name] = ids
         linked = {i for i in everything if wants[i].by_link}
         if dry_run:
@@ -89,12 +92,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         problems = desired_editions(store, include_bank=True)[1]
         withdraws: dict[str, list[str]] = {}
-        counts = ingest_bank(store, router, outbox, dry_run=opts.dry_run, withdraws=withdraws)
+        shown: dict[str, dict[str, tuple[list[str], list[str]]]] = {}
+        counts = ingest_bank(store, router, outbox, dry_run=opts.dry_run, withdraws=withdraws, supersedes=shown)
     finally:
         outbox.close()
     for name, c in counts.items():
         print(f"{name}: wanted={c['wanted']} synced={c['synced']} pending={c['pending']} failed={c['failed']}" + (f" unrouted={c['unrouted']}" if "unrouted" in c else "")
               + (f" withdraws={c['withdraws']} {' '.join(withdraws[name])}" if "withdraws" in c else ""))
+    for name, editions in shown.items():
+        for id, (sent, dropped) in editions.items():
+            print(f"{name}: edition {id} supersedes sent={','.join(sent) or '-'} dropped={','.join(dropped) or '-'}")
     for id, code in sorted(problems.items()):
         print(f"edition link refused: {id} {code}")
     if any(withdraws.values()) and not opts.dry_run and os.environ.get(ALLOW_SUPERSEDE) != "1":

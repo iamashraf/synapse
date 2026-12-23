@@ -128,6 +128,7 @@ class SyncEngine:
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
         pl = plan(wants, mine, remote)
+        wants = pl.wants   # this provider's own records: the supersedes cut to what it holds
         if full and self._mass_unroute(p, pl, len(remote)):
             pl.actions = [a for a in pl.actions if a.op != "unroute"]   # withdrawals and puts still go
         now = self.clock()

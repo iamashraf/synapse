@@ -91,12 +91,20 @@ def _edition(h):
     (h.store.bank / "card-fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="superseded_by: card-fees\n", t="Card fees 2025", b="The fee was ten pounds."), encoding="utf-8")
 
 
+def _hold(*fakes, ids=("card-fees-2025",)):
+    """These ids are live at the provider, as if it had been sent them earlier."""
+    for f in fakes:
+        for i in ids:
+            f.docs[i] = {"revision": 1, "content_sha256": "1" * 64, "record_sha256": "1" * 64, "labels": ["public"], "text": "# Old\n\nOld.\n"}
+
+
 def _put_bodies(fake):
     return [(c[1], json.loads(c[3])) for c in fake.calls("PUT") if "dry_run" not in c[1]]
 
 
 def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_one_put(h, fake, allow):
     _edition(h)
+    _hold(fake)
     first = ingest_bank(h.store, h.router, h.outbox)
     assert first == {"p0": {"wanted": 2, "synced": 2, "pending": 0, "failed": 0, "withdraws": 1}}
     assert set(fake.docs) == {"card-fees", "wire-fees"} and "card-fees-2025" in fake.tombstones
@@ -109,6 +117,7 @@ def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_o
 
 def test_a_second_run_sends_nothing_and_the_old_edition_is_not_a_conflict(h, fake, allow):
     _edition(h)
+    _hold(fake)
     ingest_bank(h.store, h.router, h.outbox)
     before = len(fake.log)
     assert ingest_bank(h.store, h.router, h.outbox)["p0"]["failed"] == 0
@@ -130,9 +139,10 @@ def test_a_provider_that_holds_both_editions_live_is_repaired_by_one_revised_put
 
 def test_a_dry_run_counts_the_new_edition_and_not_the_superseded_one(h, fake):
     _edition(h)
+    _hold(fake)
     out = ingest_bank(h.store, h.router, h.outbox, dry_run=True)
     assert out == {"p0": {"wanted": 2, "synced": 0, "pending": 2, "failed": 0, "unrouted": 0, "withdraws": 1}}
-    assert fake.docs == {} and fake.calls("PUT") == []
+    assert set(fake.docs) == {"card-fees-2025"} and fake.calls("PUT") == []
 
 
 DOC = "---\naudience: public\napproved_by: gov-team\neffective_date: {d}\n{extra}---\n# {t}\n\n{b}\n"
@@ -167,6 +177,7 @@ def test_a_chain_is_one_put_of_the_final_edition_that_lists_every_replaced_id(h,
     _bank(h, "fees-a", "2024-01-01", by="fees-b")
     _bank(h, "fees-b", "2025-01-01", by="fees-c")
     _bank(h, "fees-c", "2026-01-01")
+    _hold(fake, ids=("fees-a", "fees-b"))
     out = ingest_bank(h.store, h.router, h.outbox)
     assert out["p0"]["failed"] == 0 and set(fake.docs) == {"fees-c"} and set(fake.tombstones) == {"fees-a", "fees-b"}
     sent = _put_bodies(fake)
@@ -183,12 +194,14 @@ def test_a_link_to_an_edition_that_is_not_later_is_an_error_and_tombstones_nothi
 
 def test_the_dry_run_and_the_counts_list_the_ids_that_will_be_tombstoned(h, fake, run):
     _edition(h)
+    _hold(fake)
     out = run("--dry-run")[1]
     assert "withdraws=1 card-fees-2025" in out and fake.tombstones == {} and fake.calls("PUT") == []
 
 
 def test_a_tombstone_of_an_id_nobody_reviewed_is_refused_unless_this_run_allows_it(h, fake, run, monkeypatch):
     _edition(h)
+    _hold(fake)
     code, out = run()
     assert code != 0 and "card-fees-2025" in out and "card-fees" not in fake.docs and fake.tombstones == {}
     assert not [c for c in fake.calls("PUT") if c[1].endswith("/card-fees")]
@@ -203,6 +216,7 @@ def test_more_replaced_ids_than_the_provider_takes_fail_before_any_put(h, fake, 
     _bank(h, "fees", "2026-01-01")
     for i in range(17):
         _bank(h, f"fees-old{i:02d}", "2025-01-01", by="fees")
+    _hold(fake, ids=[f"fees-old{i:02d}" for i in range(17)])
     out = ingest_bank(h.store, h.router, h.outbox)
     assert out["p0"]["failed"] == 1 and not [c for c in fake.calls("PUT") if c[1].endswith("/fees")] and fake.tombstones == {}
 
@@ -214,6 +228,7 @@ def test_the_providers_own_supersedes_limit_is_the_one_that_counts(tmp_path, all
         _bank(x, "fees", "2026-01-01")
         _bank(x, "fees-a", "2025-01-01", by="fees")
         _bank(x, "fees-b", "2025-01-01", by="fees")
+        _hold(f, ids=("fees-a", "fees-b"))
         assert ingest_bank(x.store, x.router, x.outbox)["p0"]["failed"] == 1 and f.tombstones == {}
     finally:
         x.close()
@@ -346,7 +361,75 @@ def test_max_supersedes_zero_means_zero_so_the_edition_fails_before_any_put(tmp_
         _clean(x)
         _bank(x, "fees", "2026-01-01")
         _bank(x, "o1", "2025-01-01", by="fees")
+        _hold(f, ids=("o1",))
         assert ingest_bank(x.store, x.router, x.outbox)["p0"]["failed"] == 1 and f.tombstones == {} and not [c for c in f.calls("PUT") if c[1].endswith("/fees")]
     finally:
         x.close()
         f.close()
+
+
+# --- supersedes per provider: an id the provider never held is not sent to it ---
+
+def test_a_provider_that_never_held_the_old_id_gets_the_edition_without_supersedes_and_no_tombstone(h, fake, monkeypatch, run):
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)   # nothing is withdrawn there, so nothing needs the allow
+    _edition(h)
+    assert run()[0] == 0
+    assert set(fake.docs) == {"card-fees", "wire-fees"} and fake.tombstones == {} and fake.calls("DELETE") == []
+    assert "supersedes" not in dict(_put_bodies(fake))["/v1/documents/card-fees"]
+
+
+def test_a_second_run_after_a_dropped_supersedes_sends_nothing(h, fake, monkeypatch, run):
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+    _edition(h)
+    run()
+    before = len(fake.log)
+    assert run()[0] == 0 and [c for c in fake.log[before:] if c[0] in ("PUT", "DELETE")] == [] and fake.tombstones == {}
+
+
+def test_a_provider_that_holds_the_old_id_still_gets_it_and_still_needs_the_allow(h, fake, run, monkeypatch):
+    _edition(h)
+    _hold(fake)
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+    assert run()[0] == 1 and fake.tombstones == {} and "card-fees" not in fake.docs   # refused: a tombstone is final
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+    assert run()[0] == 0 and dict(_put_bodies(fake))["/v1/documents/card-fees"]["supersedes"] == ["card-fees-2025"] and "card-fees-2025" in fake.tombstones
+
+
+def test_two_providers_with_different_holdings_get_different_records_and_are_both_in_step(tmp_path, allow):
+    a, b = IngestFake(), IngestFake()
+    x = Harness(tmp_path, a, b, routes=[Route(primary="p0", fallback=["p1"])])
+    try:
+        (x.store.bank / "card-fees.md").write_text(FM.format(aud="public", extra="", title="Card fees", body="The fee is twelve pounds."), encoding="utf-8")
+        _edition(x)
+        _hold(a)
+        out = ingest_bank(x.store, x.router, x.outbox)
+        assert out["p0"]["failed"] == out["p1"]["failed"] == 0 and out["p0"]["synced"] == out["p1"]["synced"] == 1
+        assert dict(_put_bodies(a))["/v1/documents/card-fees"]["supersedes"] == ["card-fees-2025"] and "card-fees-2025" in a.tombstones
+        assert "supersedes" not in dict(_put_bodies(b))["/v1/documents/card-fees"] and b.tombstones == {}
+        assert a.docs["card-fees"]["record_sha256"] != b.docs["card-fees"]["record_sha256"]
+        ingest_bank(x.store, x.router, x.outbox)
+        assert len(a.calls("PUT")) == 1 and len(b.calls("PUT")) == 1 and b.calls("DELETE") == a.calls("DELETE") == []
+        assert x.outbox.get("card-fees", "p0").fingerprint == x.outbox.get("card-fees", "p1").fingerprint   # one want, one outbox key
+    finally:
+        x.close()
+        a.close()
+        b.close()
+
+
+def test_the_dry_run_shows_per_provider_which_supersedes_would_be_sent_and_which_dropped(tmp_path, capsys, monkeypatch):
+    a, b = IngestFake(), IngestFake()
+    x = Harness(tmp_path, a, b, routes=[Route(primary="p0", fallback=["p1"])])
+    try:
+        (x.store.bank / "card-fees.md").write_text(FM.format(aud="public", extra="", title="Card fees", body="The fee is twelve pounds."), encoding="utf-8")
+        _edition(x)
+        _hold(a)
+        monkeypatch.setattr("synapse.knowledge.sync.bank.open_all", lambda: (x.store, x.router, x.outbox))
+        main(["--dry-run"])
+        out = capsys.readouterr().out
+        assert "p0: edition card-fees supersedes sent=card-fees-2025 dropped=-" in out and "p1: edition card-fees supersedes sent=- dropped=card-fees-2025" in out
+        assert "withdraws=1 card-fees-2025" in out.split("p1:")[0] and "withdraws" not in out.split("p1:")[1]
+        assert a.tombstones == b.tombstones == {} and a.calls("PUT") == b.calls("PUT") == []
+    finally:
+        x.close()
+        a.close()
+        b.close()

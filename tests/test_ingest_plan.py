@@ -124,3 +124,47 @@ def test_ids_only_the_provider_holds_are_counted_and_never_touched():
 def test_a_superseded_bank_edition_is_never_put_and_waits_for_its_new_edition():
     p = run([put("fees"), delete("fees-2025", by="fees")])
     assert p.actions == [Action("fees", "put", None, "missing")] and p.waiting == {"fees-2025"}
+
+
+# --- supersedes per provider: only ids it holds or has tombstoned ---
+
+def edition(*old, front=None) -> Want:
+    w = put("fees", Doc("fees", DOC.text, DOC.labels, DOC.effective_date, approved_by="gov-team", supersedes=tuple(old)))
+    return Want(w.id, "put", w.doc, front=tuple(front if front is not None else old))
+
+
+def test_an_old_id_the_provider_never_held_is_dropped_from_the_put_and_from_the_hash():
+    w = edition("old")
+    p = run([w, Want("old", "delete", superseded_by="fees", by_link=True)], [])
+    assert p.wants["fees"].doc.supersedes == () and p.wants["fees"].front == () and p.dropped == {"fees": ("old",)}
+    assert p.wants["fees"].doc.record_sha256 == edition().doc.record_sha256 and p.actions == [Action("fees", "put", None, "missing")]
+
+
+def test_an_old_id_the_provider_holds_live_pending_or_tombstoned_stays_in_the_put():
+    for state in ("indexed", "pending", "withdrawn"):
+        p = run([edition("old")], [RemoteDoc("old", 1, state, "v1")])
+        assert p.wants["fees"].doc.supersedes == ("old",) and p.dropped == {} and p.wants["fees"].front == ("old",)
+    assert run([edition("old")], [RemoteDoc("old", 1, "failed", "v1")]).dropped == {"fees": ("old",)}   # a failed record is not live: nothing to withdraw
+
+
+def test_the_provider_in_step_with_the_filtered_record_is_synced_and_the_sent_ids_are_split_per_id():
+    kept = edition("held")
+    p = run([edition("held", "never")], [held(kept), RemoteDoc("held", 1, "withdrawn", "v1")])
+    assert p.actions == [] and "fees" in p.synced and p.dropped == {"fees": ("never",)}
+    assert run([edition("held", "never")], [held(edition("held", "never"), revision=3), RemoteDoc("held", 1, "indexed", "v1")]).actions == [Action("fees", "put", 4, "drifted")]
+
+
+def test_the_row_key_of_a_filtered_want_is_the_one_of_the_unfiltered_want():
+    w = edition("old")
+    assert run([w], []).wants["fees"].fingerprint == w.fingerprint
+
+
+def test_a_linked_old_id_the_provider_never_held_is_not_deleted_when_its_edition_is_in_step():
+    old = Want("old", "delete", superseded_by="fees", by_link=True)
+    new = edition()
+    p = run([new, old], [held(new)])
+    assert p.actions == [] and p.conflicts == {} and p.waiting == set()
+
+
+def test_a_plain_withdrawal_of_an_id_the_provider_never_held_is_still_a_delete():
+    assert run([Want("old", "delete", superseded_by="fees")], []).actions == [Action("old", "delete", None, "missing")]

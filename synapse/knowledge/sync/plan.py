@@ -2,7 +2,7 @@
 
 Never resurrects: a provider tombstone under an id Synapse wants is a conflict for a person, never a retry. Never deletes what Synapse
 does not know: an id the provider holds that is in no folder is counted, not touched."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from synapse.knowledge.ground.ingest_wire import RemoteDoc
 from synapse.knowledge.sync.desired import Want
@@ -16,8 +16,13 @@ class Action:
     reason: str   # missing, drifted, failed, not_withdrawn, unrouted
 
 
+HELD = ("indexed", "pending", "withdrawn")   # an id in one of these states is held, or tombstoned by an earlier send: the only ones a supersedes may name
+
+
 @dataclass
 class Plan:
+    wants: dict[str, Want] = field(default_factory=dict)   # the wants as this provider is sent them: supersedes cut to the ids it holds (use these, not the caller's)
+    dropped: dict[str, tuple[str, ...]] = field(default_factory=dict)   # edition id -> the replaced ids this provider never held, left out of its PUT
     actions: list[Action] = field(default_factory=list)
     synced: dict[str, RemoteDoc] = field(default_factory=dict)   # id -> what the provider holds, for each document already in step
     conflicts: dict[str, str] = field(default_factory=dict)   # id -> fixed code: a person decides
@@ -35,9 +40,21 @@ def _confirmed(edition: Want, remote: dict[str, RemoteDoc]) -> bool:
     return bool(got and edition.doc and got.record_sha256 == edition.doc.record_sha256 and _in_step(edition, got))
 
 
+def _for_provider(wants: dict[str, Want], remote: dict[str, RemoteDoc]) -> tuple[dict[str, Want], dict[str, tuple[str, ...]]]:
+    """A PUT withdraws what its supersedes names, so a provider is sent only the ids it holds or has tombstoned: for an id it never held it would
+    create a tombstone. The record hash is of what is sent, so the in-step test below compares this provider's record with its own."""
+    out, dropped = dict(wants), {}
+    for id, w in wants.items():
+        if w.op == "put" and (cut := tuple(i for i in w.doc.supersedes if i not in remote or remote[i].state not in HELD)):
+            sent = tuple(i for i in w.doc.supersedes if i not in cut)
+            out[id], dropped[id] = replace(w, doc=replace(w.doc, supersedes=sent), front=tuple(i for i in w.front if i in sent), row_key=w.fingerprint), cut
+    return out, dropped
+
+
 def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc]) -> Plan:
     """wants: every wanted document; routed: the ids that belong on this provider; remote: its list, by id."""
-    out = Plan(unknown=sum(1 for i in remote if i not in wants))
+    wants, dropped = _for_provider(wants, remote)
+    out = Plan(wants, dropped, unknown=sum(1 for i in remote if i not in wants))
     for id, want in sorted(wants.items()):
         held = remote.get(id)
         if id not in routed:
@@ -71,6 +88,8 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
     if held is not None and held.state == "withdrawn":
         out.synced[want.id] = held
         return
+    if want.by_link and held is None:
+        return   # a front-matter link withdraws what the provider holds: an id it never held gets no tombstone
     edition = wants.get(want.superseded_by or "")
     if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
         out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither

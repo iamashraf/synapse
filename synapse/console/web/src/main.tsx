@@ -4,6 +4,7 @@ import './styles/tokens.css';
 import '../fonts/plex.css';
 import './styles/base.css';
 import './styles/app.css';
+import './ui/motion.css';
 import { addFixtureLayer } from './api';
 import { App } from './app/App';
 

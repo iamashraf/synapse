@@ -27,6 +27,7 @@ export function Tabs({ label, tabs, defaultTab, onChange }: TabsProps) {
     <Base.Root value={selected} onValueChange={(id: string) => { setSelected(id); onChange?.(id); }}>
       <Base.List className="tabs" aria-label={label} activateOnFocus>
         {tabs.map((tab) => <Base.Tab key={tab.id} value={tab.id} id={`${base}-tab-${tab.id}`}>{tab.label}</Base.Tab>)}
+        <Base.Indicator className="tabs-ind" />
       </Base.List>
       {tabs.map((tab) => (
         <Base.Panel key={tab.id} value={tab.id} id={`${base}-panel-${tab.id}`}>
@@ -55,6 +56,7 @@ export function TabBar<T extends string>({ label, value, options, onChange, pane
     <Base.Root value={value} onValueChange={(next: T) => { onChange(next); }}>
       <Base.List className="seg" aria-label={label} activateOnFocus>
         {options.map((o) => <Base.Tab key={o.value} value={o.value} id={tabId(panelId, o.value)} aria-controls={panelId}>{o.label}</Base.Tab>)}
+        <Base.Indicator className="tabs-ind" />
       </Base.List>
     </Base.Root>
   );

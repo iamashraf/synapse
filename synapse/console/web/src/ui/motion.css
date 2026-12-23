@@ -1,0 +1,20 @@
+/* Motion tokens and the one reduced-motion switch for the micro-interactions (design language 7). Durations come from tokens.css. */
+:root {
+  --dur-hold: 1200ms; /* hold to confirm */
+  --scale-pop: .96; /* a popup grows from this */
+  --squash-x: 1.2; /* a pressed switch thumb stretches to this */
+  --pull: .35; /* magnetic pull, in em of the button's own size */
+  --tilt-max: 3; /* velocity tilt, in degrees */
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-thumb, .hold-ring, .hold-ring circle, .pop, .tabs-ind, .handoff-in, .handoff-out, .btn-prog-fill, .search-x, .heart-fill, .heart-wave, .tilt, .magnetic {
+    animation: none !important;
+    transition: none !important;
+    transform: none;
+    translate: none;
+  }
+}
+
+/* Pointer-follow surfaces. Off for touch and reduced motion in useMotion.ts (the class is never added). */
+.magnetic { translate: calc(var(--mx, 0) * var(--pull) * 2em) calc(var(--my, 0) * var(--pull) * 2em); transition: translate var(--dur-1) var(--ease); }
+.tilt { transform: perspective(70em) rotateY(calc(var(--tilt, 0) * 1deg)); transition: transform var(--dur-3) var(--ease); }

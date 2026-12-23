@@ -1,0 +1,39 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it } from 'vitest';
+import { Switch } from './Switch';
+
+function Demo({ disabled = false }: { readonly disabled?: boolean }) {
+  const [on, setOn] = useState(false);
+  return <Switch checked={on} onChange={setOn} disabled={disabled}>Sound</Switch>;
+}
+
+describe('Switch', () => {
+  it('is a named switch that reports its state', () => {
+    render(<Demo />);
+    expect(screen.getByRole('switch', { name: 'Sound' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('toggles by click, Space and Enter', async () => {
+    const user = userEvent.setup();
+    render(<Demo />);
+    const sw = screen.getByRole('switch');
+    await user.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    sw.focus();
+    await user.keyboard(' ');
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    await user.keyboard('{Enter}');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('stays focusable and ignores input when disabled', async () => {
+    const user = userEvent.setup();
+    render(<Demo disabled />);
+    const sw = screen.getByRole('switch');
+    await user.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+  });
+});

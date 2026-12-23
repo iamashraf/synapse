@@ -1,26 +1,19 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, IdText, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useMediaQuery, useParams, useRouter } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useMediaQuery, useParams, useRouter } from '@/ui';
 import { Topics } from './DocumentsListScreen';
 import { messages as m, type SyncState } from './messages';
 import { AudiencePill, StatusPill, SyncPill } from './pills';
+import { Failure } from './Failure';
 import { Problem } from './Problem';
-import { outcomeUnknown, useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
+import { PurgeDialog } from './PurgeDialog';
+import { PurgeResult } from './PurgeResult';
+import { useApprove, useDocument, useDocumentList, usePurgeStatus, useReject, useWithdraw, type DocDetail } from './queries';
 import './documents.css';
 
-type Open = 'approve' | 'reject' | 'withdraw' | null;
+type Open = 'approve' | 'reject' | 'withdraw' | 'purge' | null;
 interface Done { readonly title: string; readonly tone: 'verified' | 'warning' }
-
-function Failure({ error, fallback }: { readonly error: unknown; readonly fallback: string }) {
-  const unknown = outcomeUnknown(error);
-  return (
-    <Banner tone="danger" title={unknown ? m.detail.unknownTitle : m.detail.failedTitle}>
-      {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : unknown ? m.detail.unknownBody : fallback}
-      {isApiError(error) && error.ref !== undefined && <> <IdText value={error.ref} label="reference" copy /></>}
-    </Banner>
-  );
-}
 
 const NONE = '';
 
@@ -40,6 +33,8 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
   const [done, setDone] = useState<Done | null>(null);
   const actionable = d.status === 'draft' && !d.builtin && can('document.approve');
   const withdrawable = d.status === 'approved' && !d.builtin && can('document.withdraw');
+  const purgeable = d.status === 'withdrawn' && !d.builtin && can('document.purge');
+  const progress = usePurgeStatus(d.id, d.status === 'purged' && can('document.purge'));
   const replaceable = useReplaceable(actionable && can('document.withdraw'));
   const [replaces, setReplaces] = useState(NONE);
   // Once the server answers, the button shows the real sync state for a moment before the dialog closes (no pause under reduced motion).
@@ -56,7 +51,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
     setLanded({ kind, state });
     pause.current = window.setTimeout(() => { setLanded(null); finish(); }, 900);
   };
-  const progress = (withdrawn: boolean) => ({ steps: [m.progress.sending, landed === null ? m.progress.placeholder : m.progress.landed(landed.state, withdrawn)], step: landed === null ? 0 : 1, reserve: m.progress.reserve });
+  const stages = (withdrawn: boolean) => ({ steps: [m.progress.sending, landed === null ? m.progress.placeholder : m.progress.landed(landed.state, withdrawn)], step: landed === null ? 0 : 1, reserve: m.progress.reserve });
   const landing = (kind: 'approve' | 'withdraw') => landed?.kind === kind && open === kind;
   const close = () => { setOpen(null); setReplaces(NONE); approve.reset(); reject.reset(); withdraw.reset(); };
   return (
@@ -76,6 +71,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
             <dt>{m.detail.labels.topics}</dt><dd><Topics tags={d.tags} /></dd>
             <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date, { timeZone: 'UTC' })}</dd>
             <dt>{m.detail.labels.approver}</dt><dd>{d.status === 'draft' ? m.detail.pending : <UntrustedText text={d.approved_by} />}</dd>
+            {d.status === 'purged' && <><dt>{m.detail.labels.purgedOn}</dt><dd className="mono">{d.purged_at === undefined ? m.detail.notRecorded : formatDateTime(d.purged_at, { timeZone: 'UTC' })}</dd></>}
             {d.status === 'withdrawn' && <>
               <dt>{m.detail.labels.withdrawnBy}</dt><dd>{d.withdrawn_by === null ? m.detail.notRecorded : <UntrustedText text={d.withdrawn_by} />}</dd>
               <dt>{m.detail.labels.withdrawnOn}</dt><dd className="mono">{d.withdrawn_at === null ? m.detail.notRecorded : formatDateTime(d.withdrawn_at, { timeZone: 'UTC' })}</dd>
@@ -91,7 +87,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           </dl>
         </Panel>
         <Panel title={m.status[d.status]}>
-          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : d.status === 'withdrawn' ? m.detail.withdrawnNote[d.sync.state] : m.detail.approvedNote[d.sync.state]}</p>
+          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : d.status === 'purged' ? m.detail.purgedNote : d.status === 'withdrawn' ? m.detail.withdrawnNote[d.sync.state] : m.detail.approvedNote[d.sync.state]}</p>
           {d.sync.providers.length > 0 && (
             <dl className="dc-kv">
               {d.sync.providers.map((p) => (
@@ -112,9 +108,12 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
               <Button variant="danger" onClick={() => { setOpen('reject'); }}>{m.detail.reject}</Button>
             </div>
           )}
+          {d.status === 'purged' && can('document.purge') && (progress.data !== undefined ? <PurgeResult p={progress.data} /> : progress.isError ? <p className="sm muted">{m.purge.progressFailed}</p> : null)}
+          {purgeable && <div className="row dc-pills dc-act"><Button variant="danger" onClick={() => { setOpen('purge'); }}>{m.purge.action}</Button></div>}
           {withdrawable && <div className="row dc-pills dc-act"><Button variant="danger" onClick={() => { setOpen('withdraw'); }}>{m.detail.withdraw}</Button></div>}
         </Panel>
       </div>
+      {open === 'purge' && <PurgeDialog id={d.id} onClose={close} />}
       <ConfirmDialog
         open={open === 'approve'}
         title={m.detail.approveTitle}
@@ -123,7 +122,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         tone={replaces === NONE ? 'default' : 'danger'}
         requireText={d.id}
         busy={approve.isPending || landing('approve')}
-        progress={progress(false)}
+        progress={stages(false)}
         problem={approve.error !== null && <Failure error={approve.error} fallback={m.detail.fallback.approve} />}
         onConfirm={() => {
           const old = replaces === NONE ? undefined : replaces;
@@ -163,7 +162,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.withdrawConfirm}
         requireText={d.id}
         busy={withdraw.isPending || landing('withdraw')}
-        progress={progress(true)}
+        progress={stages(true)}
         hold
         problem={withdraw.error !== null && <Failure error={withdraw.error} fallback={m.detail.fallback.withdraw} />}
         onConfirm={() => {
@@ -188,7 +187,7 @@ export default function DocumentDetailScreen() {
   return (
     <div className="dc">
       {d ? (
-        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} /><AudiencePill audience={d.audience} /></>}>
+        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} purgedAt={d.purged_at} /><AudiencePill audience={d.audience} /></>}>
           <UntrustedText text={d.title} />
         </PageHeader>
       ) : !query.isError && back}

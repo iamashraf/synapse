@@ -7,7 +7,7 @@ const sync = object({ state: literal('synced', 'pending', 'failed', 'read_only',
 export type ProviderSync = ReturnType<typeof providerSync>;
 
 const item = {
-  id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, tags: arrayOf(str), sync,
+  id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn', 'purged'), purged_at: optional(str), builtin: bool, tags: arrayOf(str), sync,
 };
 const detail = { ...item, approved_by: str, sections: num, preview: str, withdrawn_by: nullable(str), withdrawn_at: nullable(str), superseded_by: nullable(str) };
 const reconciler = optional(recordOf(literal('ok', 'incomplete', 'unreachable', 'starting')));
@@ -17,6 +17,15 @@ export type DocList = ReturnType<typeof parseList>;
 const parseDetail = object(detail);
 const parseUploaded = object({ ...detail, upload_sha256: str, upload_bytes: num });
 const parseRejected = object({ rejected: bool });
+const count = object({ store: str, count: num });
+const dryProvider = object({ provider: str, state: str, purge_complete_days: optional(num), artifacts: arrayOf(count), editions: arrayOf(str), caches: arrayOf(count), backup_retention_days: optional(num), error: optional(str) });
+const parseDryRun = object({ id: str, ready: bool, providers: arrayOf(dryProvider), manual: arrayOf(str), host: object({ files: num, answers: num, scrubbed_answers: num }) });
+const purgeProvider = object({ provider: str, state: literal('pending', 'verified', 'complete', 'not_held', 'failed'), code: optional(str), stores: recordOf(literal('hidden', 'erased')), backups_expire_on: optional(str) });
+const parsePurged = object({ id: str, purged: bool, purge_request_id: str, reason: str, purged_at: str, providers: arrayOf(purgeProvider), manual: arrayOf(str) });
+export type DryRun = ReturnType<typeof parseDryRun>;
+export type Purged = ReturnType<typeof parsePurged>;
+export const PURGE_REASONS = ['retention', 'erasure', 'legal', 'mistake'] as const;
+export type PurgeReason = typeof PURGE_REASONS[number];
 export type DocRow = ReturnType<typeof parseList>['documents'][number];
 export type DocDetail = ReturnType<typeof parseDetail>;
 export type Audience = 'verified' | 'public';
@@ -26,6 +35,7 @@ export type Tag = typeof TAGS[number];
 
 interface UploadBody { readonly filename: string; readonly content_b64: string; readonly audience: Audience; readonly tags: readonly Tag[] }
 interface ConfirmBody { readonly confirm: true; readonly confirm_id: string }
+interface PurgeBody { readonly reason: PurgeReason; readonly dry_run?: true; readonly confirm?: true; readonly confirm_id?: string; readonly purge_request_id?: string }
 interface ApproveBody extends ConfirmBody { readonly supersedes?: string }
 
 const listGet: Endpoint<'/api/documents', never, ReturnType<typeof parseList>> = { key: 'documentsList', method: 'GET', path: '/api/documents', parse: parseList };
@@ -33,6 +43,9 @@ const detailGet: Endpoint<'/api/documents/{doc_id}', never, DocDetail> = { key: 
 const uploadPost: Endpoint<'/api/documents', UploadBody, ReturnType<typeof parseUploaded>> = { key: 'documentUpload', method: 'POST', path: '/api/documents', parse: parseUploaded };
 const approvePost: Endpoint<'/api/documents/{doc_id}/approve', ApproveBody, DocDetail> = { key: 'documentApprove', method: 'POST', path: '/api/documents/{doc_id}/approve', parse: parseDetail };
 const withdrawPost: Endpoint<'/api/documents/{doc_id}/withdraw', ConfirmBody, DocDetail> = { key: 'documentWithdraw', method: 'POST', path: '/api/documents/{doc_id}/withdraw', parse: parseDetail };
+const dryRunPost: Endpoint<'/api/documents/{doc_id}/purge', PurgeBody, DryRun> = { key: 'documentPurgeDryRun', method: 'POST', path: '/api/documents/{doc_id}/purge', parse: parseDryRun };
+const purgePost: Endpoint<'/api/documents/{doc_id}/purge', PurgeBody, Purged> = { key: 'documentPurge', method: 'POST', path: '/api/documents/{doc_id}/purge', parse: parsePurged };
+const purgeGet: Endpoint<'/api/documents/{doc_id}/purge', never, Purged> = { key: 'documentPurgeStatus', method: 'GET', path: '/api/documents/{doc_id}/purge', parse: parsePurged };
 const rejectDelete: Endpoint<'/api/documents/{doc_id}', never, ReturnType<typeof parseRejected>> = { key: 'documentReject', method: 'DELETE', path: '/api/documents/{doc_id}', parse: parseRejected };
 
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).documentsLayer(r));
@@ -78,3 +91,17 @@ export const useApprove = () => useChanging(({ id, supersedes }: { id: string; s
 export const useReject = () => useChanging((id: string) => request(rejectDelete, { params: { doc_id: id } }));
 export const useWithdraw = () => useChanging((id: string) =>
   settle(request(withdrawPost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id }, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => d.status === 'withdrawn'));
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+/** The dry run changes nothing, so it runs on its own whenever the reason changes. */
+export const useDryRun = (id: string, reason: PurgeReason, enabled: boolean) =>
+  useQuery({ queryKey: ['documents', 'purge', 'dry', id, reason], enabled, gcTime: 0, retry: false, refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => request(dryRunPost, { params: { doc_id: id }, body: { reason, dry_run: true }, signal }) });
+/** One fresh request id per confirm click: the server treats a repeat of an id as the same purge. */
+export const useConfirmPurge = (id: string) => useChanging((reason: PurgeReason) => {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const purge_request_id = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+  return request(purgePost, { params: { doc_id: id }, body: { reason, confirm: true, confirm_id: id, purge_request_id }, timeoutMs: WRITE_TIMEOUT_MS });
+});
+export const usePurgeStatus = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: ['documents', 'purge', 'status', id], enabled, retry: false, queryFn: ({ signal }) => request(purgeGet, { params: { doc_id: id }, signal }) });

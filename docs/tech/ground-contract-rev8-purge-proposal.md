@@ -9,7 +9,7 @@ Withdraw stops serving. Purge destroys. They are two operations with two tokens.
 | Field | Type | Meaning |
 |---|---|---|
 | `supports.purge` | boolean | absent means false. The host never sends a purge to a provider without it |
-| `limits.purge_complete_days` | integer | the most days from a purge until every store is `erased` |
+| `limits.purge_complete_days` | integer | the most days from a purge until EVERY store reads `erased` |
 | `limits.backup_retention_days` | integer | an operator config value, default 0 unless set: days a backup that holds the text lives |
 
 ## POST /v1/documents/{id}/purge
@@ -54,7 +54,7 @@ Request:
 - `index_version` changes once, when the purge takes effect.
 - Retry with the same `purge_request_id` and body returns the same receipt with current store statuses. The same id with another body is 409 `purge_conflict`.
 - A provider without `supports.purge` answers 422 `unsupported`.
-- An unknown id creates a text-free purge tombstone and answers like a real purge (the host sends `expected_record_sha256` as 64 zeros), so a late PUT can never land. Tombstones are bounded by the provider's `MAX_TOMBSTONES`. At the bound the provider answers 507 `tombstone_limit`. The host marks the row failed and alerts, never silently.
+- An unknown id creates a text-free purge tombstone and answers like a real purge (the host sends `expected_record_sha256` as 64 zeros), so a late PUT can never land. Tombstones are bounded by the provider's `MAX_TOMBSTONES`. At the bound the provider answers 413 `too_large` with field `documents` (the existing code, no new one). The host marks the row failed and alerts, never silently.
 
 ## After a purge
 

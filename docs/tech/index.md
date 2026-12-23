@@ -16,6 +16,7 @@ Reference. These pages explain how Synapse works inside: the design and build pa
 | [tracing.md](tracing.md) | explanation | How does a call become a trace, and what is masked? | `synapse/tracing.py`, `synapse/otel.py` |
 | [startup-seeding.md](startup-seeding.md) | explanation | What does `stack.sh` do, and how does seeding run? | `scripts/stack.sh`, `synapse/seeding/` |
 | [ground-provider.md](ground-provider.md) | explanation | How does the knowledge service use an outside grounding provider, how does it send approved documents there, and what happens when it fails? | `synapse/knowledge/ground/` |
+| [ground-contract-rev8-purge-proposal.md](ground-contract-rev8-purge-proposal.md) | reference | What does a provider need to build so the host can purge a withdrawn document, and prove it? | `synapse/knowledge/sync/purge.py`, `synapse/knowledge/ground/purge_client.py` |
 | [security.md](security.md) | explanation | How do mTLS identities and the egress proxy work? | `synapse/pki/`, `synapse/tls/`, `synapse/egress/` |
 | [statecharts.md](statecharts.md) | reference | What are the states, events and rules of each state machine? | see the page |
 

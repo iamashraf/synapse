@@ -13,6 +13,11 @@ it('the Withdrawn pill has its own icon, not the lock of the Everyone pill', () 
   expect(withdrawn).not.toBe(everyone);
 });
 
+it('the Purged pill shows its date', () => {
+  const { container } = render(<StatusPill status="purged" purgedAt="2026-12-23T09:00:00Z" />);
+  expect(container.textContent).toBe('Purged on 23 Dec 2026');
+});
+
 it('the Verified callers audience uses the verified colour and shield, not the locked colour', () => {
   const { container } = render(<AudiencePill audience="verified" />);
   expect(container.querySelector('.pill')?.classList.contains('tone-verified')).toBe(true);

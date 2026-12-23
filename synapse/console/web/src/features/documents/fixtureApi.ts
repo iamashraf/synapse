@@ -5,7 +5,9 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost';
+type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused';
+/** Every purge POST body the fixtures received, in order. */
+export const purgeCalls: { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string }[] = [];
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
 
 interface Sync { state: 'synced' | 'pending' | 'failed' | 'read_only' | 'none'; providers: { provider: string; state: 'synced' | 'pending' | 'failed' | 'read_only'; code?: string; index_version?: string }[] }
@@ -16,7 +18,7 @@ const synced = (): Sync => {
   const [state, code] = scenario === 'syncPending' ? ['pending', 'unavailable'] as const : scenario === 'syncFailed' ? ['failed', 'too_large'] as const : ['synced', undefined] as const;
   return { state, providers: [{ provider: 'default', state, ...(code === undefined ? {} : { code }), ...(state === 'synced' ? { index_version: 'v2' } : {}) }] };
 };
-interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved' | 'withdrawn'; builtin: boolean; approved_by: string; sections: number; preview: string; withdrawn_by: string | null; withdrawn_at: string | null; tags: string[]; superseded_by: string | null; sync: Sync }
+interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved' | 'withdrawn' | 'purged'; purged_at?: string; builtin: boolean; approved_by: string; sections: number; preview: string; withdrawn_by: string | null; withdrawn_at: string | null; tags: string[]; superseded_by: string | null; sync: Sync }
 const base = (id: string, over: Partial<Doc>): Doc => ({ id, title: id, audience: 'public', effective_date: '2026-11-17', chars: 1200, sha256: id.length.toString(16).padStart(64, 'c'), status: 'approved', builtin: true, approved_by: 'compliance', sections: 3, preview: 'Fees and charges apply to the account.', withdrawn_by: null, withdrawn_at: null, tags: [], superseded_by: null, sync: NO_SYNC, ...over });
 const seed = (): Doc[] => [
   base('card-fees', { title: 'Card fees' }),
@@ -24,7 +26,7 @@ const seed = (): Doc[] => [
   base('loan-rates-2025', { title: 'Loan rates 2025', builtin: false, approved_by: 'ari', tags: ['lending'], effective_date: '2025-04-01', sync: { state: 'synced', providers: [{ provider: 'default', state: 'synced', index_version: 'v1' }] } }),
 ];
 let docs = seed();
-export const resetDocumentsFixtures = (): void => { fixtureControl.scenario = 'ok'; fixtureControl.writes = 0; docs = seed(); };
+export const resetDocumentsFixtures = (): void => { fixtureControl.scenario = 'ok'; fixtureControl.writes = 0; purgeCalls.length = 0; docs = seed(); };
 
 async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown> {
   await new Promise((resolve) => setTimeout(resolve, fixtureLatency(fixtureControl.scenario === 'slow')));
@@ -44,6 +46,11 @@ const find = (id: string | undefined): Doc => {
   if (!d) throw new ApiError('http', 'not found', 404, 'not_found');
   return d;
 };
+
+const purged = (d: Doc, requestId: string, reason: string, manual: string[] = []) => ({
+  id: d.id, purged: true, purge_request_id: requestId, reason, purged_at: d.purged_at, manual,
+  providers: [{ provider: 'default', state: 'complete', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27' }],
+});
 
 /** Every wire answer the fixtures can give, for the masking test. */
 export const allDocumentsWire = (): unknown => [{ documents: seed().map(summary) }, ...seed()];
@@ -98,6 +105,29 @@ export const documentsLayer = routeLayer([
     if (scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');
     if (scenario === 'needsAttention') throw new ApiError('http', 'The document is withdrawn, but the service needs attention.', 503, 'withdrawn_needs_attention', 'e-9d41be', undefined, 'The document is withdrawn, but the service needs attention.');
     return d;
+  }) },
+  { method: 'GET', path: /^\/api\/documents\/([^/]+)\/purge$/, make: (r, m) => serve(r.signal, () => {
+    const d = find(m[1]);
+    if (d.status !== 'purged') throw new ApiError('http', 'not found', 404, 'not_found');
+    return purged(d, 'purge-fixture-1', 'retention');
+  }) },
+  { method: 'POST', path: /^\/api\/documents\/([^/]+)\/purge$/, make: (r, m) => serve(r.signal, () => {
+    const d = find(m[1]);
+    const body = JSON.parse(r.body ?? '{}') as { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string };
+    purgeCalls.push(body);
+    const { scenario } = fixtureControl;
+    const manual = scenario === 'purgeManual' ? ['citetrail'] : [];
+    if (body.dry_run === true) {
+      return { id: d.id, ready: scenario !== 'purgeNotReady', manual, host: { files: 1, answers: 2, scrubbed_answers: 2 }, providers: [{
+        provider: 'default', state: 'held', purge_complete_days: 30, artifacts: [{ store: 'documents', count: 1 }, { store: 'passages', count: 4 }], editions: ['v1', 'v2'], caches: [{ store: 'answers', count: 3 }], backup_retention_days: 35,
+        ...(scenario === 'purgeNotReady' ? { error: 'The provider did not answer.' } : {}),
+      }] };
+    }
+    if (scenario === 'purgeRefused' || d.status !== 'withdrawn' || body.confirm_id !== d.id) throw new ApiError('http', 'Purge refused: this document is under legal hold.', 409, 'purge_refused', undefined, undefined, 'Purge refused: this document is under legal hold.');
+    fixtureControl.writes += 1;
+    d.status = 'purged';
+    d.purged_at = '2026-12-23T09:00:00Z';
+    return purged(d, body.purge_request_id ?? '', body.reason ?? 'retention', manual);
   }) },
   { method: 'DELETE', path: /^\/api\/documents\/([^/]+)$/, make: (r, m) => serve(r.signal, () => {
     fixtureControl.writes += 1;

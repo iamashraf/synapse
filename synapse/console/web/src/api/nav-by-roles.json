@@ -140,6 +140,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
+      "document.purge",
       "sim.run",
       "erasure.run"
     ]
@@ -311,6 +312,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
+      "document.purge",
       "sim.run",
       "erasure.run"
     ]
@@ -555,6 +557,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
+      "document.purge",
       "sim.run",
       "erasure.run"
     ]

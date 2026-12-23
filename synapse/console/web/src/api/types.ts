@@ -80,6 +80,7 @@ export const PERMISSIONS = [
   'document.read',
   'document.approve',
   'document.withdraw',
+  'document.purge',
   'erasure.run',
   'audit.read',
   'customers.unlock',

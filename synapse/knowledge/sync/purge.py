@@ -129,7 +129,7 @@ class PurgeEngine:
                     entry["error"] = e.code
             out.append(entry)
         return {"id": doc_id, "ready": all("error" not in e for e in out), "providers": out, "manual": manual,
-                "host": {"files": 1, "answers": count_answers(self.answers, doc_id), "answers_scrubbed": reason == "erasure"}}
+                "host": {"files": 1, "answers": count_answers(self.answers, doc_id), "scrubbed_answers": reason == "erasure"}}
 
     def request(self, doc_id: str, request_id: str, reason: str, approved_by: str, audit_id: str) -> dict:
         """The real purge. The same request id again changes nothing and returns the same status."""
@@ -197,9 +197,9 @@ class PurgeEngine:
 
     def _error(self, row: Row, e: IngestError) -> None:
         now = self.clock()
-        if e.code == "tombstone_limit":
-            log.error("document.purge provider=%s id=%s result=tombstone_limit: the provider cannot take another tombstone", row.provider, row.doc_id)
-        if e.kind == "document" or e.code == "tombstone_limit":
+        if e.code == "too_large":
+            log.error("document.purge provider=%s id=%s result=too_large: the provider cannot take another tombstone", row.provider, row.doc_id)
+        if e.kind == "document":
             self.ledger.update(row, FAILED, e.code, next_at=now + (RECHECK_S if e.code == "current_edition" else RETRY_FAILED_S), attempts=True)
         else:
             if e.kind == "credential" and (row.provider, "credential") not in self._alerted:

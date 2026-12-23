@@ -179,7 +179,7 @@ def test_only_an_erasure_scrubs_the_spoken_text_of_answers_that_cited_the_docume
     log.add(answer(2, "other-doc", "Something else."))
     h = PurgeHarness(tmp_path, fake, answers=log)
     h.withdrawn_doc("runbook-v1", body=BODY)
-    assert h.purge.dry_run("runbook-v1", reason)["host"] == {"files": 1, "answers": 1, "answers_scrubbed": scrubbed}
+    assert h.purge.dry_run("runbook-v1", reason)["host"] == {"files": 1, "answers": 1, "scrubbed_answers": scrubbed}
     request(h, reason=reason)
     spoken = {a: log.get(a)["spoken"] for a in (f"{1:032x}", f"{2:032x}")}
     assert (spoken[f"{1:032x}"] == REMOVED) is scrubbed and spoken[f"{2:032x}"] == "Something else."
@@ -197,6 +197,6 @@ def test_a_provider_at_its_tombstone_bound_fails_the_row_and_alerts_never_silent
     with caplog.at_level(logging.ERROR, logger="synapse.knowledge.sync"):
         request(h)
     row = provider_row(h)
-    assert row.state == FAILED and row.code == "tombstone_limit" and "tombstone_limit" in caplog.text
+    assert row.state == FAILED and row.code == "too_large" and "result=too_large" in caplog.text
     h.close()
     fake.close()

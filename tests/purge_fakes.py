@@ -65,7 +65,7 @@ class PurgeFake(IngestFake):
             return err(409, "current_edition")
         if id not in self.tombstones:
             if len(self.tombstones) >= self.max_tombstones:
-                return err(507, "tombstone_limit")
+                return err(413, "too_large", "documents")
             self.tombstones[id] = {"revision": 0, "content_sha256": "0" * 64, "record_sha256": "0" * 64, "labels": [], "withdrawn_index_version": self.bump()}   # an unseen id: a text-free tombstone
         tomb = self.tombstones[id]
         if body["expected_record_sha256"] != tomb["record_sha256"]:

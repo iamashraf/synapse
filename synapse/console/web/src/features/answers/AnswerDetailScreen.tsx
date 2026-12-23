@@ -1,4 +1,4 @@
-import { agentLabel, EmptyState, formatDateTime, Icon, Link, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, type Column } from '@/ui';
+import { agentLabel, EmptyState, formatDate, formatDateTime, Icon, Link, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, type Column } from '@/ui';
 import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
 import { Outcome, ReviewPill, score } from './outcome';
@@ -13,7 +13,7 @@ function Detail({ a }: { readonly a: AnswerDetail }) {
   const can = useCan();
   const columns: readonly Column<Passage>[] = [
     { id: 'n', header: m.detail.columns.n, cell: (p) => <span className="mono">{p.n}</span> },
-    { id: 'document', header: m.detail.columns.document, cell: (p) => <UntrustedText text={p.document} /> },
+    { id: 'document', header: m.detail.columns.document, cell: (p) => (p.purged_at === undefined ? <UntrustedText text={p.document} /> : <span className="muted">{m.detail.sourcePurged(formatDate(p.purged_at, { timeZone: 'UTC' }))}</span>) },
     { id: 'passage', header: m.detail.columns.passage, cell: (p) => <span className="mono"><UntrustedText text={p.passage_id} /></span> },
     { id: 'tags', header: m.detail.columns.tags, cell: (p) => <span className="row an-pills">{(p.tags ?? []).map((t) => <Pill key={t} tone="unverified"><UntrustedText text={t} /></Pill>)}</span> },
     { id: 'cited', header: m.detail.columns.cited, cell: (p) => (a.cited.includes(p.passage_id) ? <Pill tone="verified" icon="check">{m.detail.citedPill}</Pill> : null) },

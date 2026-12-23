@@ -66,7 +66,7 @@ class DryProvider(BaseModel):
 class DryHost(BaseModel):
     files: int = Field(ge=0, le=10**6)
     answers: int = Field(ge=0, le=10**9)   # logged answers that cite the document
-    answers_scrubbed: bool   # true for an erasure: the spoken text of those answers is replaced
+    scrubbed_answers: bool   # true for an erasure: the spoken text of those answers is replaced
 
 
 class DryRunOut(BaseModel):

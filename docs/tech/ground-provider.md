@@ -315,3 +315,14 @@ write_tls_dir = "/run/synapse/tls/ingest"   # the knowledge-ingest client certif
 - No `as_of` on `/search`: a provider serves current editions only.
 - The provider's draft answer is ignored.
 - `gate_score` on this path is synthetic (1.0, or the gate when the provider says low confidence). Do not read it as a similarity score. Nothing marks it in the console yet.
+
+
+## Purge
+
+A purge destroys a withdrawn document. It is its own action with its own token (`purge_secret_file` in the provider entry, a third file that must differ from the read and write tokens). The wire is in [the rev 8 proposal](ground-contract-rev8-purge-proposal.md).
+
+- **Who:** an admin in the console. The dry run shows per-provider counts first. The real call needs the typed name and a hold. The signed-in admin is the one approval and travels in the request.
+- **Host copy:** the withdrawn file is hollowed (front matter kept, text replaced), so the id stays withdrawn and its name stays taken. A new upload of the same text needs a new id. For reason `erasure` the spoken text of answers that cited it is replaced.
+- **Providers:** the outbox is not used. `sync/purge_ledger.py` (`purge.db`) keeps one row per request and provider and an event table that is never pruned. The engine retries with the same request id until a GET shows every store hidden (verified), then erased (complete). A purged id that answers live again is an alert and a new purge.
+- **No `supports.purge`:** no call is sent. The console lists the provider as a manual step.
+- **Not done here:** Langfuse traces are not scrubbed (shared with oncall); bank files live in git, so a purge cannot remove their history.

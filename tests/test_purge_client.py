@@ -98,4 +98,4 @@ def test_an_unknown_id_gets_a_tombstone_and_the_bound_is_an_error_code(fake):
     fake.max_tombstones = 0
     with pytest.raises(IngestError) as e:
         client(fake).purge("another-id", **{**ARGS, "expected_record_sha256": "0" * 64})
-    assert e.value.code == "tombstone_limit"
+    assert (e.value.code, e.value.field) == ("too_large", "documents")

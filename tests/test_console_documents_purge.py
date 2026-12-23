@@ -9,7 +9,7 @@ from synapse.console.documents_api import DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 PURGE = "/api/documents/wire-fees/purge"
-DRY = {"id": "wire-fees", "ready": True, "manual": ["citesearch"], "host": {"files": 1, "answers": 2, "answers_scrubbed": False},
+DRY = {"id": "wire-fees", "ready": True, "manual": ["citesearch"], "host": {"files": 1, "answers": 2, "scrubbed_answers": False},
        "providers": [{"provider": "citetrail", "state": "pending", "purge_complete_days": 3, "artifacts": [{"store": "index", "count": 4}], "editions": ["wire-fees"],
                       "caches": [{"store": "query_cache", "count": 2}], "backup_retention_days": 35, "error": None}]}
 DONE = {"id": "wire-fees", "purged": True, "purge_request_id": "pr-00000001", "reason": "retention", "purged_at": "2026-12-23T10:00:00Z", "manual": [],

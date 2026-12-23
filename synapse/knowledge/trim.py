@@ -75,8 +75,16 @@ def render_units(units: list[Unit], picked: list[int]) -> str:
     return "".join(out)
 
 
+_SUFFIXES = ("ing", "ed", "er", "es", "ly", "s")   # longest first
+
+
+def _stem(word: str) -> str:
+    """One common suffix off, leaving 3 letters or more, so "old" meets "older" and "fee" meets "fees". Not a full stemmer."""
+    return next((word[:-len(s)] for s in _SUFFIXES if word.endswith(s) and len(word) - len(s) >= 3), word)
+
+
 def _words(text: str) -> set[str]:
-    return {w for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS}
+    return {_stem(w) for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS}
 
 
 def trim_passage(text: str, query: str, max_tokens: int, count_tokens: Callable[[str], int]) -> str:

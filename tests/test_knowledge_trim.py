@@ -28,3 +28,8 @@ def test_no_match_keeps_start():
 
 def test_one_unit_over_the_cap_is_cut_to_fit():
     assert count_words(trim_passage("one two three four five six seven", "seven", 3, count_words)) <= 3
+
+
+def test_a_question_word_matches_another_form_of_it():
+    text = "Intro words here. Applicants are 18 or older. Branches open at 9."
+    assert trim_passage(text, "how old", 6, count_words) == "Applicants are 18 or older."

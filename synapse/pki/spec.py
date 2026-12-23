@@ -87,6 +87,9 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     # allow writes from it and reads from "knowledge" and never both (citetrail's --tls-ingest-san and --tls-client-san may not share an identity).
     # Last, client only, no names: a CA made before it signs it.
     _spec("knowledge-ingest", client=True),
+    # citesearch's own server certificate: the names ground-provider holds, its own key and SPIFFE URI, so a leak of one provider's key cannot
+    # pose as the other (the relay's per-provider `peer` pins it). Last, only names already permitted: a CA made before it signs it, no CA roll.
+    _spec("ground-provider-citesearch", ("host.containers.internal",), ip=True, server=True),
 )}
 
 

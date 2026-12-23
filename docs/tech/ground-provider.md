@@ -140,7 +140,7 @@ Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktr
 
 ## Add a provider
 
-Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port 8730, no model, a dense score only, so it answers in milliseconds) and `citesearch` (off, port 8740 is a placeholder, TBD). The default route names citetrail alone. Knowledge builds only the providers a route names, so citemind and citesearch need none of their files until a route uses them. Both live providers share the `ground-relay` container, the `ground-provider` identity and the `knowledge-ingest` write certificate.
+Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port 8730, no model, a dense score only, so it answers in milliseconds) and `citesearch` (off, port 8740 is a placeholder, TBD). The default route names citetrail alone. Knowledge builds only the providers a route names, so citemind and citesearch need none of their files until a route uses them. Both live providers share the `ground-relay` container, the `ground-provider` identity and the `knowledge-ingest` write certificate. `citesearch` has its own server identity, `ground-provider-citesearch` (below).
 
 ### Steps
 
@@ -149,9 +149,15 @@ Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port
 | A `[providers.<name>]` entry, and the name in a route | `deploy/grounding.toml` and `deploy/grounding.host.toml` | Config. Restart knowledge. |
 | One more `EGRESS_FORWARD` entry for its host port | `ground-relay` in `deploy/compose.mtls.yaml` | Compose edit. |
 | Two bearers (read, write): two compose secrets mounted into knowledge, and a script function that makes the files | `deploy/compose.yaml`, `scripts/stack.sh` (copy `ensure_knowledge_citemind_tokens`) | Compose and script edit. |
-| A certificate identity of its own | `synapse/pki/spec.py`, then `scripts/pki.py renew` | Only when it must not share a key with another provider. A new name needs a CA roll. |
+| A certificate identity of its own | `synapse/pki/spec.py`, then `scripts/pki.py renew` | Only when it must not share a key with another provider. A new identity that reuses names the CA already permits (`host.containers.internal`, `127.0.0.1`) needs no CA roll. A new DNS name or IP does. |
 
 No code in `synapse/` changes. Sharing the `ground-provider` identity means two providers hold one server private key. A leak from either host process means renewing `ground-provider` for both, and either could pose as the other to knowledge. That is fine for providers the owner runs on one host. Give a provider its own identity when it runs elsewhere.
+
+### citesearch's own identity
+
+`ground-provider-citesearch` (server only) carries the same names as `ground-provider` (`host.containers.internal`, `127.0.0.1`) and its own URI, `spiffe://synapse.internal/ground-provider-citesearch`. Its entry sets `peer = "ground-provider-citesearch"`, so knowledge refuses citetrail's certificate on port 8740 and citesearch's on 8720 before it sends a bearer. The CA already permits both names, so no CA roll is needed: its name constraints list DNS names and IPs only, not URIs.
+
+Issue it with `.venv/bin/python scripts/pki.py renew` (it writes only what is missing or due). The provider reads `.pki/live/ground-provider-citesearch-server` (`tls.crt`, `tls.key`, `ca.crt`), and the renewer renews it like every other leaf. Reload or restart citesearch after each renewal, as for any provider.
 
 ### Turn on citesearch
 

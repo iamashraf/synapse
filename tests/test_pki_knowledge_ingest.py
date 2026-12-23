@@ -16,7 +16,7 @@ FOLDER = "knowledge-ingest-client"
 
 def test_the_ingest_identity_is_last_client_only_with_no_names_beyond_its_spiffe_id():
     i = IDENTITIES["knowledge-ingest"]
-    assert list(IDENTITIES)[-1] == "knowledge-ingest" and i.client and not i.server
+    assert list(IDENTITIES)[-2] == "knowledge-ingest" and i.client and not i.server
     assert i.dns == () and i.ip == () and not i.public_trust
     assert spiffe_id("knowledge-ingest") == "spiffe://synapse.internal/knowledge-ingest" != spiffe_id("knowledge")
 

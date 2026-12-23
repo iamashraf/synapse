@@ -7,7 +7,7 @@ from ingest_harness import FM, Harness
 
 from synapse.knowledge.ground.config import Route
 from synapse.knowledge.sync.bank import ingest_bank, main
-from synapse.knowledge.sync.engine import ALLOW_SUPERSEDE
+from synapse.knowledge.sync.engine import ALLOW_SUPERSEDE, SyncEngine
 
 
 @pytest.fixture
@@ -429,6 +429,81 @@ def test_the_dry_run_shows_per_provider_which_supersedes_would_be_sent_and_which
         assert "p0: edition card-fees supersedes sent=card-fees-2025 dropped=-" in out and "p1: edition card-fees supersedes sent=- dropped=card-fees-2025" in out
         assert "withdraws=1 card-fees-2025" in out.split("p1:")[0] and "withdraws" not in out.split("p1:")[1]
         assert a.tombstones == b.tombstones == {} and a.calls("PUT") == b.calls("PUT") == []
+    finally:
+        x.close()
+        a.close()
+        b.close()
+
+
+# --- a list that failed or lags is not "holds nothing" ---
+
+def _list_fails(fake, times=9):
+    fake.fault("GET", "/v1/documents", err(503, "unavailable"), times=times)
+
+
+def test_a_dry_run_whose_list_failed_says_so_lists_no_withdrawal_and_exits_nonzero(h, fake, run, monkeypatch):
+    _edition(h)
+    _hold(fake)
+    _list_fails(fake)
+    code, out = run("--dry-run")
+    assert code == 1 and "p0: list failed" in out
+    assert "withdraws" not in out and "dropped" not in out and "supersedes" not in out and fake.calls("PUT") == []
+
+
+def test_a_real_run_whose_list_failed_plans_no_supersedes_or_delete_and_exits_nonzero(h, fake, run, allow):
+    _edition(h)
+    _hold(fake)
+    _list_fails(fake)
+    code, out = run()
+    assert code == 1 and "p0: list failed" in out
+    assert fake.calls("PUT") == [] and fake.calls("DELETE") == [] and fake.tombstones == {}
+
+
+def _lag(h, fake, run):
+    """The old id was sent and synced, then the provider's list stops showing it; the link is added after."""
+    ingest_bank(h.store, h.router, h.outbox)
+    _bank(h, "card-fees-2025", "2025-01-01")
+    ingest_bank(h.store, h.router, h.outbox)
+    gone = fake.docs.pop("card-fees-2025")
+    _edition(h)
+    return gone
+
+
+def test_an_old_id_we_sent_that_the_list_does_not_show_is_reported_waiting_and_exits_nonzero(h, fake, run, allow):
+    _lag(h, fake, run)
+    code, out = run()
+    assert code == 1 and "p0: edition card-fees waiting on a re-list of card-fees-2025" in out and fake.tombstones == {}
+
+
+def test_a_waiting_old_id_that_appears_is_withdrawn_and_one_that_stays_absent_is_dropped(h, fake, run, allow):
+    gone = _lag(h, fake, run)
+    run()
+    fake.docs["card-fees-2025"] = gone
+    code, out = run()
+    assert code == 0 and "waiting" not in out and "card-fees-2025" in fake.tombstones and set(fake.docs) == {"card-fees", "wire-fees"}
+
+
+def test_a_waiting_old_id_that_stays_absent_in_a_complete_list_is_dropped(h, fake, run, allow):
+    _lag(h, fake, run)
+    assert run()[0] == 1
+    code, out = run()
+    assert code == 0 and "waiting" not in out and fake.tombstones == {}
+
+
+# --- an old id a provider never held reads as not held, not pending ---
+
+def test_the_old_id_a_provider_never_held_is_synced_there_not_pending(tmp_path, monkeypatch):
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+    a, b = IngestFake(), IngestFake()
+    x = Harness(tmp_path, a, b, routes=[Route(primary="p0", fallback=["p1"])])
+    try:
+        (x.store.bank / "card-fees.md").write_text(FM.format(aud="public", extra="", title="Card fees", body="The fee is twelve pounds."), encoding="utf-8")
+        _edition(x)
+        ingest_bank(x.store, x.router, x.outbox)
+        assert x.outbox.get("card-fees-2025", "p0").state == x.outbox.get("card-fees-2025", "p1").state == "synced"
+        bank_view = SyncEngine(x.store, x.router, x.outbox, include_bank=True)   # the console's engine does not list the bank
+        assert bank_view.status()["card-fees-2025"].state == "synced"
+        bank_view.close()
     finally:
         x.close()
         a.close()

@@ -27,6 +27,7 @@ class Plan:
     synced: dict[str, RemoteDoc] = field(default_factory=dict)   # id -> what the provider holds, for each document already in step
     conflicts: dict[str, str] = field(default_factory=dict)   # id -> fixed code: a person decides
     waiting: set[str] = field(default_factory=set)   # pending at the provider, or an old edition waiting for its edition
+    not_held: set[str] = field(default_factory=set)   # a front-matter link's old id this provider does not hold: nothing to withdraw, and its status says so
     unknown: int = 0
 
 
@@ -42,10 +43,11 @@ def _confirmed(edition: Want, remote: dict[str, RemoteDoc]) -> bool:
 
 def _for_provider(wants: dict[str, Want], remote: dict[str, RemoteDoc]) -> tuple[dict[str, Want], dict[str, tuple[str, ...]]]:
     """A PUT withdraws what its supersedes names, so a provider is sent only the ids it holds or has tombstoned: for an id it never held it would
-    create a tombstone. The record hash is of what is sent, so the in-step test below compares this provider's record with its own."""
+    create a tombstone. Only front-matter ids are cut: a console withdrawal was approved by a person and is tombstoned anyway, so it stays in the one swap.
+    The record hash is of what is sent, so the in-step test below compares this provider's record with its own."""
     out, dropped = dict(wants), {}
     for id, w in wants.items():
-        if w.op == "put" and (cut := tuple(i for i in w.doc.supersedes if i not in remote or remote[i].state not in HELD)):
+        if w.op == "put" and (cut := tuple(i for i in w.front if i not in remote or remote[i].state not in HELD)):
             sent = tuple(i for i in w.doc.supersedes if i not in cut)
             out[id], dropped[id] = replace(w, doc=replace(w.doc, supersedes=sent), front=tuple(i for i in w.front if i in sent), row_key=w.fingerprint), cut
     return out, dropped
@@ -89,7 +91,8 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
         out.synced[want.id] = held
         return
     if want.by_link and held is None:
-        return   # a front-matter link withdraws what the provider holds: an id it never held gets no tombstone
+        out.not_held.add(want.id)   # a front-matter link withdraws what the provider holds: an id it never held gets no tombstone
+        return
     edition = wants.get(want.superseded_by or "")
     if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
         out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither

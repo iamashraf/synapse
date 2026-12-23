@@ -136,6 +136,10 @@ class SyncEngine:
             row = self.outbox.get(id, p.name)
             if not (row and row.state == SYNCED and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
                 self.outbox.synced(id, p.name, wants[id].op, wants[id].fingerprint, held.index_version, held.withdrawn_index_version or "")
+        for id in pl.not_held:   # nothing to withdraw there: synced, so the status reads "not held here", never pending
+            row = self.outbox.get(id, p.name)
+            if not (row and row.state == SYNCED and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
+                self.outbox.synced(id, p.name, wants[id].op, wants[id].fingerprint, "")
         for id, code in pl.conflicts.items():   # the log line below is once per change: the row is current after the first pass
             row = self.outbox.get(id, p.name)
             if not (row and row.state == CONFLICT and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):

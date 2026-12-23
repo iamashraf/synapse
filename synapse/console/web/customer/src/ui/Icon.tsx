@@ -17,6 +17,7 @@ const PATHS = {
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   chat: 'M4 5h16v11H9l-5 4z',
   trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.5 16.5L21 21',
   wifi: 'M3 9a14 14 0 0 1 18 0M6 12.5a9 9 0 0 1 12 0M9 16a4.5 4.5 0 0 1 6 0M12 19.5h.01',
 } as const;
 

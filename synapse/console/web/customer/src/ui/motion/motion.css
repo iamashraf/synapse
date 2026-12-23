@@ -1,0 +1,90 @@
+/* Motion for the caller page. One home for every added animation: tokens first, one reduced-motion block last.
+   Lengths are rem, em or %. Only transform and opacity move, so no animation shifts the layout of rows being read. */
+:root {
+  --dur-hold: 900ms;
+  --dur-liquid: 600ms;
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+  --squash: .96;
+}
+
+/* 5. Skeleton handoff: the typing row is a bubble of the same height as a one-line reply, and the reply fades in */
+.msg.skel{align-self:flex-start}
+.msg.skel .b{min-block-size:calc(var(--lh-lg) + var(--s-4) + .125rem);display:flex;align-items:center}
+.msg.skel .typing{border:0;background:none;padding:0;align-self:auto}
+.msg.enter{animation:mo-fade var(--dur-2) var(--ease-out) both}
+@keyframes mo-fade{from{opacity:0}}
+
+/* 6. Button to progress: fixed width, one bar segment per real phase */
+.pbtn{position:relative;overflow:hidden;min-inline-size:7.5rem}
+.pbar{position:absolute;inset:auto 0 0 0;block-size:.1875rem;display:flex;gap:.125rem}
+.pbar i{flex:1;background:color-mix(in srgb,var(--on-accent) 25%,transparent);transition:background var(--dur-2) var(--ease)}
+.pbar i.on{background:var(--on-accent)}
+
+/* 3. Magnetic: the send button leans toward a nearby mouse. --mx and --my are set by useMagnet, never on touch */
+.magnet{transform:translate(var(--mx,0rem),var(--my,0rem));transition:transform var(--dur-1) var(--ease-out)}
+
+/* 9. Velocity tilt: line cards tip with pointer speed. --ry is set by useTilt */
+.lines label{transform:perspective(40rem) rotateY(var(--ry,0deg));transition:transform var(--dur-2) var(--ease-out)}
+
+/* 2. Hold to confirm */
+.btn.hold{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.holdfill{position:absolute;inset:0;background:color-mix(in srgb,var(--bg-surface) 35%,transparent);transform:scaleX(0);transform-origin:left;transition:transform var(--dur-1) var(--ease)}
+.hold.holding .holdfill{transform:scaleX(1);transition:transform var(--dur-hold) linear}
+.holdtext{position:relative}
+
+/* 1. Toggle squash. Existing pressed buttons (mute, PIN) squash too. */
+.btn[aria-pressed]{transition:transform var(--dur-1) var(--ease)}
+.btn[aria-pressed]:active{transform:scale(var(--squash))}
+.switch{display:inline-flex;align-items:center;gap:var(--s-2)}
+.switch button{display:grid;place-items:center;min-inline-size:var(--ctl-h);min-block-size:var(--ctl-h);padding:0;border:0;background:none;cursor:pointer}
+.switch button::before,.switch .thumb{grid-area:1/1}
+.switch button::before{content:"";inline-size:2.5rem;block-size:1.5rem;border-radius:var(--r-pill);border:1px solid var(--line-strong);background:var(--bg-sunken);transition:background var(--dur-2) var(--ease)}
+.switch button[aria-checked=true]::before{background:var(--accent);border-color:var(--accent)}
+.switch .thumb{inline-size:1.125rem;block-size:1.125rem;border-radius:50%;background:var(--bg-surface);border:1px solid var(--line-strong);transform:translateX(-.5625rem);transition:transform var(--dur-2) var(--ease-out)}
+.switch button[aria-checked=true] .thumb{transform:translateX(.5625rem)}
+.switch button:active .thumb{transform:translateX(-.5625rem) scale(1.25,.85)}
+.switch button[aria-checked=true]:active .thumb{transform:translateX(.5625rem) scale(1.25,.85)}
+
+/* 7. Origin-aware popover: grows from the button, not from its own centre */
+.popwrap{position:relative;display:inline-block}
+.pop{position:absolute;inset-block-start:calc(100% + var(--s-1));inset-inline-start:0;z-index:5;min-inline-size:12rem;padding:var(--s-3);background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-2);box-shadow:var(--shadow-pop);transform-origin:var(--origin,top left);animation:mo-pop var(--dur-2) var(--ease-out) both}
+@keyframes mo-pop{from{opacity:0;transform:scale(.92)}}
+
+/* 8. Search expand: the field wipes open from the button's side */
+.xfield{display:flex;align-items:center;gap:var(--s-2);animation:mo-wipe var(--dur-2) var(--ease-out) both}
+.xfield .in{flex:1}
+@keyframes mo-wipe{from{opacity:0;clip-path:inset(0 70% 0 0)}}
+
+/* 4. Tab pill glide: the pill and the bar slide to the chosen tab. There are two equal tabs. */
+.tabs{position:relative}
+.tabs::before,.tabs::after{content:"";position:absolute;transition:transform var(--dur-2) var(--ease-out);pointer-events:none}
+.tabs::before{inset:.25rem auto .25rem .25rem;inline-size:calc(50% - .5rem);border-radius:var(--r-1);background:var(--bg-selected)}
+.tabs::after{inset:auto auto 0 0;inline-size:50%;block-size:.125rem;background:var(--accent)}
+.tabs[data-tab=chat]::before{transform:translateX(calc(100% + .5rem))}
+.tabs[data-tab=chat]::after{transform:translateX(100%)}
+.tabs button{position:relative;z-index:1}
+.tabs button[aria-selected=true]{border-bottom-color:transparent}
+
+/* 10. Liquid heart */
+.msg .heart{align-self:flex-start}
+.heart{display:inline-flex;align-items:center;gap:var(--s-1);min-block-size:2rem;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:none;color:var(--text-2);font-size:var(--fs-xs);line-height:var(--lh-xs);cursor:pointer}
+.heart:hover{background:var(--bg-hover)}
+.heart svg{inline-size:1.25rem;block-size:1.25rem;transition:scale var(--dur-1) var(--ease)}
+.heart:active svg{scale:.85}
+.heart .outline{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.heart .liquid{transform-box:fill-box;transform:translateY(100%);transition:transform var(--dur-liquid) var(--ease-out)}
+.heart .wave{fill:currentColor;transform-box:fill-box}
+.heart[aria-pressed=true]{color:var(--danger)}
+.heart[aria-pressed=true] .liquid{transform:translateY(0)}
+.heart[aria-pressed=true] .wave{animation:mo-wave var(--dur-liquid) linear 2}
+@keyframes mo-wave{to{transform:translateX(-33.333%)}}
+@media (max-width:48rem){.heart{min-block-size:var(--ctl-h);min-inline-size:var(--ctl-h)}}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg.enter,.pop,.xfield,.heart .wave{animation:none!important}
+  .pbar i,.holdfill,.btn[aria-pressed],.switch button::before,.switch .thumb,.tabs::before,.tabs::after,.heart svg,.heart .liquid,.magnet,.lines label{transition:none!important}
+  .magnet,.lines label,.btn[aria-pressed]:active{transform:none}
+  .switch .thumb,.switch button:active .thumb{transform:translateX(-.5625rem)}
+  .switch button[aria-checked=true] .thumb,.switch button[aria-checked=true]:active .thumb{transform:translateX(.5625rem)}
+  .heart:active svg{scale:none}
+}

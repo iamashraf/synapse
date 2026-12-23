@@ -14,6 +14,7 @@ from synapse.knowledge.ground.ingest_wire import Doc, WireError, body_of
 from synapse.knowledge.ground.mapping import doc_labels
 
 log = logging.getLogger("synapse.knowledge.sync")
+_logged: dict[Path, set[tuple[str, str]]] = {}   # per store: the refused links already logged, so a tick or a status call does not repeat them
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Want:
     scope: str = passages.SHARED
     tags: tuple[str, ...] = ()
     front: tuple[str, ...] = ()   # the ids in doc.supersedes that a front-matter link named (a person has not approved them in the console)
+    by_link: bool = False   # a delete whose only cause is a front-matter link: a supersede delete, sent only when the new edition is confirmed and a person has allowed it
 
     @property
     def fingerprint(self) -> str:
@@ -113,11 +115,14 @@ def desired_editions(store: DocStore, *, include_bank: bool = False) -> tuple[di
                 log.error("sync skips an unreadable approved document id=%s", p.stem)   # never listed, never deleted from a provider
     problems: dict[str, str] = {}
     final = _links(wants, {o: n for o, n in named.items() if n}, root_of, problems)
-    for id, code in sorted(problems.items()):
+    seen = _logged.setdefault(store.approved, set())
+    seen &= set(problems.items())   # a link fixed and broken again is logged again
+    for id, code in sorted(problems.items() - seen):
         log.error("sync edition link refused id=%s code=%s: both documents stay as they are", id, code)
+        seen.add((id, code))
     for old, new in final.items():
         w = wants[old]
-        wants[old] = Want(old, "delete", superseded_by=new, scope=w.scope, tags=w.tags)
+        wants[old] = Want(old, "delete", superseded_by=new, scope=w.scope, tags=w.tags, by_link=True)
     for id, w in list(wants.items()):
         front = tuple(sorted(old for old, new in final.items() if new == id))
         if w.op == "put" and (supersedes := tuple(sorted({*front, *(old for old, new in editions.items() if new == id)}))):

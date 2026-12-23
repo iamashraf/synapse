@@ -35,6 +35,8 @@ def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc])
     for id, want in sorted(wants.items()):
         held = remote.get(id)
         if id not in routed:
+            if want.by_link:
+                continue   # a link alone never deletes where the old id is not routed
             if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is withdrawn at the old provider too
                 out.actions.append(Action(id, "delete", None, "not_withdrawn") if want.op == "delete" else Action(id, "unroute", None, "unrouted"))
             continue
@@ -63,5 +65,8 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
     edition = wants.get(want.superseded_by or "")
     if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
         out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither
+        return
+    if want.by_link and not (edition and edition.op == "put" and edition.id in routed and (got := remote.get(edition.id)) and got.record_sha256 == edition.doc.record_sha256 and _in_step(edition, got)):
+        out.conflicts[want.id] = "supersede_unconfirmed"   # the new edition is not confirmed here by its record hash: the old id stays, and a person is told
         return
     out.actions.append(Action(want.id, "delete", None, "missing" if held is None else "not_withdrawn"))

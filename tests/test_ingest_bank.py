@@ -231,3 +231,109 @@ def test_a_bank_file_naming_an_approved_upload_is_refused_and_nothing_flips_betw
         h.start()
         h.tick()
     assert [c[1] for c in fake.calls("PUT") if "dry_run" not in c[1]].count("/v1/documents/up-fees") == 1 and fake.tombstones == {}
+
+
+# --- a plain DELETE of a front-matter old id is a supersede delete too (re-review B1, M1, m1, m2) ---
+
+def _both_live_then_link(h, run):
+    """Both editions put as plain documents (the state the old bug left), then the front-matter link is added."""
+    _clean(h)
+    _bank(h, "fees-2025", "2025-01-01")
+    _bank(h, "fees", "2026-01-01")
+    assert run()[0] == 0
+    _bank(h, "fees-2025", "2025-01-01", by="fees")
+
+
+def test_a_provider_that_omits_record_sha256_never_gets_a_plain_delete_of_a_linked_id(tmp_path, monkeypatch, run, h, fake):
+    orig = IngestFake.state
+    monkeypatch.setattr(IngestFake, "state", lambda self, id, rec, withdrawn=False: {k: v for k, v in orig(self, id, rec, withdrawn).items() if k != "record_sha256"})
+    _both_live_then_link(h, run)
+    for allowed in (False, True):   # the new edition is not confirmed in step by record_sha256: left alone even when allowed
+        if allowed:
+            monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+        code = run()[0]
+        assert code == 1 and fake.calls("DELETE") == [] and fake.tombstones == {} and set(fake.docs) == {"fees-2025", "fees"}
+
+
+def test_a_linked_id_is_never_deleted_where_its_new_edition_is_not_routed(tmp_path, monkeypatch, capsys):
+    a, b = IngestFake(), IngestFake()
+    x = Harness(tmp_path, a, b, routes=[Route(name="cards", tags=["cards"], primary="p1"), Route(name="default", primary="p0")])
+    try:
+        monkeypatch.setattr("synapse.knowledge.sync.bank.open_all", lambda: (x.start(), (x.store, x.router, x.outbox))[1])
+        monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+        _clean(x)
+        (x.store.bank / "fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="tags: cards\n", t="o", b="A fee."), encoding="utf-8")
+        _bank(x, "fees", "2026-01-01")
+        assert main([]) == 0
+        (x.store.bank / "fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="superseded_by: fees\ntags: cards\n", t="o", b="A fee."), encoding="utf-8")
+        capsys.readouterr()
+        main([])
+        monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+        assert main([]) == 1   # p1 holds the old id and never hears about its edition: reported, not deleted
+        assert "fees-2025" in b.docs and b.calls("DELETE") == [] and "fees-2025" not in b.tombstones
+    finally:
+        x.close()
+        a.close()
+        b.close()
+
+
+def _resurrect_old(h, fake, run, monkeypatch):
+    """The edition is in step with its supersedes record, yet the provider holds the old id live: the plain DELETE path."""
+    _both_live_then_link(h, run)
+    old = dict(fake.docs["fees-2025"])
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+    assert run()[0] == 0 and "fees-2025" in fake.tombstones
+    fake.tombstones.pop("fees-2025")
+    fake.docs["fees-2025"] = old
+    monkeypatch.delenv(ALLOW_SUPERSEDE)
+
+
+def test_a_plain_delete_of_a_linked_id_is_refused_listed_and_needs_the_allow(h, fake, run, monkeypatch):
+    _resurrect_old(h, fake, run, monkeypatch)
+    code, out = run("--dry-run")
+    assert "withdraws=1 fees-2025" in out and fake.calls("DELETE") == []
+    code, out = run()
+    assert code == 1 and fake.calls("DELETE") == [] and "fees-2025" in fake.docs
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+    assert run()[0] == 0 and [c[1].split("?")[0] for c in fake.calls("DELETE")] == ["/v1/documents/fees-2025"]
+
+
+def test_a_refused_edition_is_failed_with_its_code_and_the_run_exits_1_never_synced(h, fake, run, monkeypatch):
+    _both_live_then_link(h, run)   # the provider already holds the new edition: a stale synced row must not hide the refusal
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+    code, out = run()
+    assert code == 1 and "fees: wanted=1 synced=0" not in out
+    h.start()   # main closed the outbox
+    h.engine.include_bank = True
+    row = next(r for r in h.outbox.rows() if r.doc_id == "fees")
+    assert (row.state, row.code) == ("failed", "supersede_refused")
+    assert h.engine.status()["fees"].providers[0].code == "supersede_refused"
+    assert set(fake.docs) == {"fees-2025", "fees"} and fake.tombstones == {}
+
+
+def test_a_refused_link_is_logged_once_not_on_every_tick_and_status_call(h, fake, run, monkeypatch, caplog):
+    _both_live_then_link(h, run)
+    monkeypatch.delenv(ALLOW_SUPERSEDE, raising=False)
+    _bank(h, "fees-old", "2025-01-01", by="fees-old")   # a refused link too (self link)
+    h.start()
+    h.engine.include_bank = True
+    caplog.set_level("ERROR")
+    for _ in range(3):
+        h.tick()
+    h.engine.status()
+    h.engine.status()
+    msgs = [r.getMessage() for r in caplog.records]
+    assert sum("supersede_refused" in m for m in msgs) == 1 and sum("edition link refused" in m for m in msgs) == 1
+
+
+def test_max_supersedes_zero_means_zero_so_the_edition_fails_before_any_put(tmp_path, allow):
+    f = IngestFake(caps={"limits": {**IngestFake().caps["limits"], "max_supersedes": 0}})   # 0 is a limit, not "unset": a provider that declares it takes no replaced ids (rejecting it at caps load would also stop its reads)
+    x = Harness(tmp_path, f)
+    try:
+        _clean(x)
+        _bank(x, "fees", "2026-01-01")
+        _bank(x, "o1", "2025-01-01", by="fees")
+        assert ingest_bank(x.store, x.router, x.outbox)["p0"]["failed"] == 1 and f.tombstones == {} and not [c for c in f.calls("PUT") if c[1].endswith("/fees")]
+    finally:
+        x.close()
+        f.close()

@@ -31,8 +31,9 @@ def ingest_bank(store: DocStore, router: GroundRouter, outbox: Outbox, *, dry_ru
         engine.close()
 
 
-def _withdrawn_by(wants: dict, mine: set[str], remote: dict) -> list[str]:
-    return sorted({i for id in mine if wants[id].op == "put" for i in wants[id].doc.supersedes if not (i in remote and remote[i].state == "withdrawn")})
+def _withdrawn_by(wants: dict, mine: set[str], remote: dict, deletes: list[str]) -> list[str]:
+    """The ids a pass would tombstone for a front-matter link: those a put lists, and those a plain delete (the new edition already in step) names."""
+    return sorted({i for id in mine if wants[id].op == "put" for i in wants[id].doc.supersedes if not (i in remote and remote[i].state == "withdrawn")} | set(deletes))
 
 
 def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]]) -> dict[str, dict[str, int]]:
@@ -46,23 +47,22 @@ def _run(engine: SyncEngine, dry_run: bool, withdraws: dict[str, list[str]]) -> 
             held = {d.id: d for d in p.ingest.list_documents()}
         except IngestError:
             held = {}
-        if ids := _withdrawn_by(wants, mine, held):
+        everything = {i for i, w in wants.items() if p in engine.chain(w)}   # the deletes too: a link's old id is judged where it is held
+        pl = plan(wants, everything, held)
+        if ids := _withdrawn_by(wants, mine, held, [a.id for a in pl.actions if a.op == "delete" and wants[a.id].by_link]):
             withdraws[p.name] = ids
+        linked = {i for i in everything if wants[i].by_link}
         if dry_run:
-            try:
-                pl = plan(wants, mine, held)
-                synced, unrouted = len(pl.synced.keys() & mine), sum(1 for a in pl.actions if a.op == "unroute")
-            except IngestError:
-                synced, unrouted = 0, 0
+            synced, unrouted = len(pl.synced.keys() & mine), sum(1 for a in pl.actions if a.op == "unroute")
             out[p.name] = {"wanted": len(mine), "synced": synced, "pending": len(mine) - synced, "failed": 0, "unrouted": unrouted}
             if p.name in withdraws:
                 out[p.name]["withdraws"] = len(withdraws[p.name])
             continue
         engine.tick_provider(p)
-        rows = {r.doc_id: r for r in outbox.rows() if r.provider == p.name and r.doc_id in mine}
-        synced = sum(1 for r in rows.values() if r.state == SYNCED)
-        failed = sum(1 for r in rows.values() if r.state in (FAILED, CONFLICT))
-        out[p.name] = {"wanted": len(mine), "synced": synced, "pending": len(mine) - synced - failed, "failed": failed}
+        rows = {r.doc_id: r for r in outbox.rows() if r.provider == p.name and r.doc_id in mine | linked}
+        synced = sum(1 for i, r in rows.items() if i in mine and r.state == SYNCED)
+        failed = {i for i, r in rows.items() if r.state in (FAILED, CONFLICT)}   # a refused or unconfirmed link's old id counts too: its row is not a put's
+        out[p.name] = {"wanted": len(mine), "synced": synced, "pending": len(mine) - synced - len(failed & mine), "failed": len(failed)}
     for name, ids in withdraws.items():
         out[name]["withdraws"] = len(ids)
     return out

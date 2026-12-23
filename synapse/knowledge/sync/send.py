@@ -64,7 +64,7 @@ class Sender:
     def _supersedes_limit(self, p: RemoteProvider) -> int:
         limits = p.caps.get("limits")
         top = limits.get("max_supersedes") if isinstance(limits, dict) else None
-        return top if type(top) is int and 0 < top < MAX_SUPERSEDES else MAX_SUPERSEDES
+        return top if type(top) is int and 0 <= top < MAX_SUPERSEDES else MAX_SUPERSEDES   # 0 is a limit: every edition with a replaced id fails
 
     def _put(self, p: RemoteProvider, want: Want, revision: int | None, before: str, resolved: bool = False) -> str:
         if len(want.doc.supersedes) > self._supersedes_limit(p):   # the provider would answer 422 on every pass: said once, here, before anything is sent

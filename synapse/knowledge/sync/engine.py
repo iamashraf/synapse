@@ -36,6 +36,7 @@ EVENT_RETENTION_DAYS = 30   # how long an acknowledged sync event is kept; the c
 EVENT_RETENTION_BOUNDS = (1, 3650)
 MASS_UNROUTE_MIN, MASS_UNROUTE_FRACTION = 5, 0.25   # a full pass that would unroute at least this many documents, and more than this share of what the provider holds, is refused
 ALLOW_SUPERSEDE = "KNOWLEDGE_SYNC_ALLOW_SUPERSEDE"   # set to 1 for one run to let an edition withdraw documents a front-matter link names: a tombstone is final
+REFUSED = "supersede_refused"   # the fixed code of an edition (or a delete) held back for the allow
 ALLOW_MASS_UNROUTE = "KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE"   # set to 1 to let one through, for a route change that is meant
 
 
@@ -61,6 +62,7 @@ class SyncEngine:
         self._touched: dict[str, int] = {}   # doc id -> the epoch of its last commit
         self.reconciler: dict[str, str] = {}   # provider -> ok, incomplete or unreachable: what its last full pass could do
         self.withdrawn: frozenset[str] = frozenset()
+        self._refused: set[tuple] = set()   # the supersede refusals already logged: once per link and change, not per tick
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
 
@@ -118,9 +120,10 @@ class SyncEngine:
         return True
 
     def unreviewed_withdrawals(self, want: Want, remote: dict) -> list[str]:
-        """The ids this put would withdraw because of a front-matter link, that the provider does not hold withdrawn yet. A tombstone is final, so a run
-        sends such a put only when ALLOW_SUPERSEDE is 1: the dry run listed the ids, and the person running it has looked."""
-        return [] if os.environ.get(ALLOW_SUPERSEDE) == "1" else [i for i in want.front if not (i in remote and remote[i].state == "withdrawn")]
+        """The ids this put, or this delete, would withdraw because of a front-matter link, that the provider does not hold withdrawn yet. A tombstone is
+        final, so a run sends such an action only when ALLOW_SUPERSEDE is 1: the dry run listed the ids, and the person running it has looked."""
+        ids = want.front if want.op == "put" else ((want.id,) if want.by_link else ())
+        return [] if os.environ.get(ALLOW_SUPERSEDE) == "1" else [i for i in ids if not (i in remote and remote[i].state == "withdrawn")]
 
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
@@ -132,11 +135,11 @@ class SyncEngine:
             row = self.outbox.get(id, p.name)
             if not (row and row.state == SYNCED and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
                 self.outbox.synced(id, p.name, wants[id].op, wants[id].fingerprint, held.index_version, held.withdrawn_index_version or "")
-        for id, code in pl.conflicts.items():
+        for id, code in pl.conflicts.items():   # the log line below is once per change: the row is current after the first pass
             row = self.outbox.get(id, p.name)
             if not (row and row.state == CONFLICT and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
                 self.outbox.failed(id, p.name, wants[id].op, wants[id].fingerprint, code, now + RETRY_DOCUMENT_S, conflict=True)
-                log.error("document.sync provider=%s id=%s result=conflict code=%s: the provider holds a tombstone under an approved id", p.name, id, code)
+                log.error("document.sync provider=%s id=%s result=conflict code=%s: a person decides", p.name, id, code)
         for id in pl.waiting:
             if self._note(p, wants[id], epoch) and wants[id].op == "put":
                 self.sender.wait(p, wants[id])   # an async provider's record: looked at again, and given up on after PENDING_MAX_S
@@ -144,8 +147,11 @@ class SyncEngine:
             want = wants[a.id]
             if self._stale(a.id, epoch):
                 continue   # a commit changed this document since the snapshot: the next pass plans it again
-            if a.op == "put" and (ids := self.unreviewed_withdrawals(want, remote)):
-                log.error("document.sync provider=%s id=%s result=supersede_refused ids=%s: nothing sent; check the front-matter links, or set %s=1 for this run", p.name, a.id, ",".join(ids), ALLOW_SUPERSEDE)
+            if a.op != "unroute" and (ids := self.unreviewed_withdrawals(want, remote)) and self._note(p, want, epoch):
+                self.outbox.failed(a.id, p.name, want.op, want.fingerprint, REFUSED, now)   # failed, so a stale synced row never hides it; due at once when the allow comes
+                if (key := (p.name, a.id, want.fingerprint, tuple(ids))) not in self._refused:
+                    self._refused.add(key)
+                    log.error("document.sync provider=%s id=%s result=supersede_refused ids=%s: this edition is not sent; check the front-matter links, or set %s=1", p.name, a.id, ",".join(ids), ALLOW_SUPERSEDE)
                 continue
             if a.op != "unroute":
                 if not self._note(p, want, epoch):

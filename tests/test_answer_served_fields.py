@@ -61,3 +61,34 @@ def test_the_worker_records_what_the_search_said_and_leaves_a_bad_value_out(tmp_
     r = record(h)
     assert (r["provider"], r["route"], "route_why" in r) == ("citetrail", "general", False)
     AnswerRecord(**{**r, "created_at": datetime.now(UTC).isoformat()})   # the record the service would take
+
+
+def _recording():
+    from synapse.workers.knowledge_record import Recording
+    r = Recording()
+    r._init_record()
+    return r
+
+
+SERVED = {"provider": "citetrail", "route": "general", "route_why": "default"}
+
+
+def test_an_old_knowledge_service_that_sends_only_the_route_leaves_the_three_fields_out_so_the_record_is_not_refused():
+    r = _recording()
+    r._observe({"route": "-"})   # the reply of the knowledge service before provider modes: the route, no provider
+    assert r._served == {}
+
+
+def test_a_reply_that_names_its_provider_keeps_all_three():
+    r = _recording()
+    r._observe(SERVED)
+    assert r._served == SERVED
+
+
+def test_a_later_search_of_the_reply_replaces_the_fields_and_never_mixes_two_searches():
+    r = _recording()
+    r._observe(SERVED)
+    r._observe({"provider": "citemind", "route": "guides"})   # no route_why: the first search's must not survive
+    assert r._served == {"provider": "citemind", "route": "guides"}
+    r._observe({"route": "-"})
+    assert r._served == {}

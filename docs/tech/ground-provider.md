@@ -59,19 +59,21 @@ A route is a knowledge type. One route picks both the providers a document is se
 
 **Mass unroute guard.** A full pass that would unroute at least 5 documents, and more than a quarter of what the provider holds, is refused: nothing is deleted, and an error line `document.sync provider=<name> result=mass_unroute_refused` says so every pass. Withdrawals and puts still go. A wrong route table is likelier than a meant change of that size. To allow a meant one, start knowledge with `KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE=1`, and unset it after the pass. Before a restart that changes routes, run `python -m synapse.knowledge.sync.bank --dry-run`: each provider's line ends `unrouted=N`, the documents a pass would delete there.
 
-**Evidence rules.** Every provider's evidence is checked against the host's approved document, whatever `judges` says. The text must be a substring of the document body after the contract's normalisation (NFKC, white space collapsed) with zero-width and other format characters dropped from both sides. A quote may start or end mid-sentence. The sha256 of the item is checked against its own text at the boundary, as before.
+**Evidence rules.** Every provider's evidence is checked against the host's approved document, whatever `judges` says. The document must be one the host can read, routed to that provider (the provider is named by a route the document belongs to, by scope and tags, as sync decides) and readable by the caller (the document's own audience and scope against the caller's tier and agent, not the labels the provider sends). The text must be part of the document body after the contract's normalisation (NFKC, white space collapsed) with zero-width and other format characters dropped from both sides. A quote may start or end mid-sentence, but it must start and end on a word (no cut inside a word, so `fee` is not a quote of `fees`), and it fails when a negation word (not, no, never, none, cannot, without, neither, nor, n't) stands earlier in its own sentence than the quote's start: a quote that drops a "not" is not a quote of that sentence.
+
+**What the quote check does not prove.** There is no minimum quote length: the passing cases include "The end." and a table row, so one set blind would cut real answers. Any minimum comes from the log-mode pass-rate run (spec section 7 step 3). The negation rule is a word list, not a parse: a negation far from the cut, or a qualifier after the quote's end ("unless ..."), passes (residual risk D-S11). The sha256 of the item is checked against its own text at the boundary, as before.
 
 | `verify_evidence` | An item that fails |
 |---|---|
 | `off` | Nothing is read or checked |
-| `log` | Kept. A warning names the provider, the count and the passage ids, with a reason: `text_mismatch`, or `document_unavailable` (a draft, withdrawn, unknown or unreadable document) |
+| `log` | Kept and counted. A warning names the provider, the count and the passage ids, with a reason: `text_mismatch`, `not_routed`, `labels`, or `document_unavailable` (a draft, withdrawn, unknown or unreadable document). A cached answer is checked again on each hit, so a repeat reports `mismatch` too |
 | `enforce` | Dropped, logged at error. Nothing left makes the provider unavailable (`unverified_evidence`), so the fallback is asked. A partly dropped answer is not cached |
 
 A provider with `judges = false` is held to three more rules:
 
 - Its none is unavailable (`none_unjudged`) and is not cached, so the fallback is asked. With no other provider in the route it is a none as before, still not cached. If it is the last of several, the search is unavailable: only a provider that judges can end in the refusal line.
 - A found with `low_confidence` or `degraded` is unavailable (`low_unjudged`), not used and not cached.
-- On a route with `tags`, an item whose document has none of the route's tags is dropped. The host's own record of the document decides, not the tags the provider sends. Nothing left is unavailable (`out_of_scope`).
+- On a route with `tags`, an item whose document has none of the route's tags is dropped. The host's own record of the document decides, not the tags the provider sends. Nothing left is unavailable: `out_of_scope`, or `document_unavailable` when the host cannot read the documents. This rule holds in every `verify_evidence` mode, `off` too, and fails closed with no lookup wired. A route with no tags has no tag rule; the routed check above covers its scope.
 
 **Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply, with `provider` and `route_why`: `tags`, `scope`, `default`, or `fallback:<code>` when the primary failed with that code. The log line also has `route_why` and `verify`. The span adds `synapse.knowledge.route_why`, `.provider_ms`, `.breaker` (closed, open or half_open) and `.verify` (ok, mismatch, dropped, cached, off, or `-`). The answer record keeps `provider`, `route` and `route_why`, and the console's answer detail shows them. `/healthz` reports `mode`. Metrics are in [observability](../ops/observability.md).
 
@@ -225,7 +227,7 @@ Unavailable moves to the route's next fallback. The `/search` log line and span 
 
 The layer keeps found and none answers for 60 s. The key is the serving provider's name, its index version, labels, edition date, the tags sent, top_k and the normalised question. Unavailable and config errors are never kept. Each provider of the route is looked up in turn, so a fallback's cached answer can serve while the primary is down.
 
-The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early.
+The capabilities refresh also reads the provider's `index_version`, and a new version is a new key. A document the provider withdrew leaves within about 5 s if the version changes, and within 60 s if the provider does not change it. Nothing flushes the cache early. The host checks a hit against its documents again (withdrawn, no longer approved, changed text, scope), so a document changed in place is not served from the cache; an entry that no longer holds is dropped and the provider is asked again. A `judges = false` provider's none is never cached (rule above), so a repeat question asks it again each time: its cost is bounded by its `timeout_s`, which the start check sums with the fallbacks' inside the search budget.
 
 ## Documents
 

@@ -109,7 +109,9 @@ class Recording:
             g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise
             self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
-        self._served |= {k: v for k in ("provider", "route", "route_why") if isinstance(v := body.get(k), str) and SERVED_LABEL.fullmatch(v)}   # a bad value is left out, never fails the record
+        # only a reply that names its provider: the knowledge service before provider modes sends `route` alone, and its answer log refuses the three as unknown keys.
+        # Replaced, not merged: each search of a reply says its own.
+        self._served = {k: v for k in ("provider", "route", "route_why") if isinstance(v := body.get(k), str) and SERVED_LABEL.fullmatch(v)} if "provider" in body else {}   # a bad value is left out, never fails the record
 
     def _begin(self) -> None:
         if self._began is None:

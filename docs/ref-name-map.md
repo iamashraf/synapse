@@ -31,8 +31,8 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.customer` | `synapse.customer` | synapse/customer/app.py |
 | logger | `synapse.egress` | `synapse.egress` | synapse/egress/proxy.py |
 | logger | `synapse.escalation` | `synapse.escalation` | synapse/escalation/engine.py |
-| logger | `synapse.knowledge` | `synapse.knowledge` | synapse/knowledge/answer_routes.py, synapse/knowledge/answerlog.py, synapse/knowledge/app.py, synapse/knowledge/doc_routes.py, synapse/knowledge/docstore.py, synapse/knowledge/gates.py |
-| logger | `synapse.knowledge.ground` | `synapse.knowledge.ground` | synapse/knowledge/ground/client.py, synapse/knowledge/ground/ingest_client.py, synapse/knowledge/ground/router.py |
+| logger | `synapse.knowledge` | `synapse.knowledge` | 7 files in synapse/knowledge |
+| logger | `synapse.knowledge.ground` | `synapse.knowledge.ground` | synapse/knowledge/ground/client.py, synapse/knowledge/ground/ingest_client.py, synapse/knowledge/ground/provider.py, synapse/knowledge/ground/router.py |
 | logger | `synapse.knowledge.sync` | `synapse.knowledge.sync` | synapse/knowledge/sync/desired.py, synapse/knowledge/sync/dryrun.py, synapse/knowledge/sync/engine.py, synapse/knowledge/sync/send.py |
 | logger | `synapse.loop` | `synapse.loop` | synapse/studio/improve.py |
 | logger | `synapse.memory` | `synapse.memory` | synapse/memory/__main__.py, synapse/memory/app.py |
@@ -75,6 +75,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | meter scope | `synapse.callstate.pgconn` | `synapse.callstate.pgconn` | synapse/callstate/pgconn.py |
 | meter scope | `synapse.callstate.timedlock` | `synapse.callstate.timedlock` | synapse/callstate/timedlock.py |
 | meter scope | `synapse.escalation.engine` | `synapse.escalation.engine` | synapse/escalation/engine.py |
+| meter scope | `synapse.knowledge.ground.telemetry` | `synapse.knowledge.ground.telemetry` | synapse/knowledge/ground/telemetry.py |
 | meter scope | `synapse.otel` | `synapse.otel` | synapse/otel.py |
 | meter scope | `synapse.studio.assistant.worker` | `synapse.studio.assistant.worker` | synapse/studio/assistant/worker.py |
 | meter scope | `synapse.tracing` | `synapse.tracing` | synapse/tracing.py |

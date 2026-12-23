@@ -4,6 +4,7 @@ Policy: a none from a provider that judges (judges = true) is final: no retry, a
 next fallback of the same route, else it reaches the caller as "search unavailable", which the worker says as its search-down line, not as a refusal.
 A provider that does not judge (a score gate only) is never final: its none and its low-confidence found are Unavailable too (none_unjudged, low_unjudged).
 Evidence is checked against the host's approved documents (ground/evidence.py) before it is used. Unavailable is never cached."""
+import asyncio
 import logging
 import os
 import time
@@ -20,7 +21,7 @@ from synapse.knowledge.ground.config import (
     check_route_budgets,
     load_grounding,
 )
-from synapse.knowledge.ground.evidence import Lookup, in_scope, verify
+from synapse.knowledge.ground.evidence import ApprovedDoc, Lookup, in_scope, verify
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import Unavailable, labels_for
 from synapse.knowledge.ground.provider import NONE_UNJUDGED, Ask, RemoteProvider
@@ -93,18 +94,34 @@ class GroundRouter:
             raise Unavailable("withdrawn_evidence")
         return SearchResult(result.status, result.gate_score, kept), False
 
-    def _vet(self, p: RemoteProvider, route: Route, result: SearchResult) -> tuple[SearchResult, bool, str]:
-        """(result, whole, verify verdict). A provider that does not judge keeps to the route's types (judged by the host's own record of each document),
-        and every provider's evidence must be part of its approved document (verify_evidence). Dropped items are logged by id and reason, never text; nothing
-        left is Unavailable, never a none."""
+    def _writers(self, doc: ApprovedDoc) -> set[str]:
+        """The providers the document is routed to: the ones sync writes it to."""
+        return {n for r in self.routes_for_document(doc.scope, tuple(doc.tags)) for n in (r.primary, *r.fallback)}
+
+    async def _lookup(self, p: RemoteProvider, route: Route, result: SearchResult) -> Lookup | None:
+        """The host's record of each document the result cites, one lookup per document and off the event loop (a lookup reads files). None when
+        nothing will be checked."""
+        if not result.passages or (self.verify == "off" and (p.judges or not route.tags)):
+            return None
+        approved = self.approved
+        ids = sorted({ps.doc_id for ps, _ in result.passages})
+        return (await asyncio.to_thread(lambda: {i: approved(i) for i in ids} if approved else {})).get
+
+    def _vet(self, p: RemoteProvider, route: Route, ask: Ask, result: SearchResult, lookup: Lookup | None) -> tuple[SearchResult, bool, str]:
+        """(result, whole, verify verdict). A provider that does not judge keeps to the route's types (judged by the host's own record of each document,
+        in every verify mode), and every provider's evidence must be part of its approved document, routed to the provider and readable by the caller
+        (verify_evidence). Dropped items are logged by id and reason, never text; nothing left is Unavailable, never a none."""
         items, verdict = result.passages, "-"
-        if not p.judges and route.tags and items and len(kept := in_scope(items, self.approved, route.tags)) < len(items):
-            log.error("ground provider=%s served %d evidence items outside route=%s: dropped", p.name, len(items) - len(kept), route.name or "-")
-            if not kept:
-                raise Unavailable("out_of_scope")
-            items = kept
+        if not p.judges and route.tags and items:
+            kept, bad = in_scope(items, lookup, route.tags)
+            if bad:
+                codes = {why for _, why in bad}
+                log.error("ground provider=%s served %d evidence items outside route=%s codes=%s: dropped", p.name, len(bad), route.name or "-", ",".join(sorted(codes)))
+                if not kept:
+                    raise Unavailable("document_unavailable" if codes == {"document_unavailable"} else "out_of_scope")
+                items = kept
         if self.verify != "off" and items:
-            kept, bad = verify(items, self.approved)
+            kept, bad = verify(items, lookup, lambda d: p.name in self._writers(d), labels_for(ask.tier, ask.agent))
             verdict = "ok"
             if bad:
                 codes = ",".join(sorted({why for _, why in bad}))
@@ -122,8 +139,18 @@ class GroundRouter:
         """(result, cacheable, verify verdict) of one provider. Raises Unavailable."""
         result, cacheable = await p.search(ask, deadline_s)
         result, whole = self._screen(p, result)
-        result, vetted, verdict = self._vet(p, route, result)
+        result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
         return result, cacheable and whole and vetted, verdict
+
+    async def _recheck(self, p: RemoteProvider, route: Route, ask: Ask, cached: SearchResult) -> tuple[SearchResult, str] | None:
+        """A cached answer as the documents are now: (result, verdict), or None when it no longer holds whole (a document changed, was withdrawn or is no
+        longer approved), so the provider is asked again. A log-mode mismatch is reported again, not hidden behind "cached"."""
+        try:
+            result, whole = self._screen(p, cached)
+            result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
+        except Unavailable:
+            return None
+        return (result, "cached" if verdict in ("ok", "-") else verdict) if whole and vetted else None
 
     async def search(self, ask: Ask, remaining_s: float) -> Served:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises the last Unavailable when nothing in the route answered."""
@@ -138,8 +165,10 @@ class GroundRouter:
                 why = f"fallback:{first_error}"
             began = time.perf_counter()
             try:
-                if (hit := self._cache.get(self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
-                    return Served(self._screen(p, hit[1])[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), "cached")
+                if (hit := self._cache.get(key := self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
+                    if again := await self._recheck(p, route, ask, hit[1]):
+                        return Served(again[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), again[1])
+                    self._cache.pop(key, None)
                 deadline = remaining_s - (self.clock() - start) - GRACE_S
                 result, cacheable, verdict = await self._ask(p, route, ask, min(deadline, p.timeout_s or deadline))
             except Unavailable as e:

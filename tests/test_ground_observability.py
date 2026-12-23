@@ -171,6 +171,13 @@ def test_the_lookup_gives_folded_text_and_tags_of_an_approved_or_bank_document_o
     assert [look(i) for i in ("draft", "gone", "nothing", "../x", "")] == [None] * 5
 
 
+def test_the_lookup_carries_the_hosts_own_audience_and_scope(store):
+    (store.approved / "loans.md").write_text(FM.format(aud="verified", extra="scope: loans\n", title="T", body="Loan text."), encoding="utf-8")
+    put(store.approved, "plain", "Plain text.")
+    look = ApprovedTexts(store)
+    assert (look("loans").audience, look("loans").scope, look("plain").audience, look("plain").scope) == ("verified", "loans", "public", "shared")
+
+
 def test_a_document_is_read_again_only_when_it_changes_and_a_withdrawn_one_leaves(store):
     put(store.approved, "fees", "first text")
     look = ApprovedTexts(store)

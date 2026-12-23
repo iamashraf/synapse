@@ -27,7 +27,13 @@ def item(text: str, doc: str = "fees", n: int = 1) -> dict:
             "superseded_by": None, "sha256": hashlib.sha256(t.encode()).hexdigest(), "heading_path": "Fees", "tags": ["fees"]}
 
 
+ABSENT = object()   # a reply that carries no low_confidence field at all (citesearch v0.2; citemind on a confident answer)
+
+
 def answer(*items, status="found", **flags) -> dict:
+    """A found reply carries low_confidence false unless told otherwise (a provider that sends the explicit boolean); low_confidence=ABSENT leaves the field out."""
+    flags = ({"low_confidence": False} if status == "found" else {}) | flags
+    flags = {k: v for k, v in flags.items() if v is not ABSENT}
     return {"status": status, "evidence": list(items) if status == "found" else [], "index_version": "v1", "provider": {"name": "x", "version": "1"}, **flags}
 
 
@@ -241,6 +247,33 @@ def test_a_judging_providers_low_confidence_found_is_still_served_at_the_gate():
 
 def test_an_unjudged_confident_found_is_served():
     assert ids(search(router(provider("a", answer(item("The end.")), judges=False)))) == ["a:fees#1"]
+
+
+@pytest.mark.parametrize("flags", [{"low_confidence": ABSENT}, {"low_confidence": ABSENT, "degraded": False}])
+def test_an_unjudged_found_that_carries_no_low_confidence_field_is_low_so_the_fallback_is_asked(flags):
+    """citesearch v0.2 sends none: silence is not confidence, per reply."""
+    a, b = provider("a", answer(item("The end."), **flags), judges=False), provider("b", answer(item("The end.", n=2)))
+    r = router(a, b)
+    served = search(r)
+    assert (served.by, served.primary_error, ids(served)) == ("b", "low_unjudged", ["b:fees#2"])
+    assert not any(k[0] == "a" for k in r._cache)
+    with pytest.raises(Unavailable, match="low_unjudged"):
+        search(router(provider("a", answer(item("The end."), **flags), judges=False)))
+
+
+def test_a_citemind_shaped_confident_found_has_no_field_so_the_fallback_is_asked():
+    """Real citemind sends low_confidence only when true (asked 2026-12-23 to always send it): pins the gap until it ships."""
+    a, b = provider("a", answer(item("The end."), low_confidence=ABSENT), judges=False), provider("b", answer(item("The end.", n=2)))
+    served = search(router(a, b))
+    assert (served.by, served.primary_error) == ("b", "low_unjudged")
+
+
+def test_a_provider_that_sends_the_explicit_boolean_false_is_used():
+    assert ids(search(router(provider("a", answer(item("The end."), low_confidence=False), judges=False)))) == ["a:fees#1"]
+
+
+def test_a_judging_provider_needs_no_low_confidence_field():
+    assert ids(search(router(provider("a", answer(item("The end."), low_confidence=ABSENT), judges=True)))) == ["a:fees#1"]
 
 
 def test_evidence_of_a_document_with_none_of_the_routes_tags_is_dropped_for_an_unjudged_provider():

@@ -12,7 +12,7 @@ from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
 from synapse.knowledge.settings import RetrievalSettings
-from synapse.redteam.ground_fakes import FakeProvider, Reply
+from synapse.redteam.ground_fakes import FakeProvider, Reply, body
 from tests.test_stack_ground import TEXT, base, mtls_overlay
 from tests.test_stack_studio import run as stack_run
 
@@ -54,7 +54,7 @@ def test_the_disabled_citesearch_block_is_config_only_to_enable(f, tmp_path):
     assert "[providers.citesearch]" not in text.replace("# [providers.citesearch]", "")   # off by default
     block = re.search(r"^# \[providers\.citesearch\]\n(?:# .*\n)+", text, re.MULTILINE).group(0)
     on = "".join(ln[2:] + "\n" for ln in block.splitlines())
-    assert "TBD" in block
+    assert "8740" in block
     enabled = tmp_path / "grounding.toml"
     enabled.write_text(text.replace(block, on).replace('# fallback = ["citemind"]', 'fallback = ["citemind", "citesearch"]'))
     cfg = load_grounding(enabled)
@@ -74,6 +74,7 @@ def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
 
 def test_citetrail_unavailable_falls_to_citemind_and_a_none_from_citetrail_is_final():
     a, b = FakeProvider(), FakeProvider()
+    b.reply = Reply(payload=body(low_confidence=False))   # a provider that sends the explicit boolean; without the field its found is not used (test_ground_evidence)
     try:
         a.reply = Reply(503)
         out = asyncio.run(shipped_router(a, b).search(ASK, 6.3))
@@ -93,9 +94,9 @@ def test_citetrail_at_its_cap_leaves_citemind_inside_the_search_budget():
     assert 1.0 < left < load_grounding(DEFAULT_FILE).providers["citemind"].timeout_s   # about 1.1 s: citemind's deadline is cut to it
 
 
-def test_the_relay_forwards_both_ports_and_each_url_matches_one():
+def test_the_relay_forwards_the_three_ports_and_each_url_matches_one():
     forwards = Policy.from_env(mtls_overlay()["services"]["ground-relay"]["environment"]).forwards
-    assert forwards == {8720: ("host.containers.internal", 8720), 8730: ("host.containers.internal", 8730)}
+    assert forwards == {p: ("host.containers.internal", p) for p in (8720, 8730, 8740)}   # citesearch's forward exists though its entry is commented
     for e in load_grounding(DEFAULT_FILE).providers.values():
         assert int(e.url.rsplit(":", 1)[1]) in forwards and e.url.startswith("https://ground-relay:")
 
@@ -108,22 +109,33 @@ def test_citemind_bearers_are_mounted_into_knowledge_alone_and_named_in_the_file
         assert [n for n, s in base()["services"].items() if secret in s.get("secrets", [])] == ["knowledge"]
 
 
-def test_citemind_tokens_are_made_0600_distinct_never_printed_and_kept(tmp_path):
-    r, _ = stack_run(tmp_path, call="ensure_knowledge_citemind_tokens")
+def test_citesearch_bearers_are_mounted_into_knowledge_alone_and_the_file_names_the_read_one_when_enabled():
+    for secret in ("knowledge_citesearch_token", "knowledge_citesearch_write_token"):
+        assert secret in base()["services"]["knowledge"]["secrets"]
+        assert base()["secrets"][secret]["file"].endswith("/knowledge/" + secret.removeprefix("knowledge_"))
+        assert [n for n, s in base()["services"].items() if secret in s.get("secrets", [])] == ["knowledge"]
+    assert "/run/secrets/knowledge_citesearch_token" in DEFAULT_FILE.read_text()   # in the commented block: the mount path the enabled entry reads
+
+
+@pytest.mark.parametrize("who", ["citemind", "citesearch"])
+def test_a_score_gated_providers_tokens_are_made_0600_distinct_never_printed_and_kept(tmp_path, who):
+    r, _ = stack_run(tmp_path, call=f"ensure_knowledge_{who}_tokens")
     d = tmp_path / "root" / ".secrets" / "knowledge"
-    read, write = (d / "citemind_token").read_text().strip(), (d / "citemind_write_token").read_text().strip()
+    names = (f"{who}_token", f"{who}_write_token")
+    read, write = (d / names[0]).read_text().strip(), (d / names[1]).read_text().strip()
     assert r.returncode == 0 and re.fullmatch(r"[0-9a-f]{48}", read) and re.fullmatch(r"[0-9a-f]{48}", write) and read != write
-    assert all((d / n).stat().st_mode & 0o777 == 0o600 for n in ("citemind_token", "citemind_write_token")) and read + write not in r.stdout + r.stderr
-    stack_run(tmp_path, call="ensure_knowledge_citemind_tokens")
-    assert (d / "citemind_token").read_text().strip() == read
+    assert all((d / n).stat().st_mode & 0o777 == 0o600 for n in names) and read + write not in r.stdout + r.stderr
+    stack_run(tmp_path, call=f"ensure_knowledge_{who}_tokens")
+    assert (d / names[0]).read_text().strip() == read
 
 
-def test_every_place_that_makes_the_citetrail_tokens_makes_citemind_s():
+@pytest.mark.parametrize("who", ["citemind", "citesearch"])
+def test_every_place_that_makes_the_citetrail_tokens_makes_the_score_gated_ones(who):
     rows = TEXT.splitlines()
     calls = [i for i, ln in enumerate(rows) if "ensure_knowledge_ground_write_token" in ln and not ln.startswith("ensure_knowledge_ground_write_token()")]
     assert len(calls) >= 5
-    assert all("ensure_knowledge_citemind_tokens" in rows[i] or "ensure_knowledge_citemind_tokens" in rows[i + 1] for i in calls)
-    assert '"$SECRETS_DIR/knowledge/citemind_write_token"' in TEXT   # the mode check lists it
+    assert all(f"ensure_knowledge_{who}_tokens" in rows[i] or f"ensure_knowledge_{who}_tokens" in rows[i + 1] for i in calls)
+    assert f'"$SECRETS_DIR/knowledge/{who}_write_token"' in TEXT   # the mode check lists it
 
 
 def two_providers(tmp_path, a, b, *, fallback=True, with_b_token=True):
@@ -167,6 +179,7 @@ def test_provider_search_tells_on_served_who_answered_and_the_hook_may_refuse_th
     from synapse.knowledge.ground.mapping import Unavailable
     from tests.test_eval_provider_search import count_words
     a, b = FakeProvider(), FakeProvider()
+    b.reply = Reply(payload=body(low_confidence=False))   # the fallback says it is confident, else its found is not used
     try:
         a.reply = Reply(503)
         r = gr.from_file(two_providers(tmp_path, a, b), {})

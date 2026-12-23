@@ -46,7 +46,7 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `single` | top level | none | The provider for `mode = "single"`. It must exist and speak. Set with `routed`, it stops the start |
 | `name` | route | none | Logged as `route=` on the search line. Required once there are two routes, and unique |
 | `speaks` | provider | `true` | `false` means no route may name it, as primary or fallback. The design says `false`; `true` keeps today's files working |
-| `judges` | provider | `false` | `true`: its none is final. `false`: it has a score gate only, and the evidence rules below apply. Set it on a provider that judges relevance itself (citetrail). A route with no judging provider in its chain stops the start in `routed` mode, so a file that forgets it fails loudly. `single` is not checked: it may name a score-gate provider for a measurement run |
+| `judges` | provider | `false` | `true`: its none is final. `false`: it has a score gate only, and the evidence rules below apply. Set it on a provider that judges relevance itself (citetrail). A route with no judging provider in its chain stops the start in `routed` mode, so a file that forgets it fails loudly. `single` is not checked: it may name a score-gate provider for a measurement run, and the start logs an error (`single names a provider that does not judge: measurement only`) |
 | `verify_evidence` | top level | `log` | `off`, `log` or `enforce`. Whether each evidence item must be part of the host's approved text. See Evidence rules |
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
@@ -72,7 +72,7 @@ A route is a knowledge type. One route picks both the providers a document is se
 A provider with `judges = false` is held to three more rules:
 
 - Its none is unavailable (`none_unjudged`) and is not cached, so the fallback is asked. With no other provider in the route it is a none as before, still not cached. If it is the last of several, the search is unavailable: only a provider that judges can end in the refusal line.
-- A found with `low_confidence` or `degraded` is unavailable (`low_unjudged`), not used and not cached.
+- A found is used only when the reply itself carries a boolean `low_confidence` that is `false`. A found with `low_confidence` true or `degraded` true is unavailable (`low_unjudged`), not used and not cached. So is a found with the field absent: silence is not confidence. A null or non-boolean value is a schema failure (`schema`) that counts against the provider's breaker, so a provider that always sends it opens its breaker and is skipped (fails closed). The rule is per reply, with no capability flag. A score-gated provider must send an explicit boolean on every found to be used unaided. citemind does not yet (asked 2026-12-23: it sends the field only when true), and citesearch v0.2 sends none, so their found stays unused and the fallback is asked until they do.
 - On a route with `tags`, an item whose document has none of the route's tags is dropped. The host's own record of the document decides, not the tags the provider sends. Nothing left is unavailable: `out_of_scope`, or `document_unavailable` when the host cannot read the documents. This rule holds in every `verify_evidence` mode, `off` too, and fails closed with no lookup wired. A route with no tags has no tag rule; the routed check above covers its scope.
 
 **Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply, with `provider` and `route_why`: `tags`, `scope`, `default`, or `fallback:<code>` when the primary failed with that code. The log line also has `route_why` and `verify`. The span adds `synapse.knowledge.route_why`, `.provider_ms`, `.breaker` (closed, open or half_open) and `.verify` (ok, mismatch, dropped, cached, off, or `-`). The answer record keeps `provider`, `route` and `route_why`, and the console's answer detail shows them. `/healthz` reports `mode`. Metrics are in [observability](../ops/observability.md).
@@ -88,6 +88,24 @@ A provider with `judges = false` is held to three more rules:
 | general (default) | none | citetrail | none |
 
 The example needs citemind `timeout_s` 0.5 and citesearch 1.0. With citemind at 2.0 the guides route adds up to 7.2 s and the start is refused.
+
+## Three sources
+
+`deploy/grounding.three-source.toml` (in the stack) and `deploy/grounding.three-source.host.toml` (from the host, as in "Run it from the host") run citetrail, citemind and citesearch together. Guides (tag `service`) go to citemind, fees (tag `fees`) to citesearch, the rest to citetrail, which is the fallback of both. citemind `timeout_s` is 0.5 and citesearch 1.0, so each chain fits the 6.3 s budget. The sample bank already carries the tags: 8 documents are `service` and 6 are `fees`, of 34.
+
+It is a **test config, not for production.** citemind and citesearch have `speaks = true` in it so the test can ask them. Before using it:
+
+- Run the red team probes (planted document, injection, off topic) against each provider alone. A near-miss from a score gate is a confident, cited, wrong answer, and only the evidence check and the reply check stand in the way.
+- Keep `verify_evidence = "enforce"` (set `log` only to measure the pass rate).
+- Seed citemind from the sync (see "Enable the citemind fallback") and citesearch by hand from the `fees` documents. citesearch is read only here (v0.2 has no ingest).
+- Each found must carry an explicit `low_confidence = false`. citemind does not yet (asked 2026-12-23) and citesearch v0.2 sends no field, so their questions go to citetrail after the primary's round trip until they do, and the file measures the cost of asking first for fees.
+
+Run it:
+
+1. `scripts/stack.sh ensure-secrets`, then start the three providers on ports 8720, 8730 and 8740 and give each its bearers.
+2. Stack: compose mounts `deploy/grounding.toml`, so copy the three-source file over it for the test (`git checkout deploy/grounding.toml` restores it), then `scripts/stack.sh recreate knowledge ground-relay`. Host: `KNOWLEDGE_GROUNDING_FILE=deploy/grounding.three-source.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client" .venv/bin/python scripts/eval_gate.py --set tune --allow-fallback`.
+
+A test loads both files, checks the budget and the route and fallback order over scripted providers. Document front matter is unchanged, so no `record_sha256` moves.
 
 ## Run it on the stack
 
@@ -140,7 +158,7 @@ Run it from the main checkout: `.pki` and `.secrets` live there, not in a worktr
 
 ## Add a provider
 
-Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port 8730, no model, a dense score only, so it answers in milliseconds) and `citesearch` (off, port 8740 is a placeholder, TBD). The default route names citetrail alone. Knowledge builds only the providers a route names, so citemind and citesearch need none of their files until a route uses them. Both live providers share the `ground-relay` container, the `ground-provider` identity and the `knowledge-ingest` write certificate. `citesearch` has its own server identity, `ground-provider-citesearch` (below).
+Shipped: `citetrail` (port 8720, a model behind it, about 2 s), `citemind` (port 8730, no model, a dense score only, so it answers in milliseconds) and `citesearch` (off; port 8740 is forwarded by the relay and its two bearers are made, but no entry is enabled). The default route names citetrail alone. Knowledge builds only the providers a route names, so citemind and citesearch need none of their files until a route uses them. Both live providers share the `ground-relay` container, the `ground-provider` identity and the `knowledge-ingest` write certificate. `citesearch` has its own server identity, `ground-provider-citesearch` (below).
 
 ### Steps
 
@@ -161,12 +179,11 @@ Issue it with `.venv/bin/python scripts/pki.py renew` (it writes only what is mi
 
 ### Turn on citesearch
 
-1. Remove the `#` signs from its block in both grounding files and set the real port (the block says TBD).
-2. Add the port to `EGRESS_FORWARD`.
-3. Add its two bearers as for citemind.
-4. Seed it and check it as below, then name it in a route's `fallback`, then recreate knowledge and `ground-relay`.
+1. Remove the `#` signs from its block in both grounding files. Start it on port 8740 (it listens on 8000 until told).
+2. The relay forward (`EGRESS_FORWARD`) and the two bearers (`ensure_knowledge_citesearch_tokens`, mounted into knowledge) are already there. Give the provider the two values in `.secrets/knowledge/citesearch_token` and `citesearch_write_token`. The write token is created ahead of citesearch ingest (v0.3+); v0.2 has no ingest and does not use it.
+3. Seed it and check it as below, then name it in a route's `fallback`, then recreate knowledge and `ground-relay`.
 
-A test turns the block on in a temporary copy and loads it, so a block that stops loading fails the suite.
+A test turns the block on in a temporary copy and loads it, so a block that stops loading fails the suite. To try all three at once, see "Three sources".
 
 ### Enable the citemind fallback
 

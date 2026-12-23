@@ -34,6 +34,7 @@ class Grounded:
     index_version: str
     cacheable: bool
     low: bool = False   # the provider said low_confidence or degraded: the result sits at the gate
+    confident: bool = False   # the reply carried low_confidence = false itself: an absent field is not confidence
 
 
 def labels_for(tier: str, agent: str) -> tuple[str, ...]:
@@ -132,4 +133,4 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human
     score = effective_threshold() if degraded or low else 1.0
-    return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded, degraded or low)
+    return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded, degraded or low, body.get("low_confidence") is False)

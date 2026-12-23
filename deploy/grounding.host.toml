@@ -24,9 +24,9 @@ server_name = "host.containers.internal"
 peer = "ground-provider"
 timeout_s = 2.0
 
-# citesearch: DISABLED, port TBD. Remove the # signs to enable; same steps as in deploy/grounding.toml.
+# citesearch: DISABLED. Remove the # signs to enable; same steps as in deploy/grounding.toml.
 # [providers.citesearch]
-# url = "https://127.0.0.1:8740"   # TBD: placeholder port
+# url = "https://127.0.0.1:8740"   # the port the relay forwards; the provider listens on 8000 until it is started on 8740
 # secret_file = ".secrets/knowledge/citesearch_token"
 # server_name = "host.containers.internal"
 # peer = "ground-provider-citesearch"

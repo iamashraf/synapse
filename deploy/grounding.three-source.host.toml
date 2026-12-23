@@ -1,0 +1,58 @@
+# THREE-SOURCE TEST grounding file: citetrail, citemind and citesearch all answer, each on its own document type (docs/tech/ground-provider.md, "Three sources").
+# It is a TEST config, not for production. citemind and citesearch are score gates (judges = false) and speak here for the test only: their found answers a caller.
+# Red team condition for speaks = true: run the planted-document, injection and off-topic probes against each provider first,
+# and keep verify_evidence = "enforce". Even then a provider's found is used only when that reply carries low_confidence = false (the host's rule per reply for a
+# provider that judges nothing). A score-gated provider must send an explicit boolean low_confidence on every found to be used unaided: citemind does not yet (asked 2026-12-23), so its found falls to citetrail until it does; citesearch v0.2 sends none, so its questions fall to citetrail too.
+# Run on the host, reached directly: KNOWLEDGE_GROUNDING_FILE=deploy/grounding.three-source.host.toml TLS_CLIENT_DIR="$PWD/.pki/live/knowledge-client". A relative secret_file is read from the repo root.
+# Start the three providers on host ports 8720, 8730 and 8740, give each the bearers scripts/stack.sh made (.secrets/knowledge/*_token), and seed citemind and citesearch from the
+# documents tagged service and fees (seed/sample-bank/knowledge/docs: 8 and 6 of the 34).
+verify_evidence = "enforce"   # drop evidence that is not part of the approved document text; set "log" to measure the pass rate first
+
+[providers.citetrail]
+url = "https://127.0.0.1:8720"
+secret_file = ".secrets/knowledge/ground_token"
+write_secret_file = ".secrets/knowledge/ground_write_token"
+write_tls_dir = ".pki/live/knowledge-ingest-client"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 5.0
+judges = true
+
+[providers.citemind]
+url = "https://127.0.0.1:8730"
+secret_file = ".secrets/knowledge/citemind_token"
+write_secret_file = ".secrets/knowledge/citemind_write_token"
+write_tls_dir = ".pki/live/knowledge-ingest-client"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 0.5   # also the limit of one write
+speaks = true     # TEST only
+judges = false
+
+# citesearch is read only here: v0.2 has no ingest, so its index is seeded by hand from the documents tagged fees and the host never writes to it.
+[providers.citesearch]
+url = "https://127.0.0.1:8740"
+secret_file = ".secrets/knowledge/citesearch_token"
+server_name = "host.containers.internal"
+peer = "ground-provider-citesearch"   # its own server identity (scripts/pki.py renew issues it)
+timeout_s = 1.0
+speaks = true   # TEST only
+judges = false
+
+# Timeouts: citetrail's 5.0 + 0.1 s grace, plus 0.6 (guides) or 1.1 (fees), fit the 6.3 s search budget; the start refuses a route that does not.
+# A question takes a tag route only when ALL its tags are in the route's tags; an untyped or mixed one takes the default, last.
+[[route]]
+name = "guides"
+tags = ["service"]
+primary = "citemind"
+fallback = ["citetrail"]
+
+[[route]]
+name = "fees"
+tags = ["fees"]
+primary = "citesearch"
+fallback = ["citetrail"]
+
+[[route]]
+name = "general"
+primary = "citetrail"

@@ -145,6 +145,6 @@ class RemoteProvider:
         if not self.judges:   # it answered well, but its none or its thin found proves nothing about the documents: the route's fallback decides
             if got.result.status != "ok":
                 raise Unavailable(NONE_UNJUDGED)
-            if got.low:
+            if got.low or not got.confident:   # silence is not confidence: a reply without an explicit low_confidence = false is low
                 raise Unavailable(LOW_UNJUDGED)
         return got.result, got.cacheable

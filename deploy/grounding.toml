@@ -29,7 +29,7 @@ timeout_s = 2.0   # also the limit of one write: an embed of one document must f
 # url = "https://ground-relay:8740"   # TBD: placeholder port
 # secret_file = "/run/secrets/knowledge_citesearch_token"
 # server_name = "host.containers.internal"
-# peer = "ground-provider"
+# peer = "ground-provider-citesearch"   # its own server identity (scripts/pki.py renew issues it), not the one citetrail and citemind share
 # timeout_s = 2.0
 
 # The first route that matches wins; the one with no scope and no tags is the default and comes last. A tag route matches a question only when all its tags are in the route.

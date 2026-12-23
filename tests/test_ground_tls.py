@@ -84,6 +84,14 @@ def test_the_peer_is_the_entrys_own_not_a_constant(world):
     assert isinstance(result, Unavailable) and seen == [] and result.reason == "tls"
 
 
+def test_citesearch_has_its_own_pin_and_neither_certificate_passes_the_others_pin(world):
+    own = "ground-provider-citesearch"
+    assert world(own, NAME, peer=own) == ({}, [1])
+    for held, pin in ((own, DEFAULT_PEER), (DEFAULT_PEER, own)):
+        result, seen = world(held, NAME, peer=pin)
+        assert isinstance(result, Unavailable) and seen == [] and result.reason == "tls"
+
+
 def test_the_pinned_identity_is_a_real_stack_identity():
     assert DEFAULT_PEER == "ground-provider" and IDENTITIES[DEFAULT_PEER].server
 

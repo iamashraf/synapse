@@ -9,7 +9,7 @@ from synapse.pki.spec import IDENTITIES, spiffe_id
 
 def test_ground_provider_is_last_server_only_and_uses_only_names_the_stt_identity_already_has():
     g = IDENTITIES["ground-provider"]
-    assert list(IDENTITIES)[-2] == "ground-provider" and g.server and not g.client
+    assert list(IDENTITIES)[-3] == "ground-provider" and g.server and not g.client
     assert g.dns == ("host.containers.internal",) and g.ip == ("127.0.0.1",)
     assert set(g.dns) <= set(IDENTITIES["stt"].dns) and set(g.ip) <= set(IDENTITIES["stt"].ip)
 

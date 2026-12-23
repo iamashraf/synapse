@@ -26,7 +26,7 @@ timeout_s = 2.0
 # url = "https://127.0.0.1:8740"   # TBD: placeholder port
 # secret_file = ".secrets/knowledge/citesearch_token"
 # server_name = "host.containers.internal"
-# peer = "ground-provider"
+# peer = "ground-provider-citesearch"
 # timeout_s = 2.0
 
 [[route]]

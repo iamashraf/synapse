@@ -58,6 +58,7 @@ def test_the_disabled_citesearch_block_is_config_only_to_enable(f, tmp_path):
     enabled.write_text(text.replace(block, on).replace('# fallback = ["citemind"]', 'fallback = ["citemind", "citesearch"]'))
     cfg = load_grounding(enabled)
     assert list(cfg.providers) == ["citetrail", "citemind", "citesearch"] and cfg.route[0].fallback == ["citemind", "citesearch"]
+    assert cfg.providers["citesearch"].peer == "ground-provider-citesearch"   # its own server identity, not the one citetrail and citemind share
     tomllib.loads(text)
 
 

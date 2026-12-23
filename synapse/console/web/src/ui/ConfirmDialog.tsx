@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from './Button';
+import { Button, type ButtonProgress } from './Button';
 import { Dialog, DialogBody, DialogFooter } from './Dialog';
 import { Field, Input } from './Field';
+import { HoldToConfirm } from './HoldToConfirm';
+import { useMediaQuery } from './useMediaQuery';
 
 interface ConfirmDialogProps {
   readonly open: boolean;
@@ -21,6 +23,10 @@ interface ConfirmDialogProps {
   readonly disabledReason?: string;
   /** The request is running: the action button shows busy and ignores clicks. */
   readonly busy?: boolean;
+  /** The real stages of the request: the action button shows them while busy. */
+  readonly progress?: ButtonProgress;
+  /** Adds hold-to-confirm beside the plain button (the plain button always stays). For irreversible actions. */
+  readonly hold?: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
@@ -33,6 +39,8 @@ function ConfirmForm({
   children,
   problem,
   busy = false,
+  progress,
+  hold = false,
   disabledReason,
   onConfirm,
   onCancel,
@@ -41,13 +49,17 @@ function ConfirmForm({
   // A second click can land before `busy` renders: a ref blocks it at once and clears when the request ends.
   const sent = useRef(false);
   useEffect(() => { if (!busy) sent.current = false; }, [busy]);
+  const still = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const fire = () => { if (sent.current) return; sent.current = true; onConfirm(); };
   const mismatch = requireText !== undefined && typed.trim() !== requireText;
+  const blocked = busy ? 'Working.' : mismatch ? 'Type the name to enable this.' : disabledReason;
   return (
     <>
       <DialogBody>
         {children}
         <p>{consequence}</p>
         {problem}
+        {hold && !still && <p className="sm muted" aria-live="polite">Hold to confirm, or press {confirmLabel}.</p>}
         {requireText !== undefined && (
           <Field label={<>Type <span className="mono">{requireText}</span> to confirm</>}>
             {(control) => (
@@ -65,10 +77,12 @@ function ConfirmForm({
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>Cancel</Button>
+        {hold && <HoldToConfirm onConfirm={fire} label="Hold to confirm" disabledReason={blocked} />}
         <Button
           variant={tone === 'danger' ? 'danger-solid' : 'primary'}
           loading={busy}
-          onClick={() => { if (sent.current) return; sent.current = true; onConfirm(); }}
+          {...(progress === undefined ? {} : { progress })}
+          onClick={fire}
           {...(mismatch ? { disabledReason: 'Type the name to enable this.' } : disabledReason !== undefined ? { disabledReason } : {})}
         >
           {confirmLabel}

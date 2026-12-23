@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { cx } from './cx';
+import { useMediaQuery } from './useMediaQuery';
 import './Skeleton.css';
 
 /** Cell widths are percentages of the row, so the skeleton has the shape of the final table. */
@@ -39,6 +41,33 @@ export function SkeletonRows({ label, rows = 4, columns = [10, 20, 30, 10], dela
             ))}
           </div>
         ))}
+    </div>
+  );
+}
+
+interface HandoffProps {
+  readonly loading: boolean;
+  readonly skeleton: ReactNode;
+  readonly children: ReactNode;
+}
+
+const HANDOFF_MS = 200; // keep in step with --dur-2
+
+/** The skeleton fades out over the loaded content as it fades in. The skeleton leaves the flow at once (it overlays), so the fade moves nothing. */
+export function SkeletonHandoff({ loading, skeleton, children }: HandoffProps) {
+  const still = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [gone, setGone] = useState(false);
+  if (loading && gone) setGone(false);
+  useEffect(() => {
+    if (loading) return;
+    const timer = setTimeout(() => { setGone(true); }, HANDOFF_MS);
+    return () => { clearTimeout(timer); };
+  }, [loading]);
+  const lingering = !gone && !still;
+  return (
+    <div className="handoff">
+      {!loading && <div className="handoff-in">{children}</div>}
+      {(loading || lingering) && <div className={cx('handoff-out', !loading && 'leaving')} aria-hidden={loading ? undefined : true}>{skeleton}</div>}
     </div>
   );
 }

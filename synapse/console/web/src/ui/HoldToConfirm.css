@@ -1,0 +1,4 @@
+.hold-ring { width: var(--icon); height: var(--icon); flex: none; transform: rotate(-90deg); fill: none; stroke-width: 2; }
+.hold-track { stroke: currentColor; opacity: .25; }
+.hold-fill { stroke: currentColor; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--dur-1) var(--ease); }
+[data-holding] .hold-fill { stroke-dashoffset: 0; transition: stroke-dashoffset var(--dur-hold) linear; }

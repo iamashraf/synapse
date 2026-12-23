@@ -9,6 +9,7 @@ FILE = """
 [providers.p]
 url = "http://127.0.0.1:9"
 secret_file = "{read}"
+judges = true
 {write}
 
 [[route]]

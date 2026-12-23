@@ -36,6 +36,7 @@ MAX_BODY = 512 * 1024
 PassageId = safe(r"[A-Za-z0-9_.:#-]{1,120}")
 Tag = safe(r"[a-z]{2,20}")
 Status = safe(r"[a-z][a-z_]{0,19}")
+ServedLabel = safe(r"[A-Za-z0-9_:.-]{1,60}", lenient=True)
 CallId = safe(r"[A-Za-z0-9_-]{1,64}")
 Check = Literal["pass", "fail", "not_run"]
 DOWN = ("dependency_down", "Answers are not available right now.")
@@ -91,6 +92,9 @@ class Detail(Item):
     failures: list[Masked] = Field(max_length=10)
     checks: dict[Literal["citation", "figures", "advice", "currency"], Check]
     passages: list[Passage] = Field(max_length=6)
+    provider: ServedLabel = None   # which provider's evidence answered, by which route and why; null before they were kept
+    route: ServedLabel = None
+    route_why: ServedLabel = None
 
 
 class ItemList(BaseModel):

@@ -13,7 +13,8 @@ ITEM = {"answer_id": AID, "call_id": "c" * 32, "created_at": "2026-11-17T10:00:0
         "status": "cited", "gate_score": 0.62, "cited": ["fees-x#1"], "tags": ["fees"], "review": None}
 DETAIL = {**ITEM, "trace_id": "ab" * 16, "spoken": "A SWIFT payment costs fifteen pounds.", "failures": [],
           "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"},
-          "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": ["fees"]}]}
+          "passages": [{"passage_id": "fees-x#1", "n": 1, "document": "Fees", "tags": ["fees"]}],
+          "provider": "citetrail", "route": "general", "route_why": "default"}
 
 
 class Upstream:
@@ -86,6 +87,13 @@ def test_list_exact_body_and_upstream_request(env, up):
 def test_detail_exact_body(env):
     r = env.sup.get(f"/api/answers/{AID}")
     assert r.status_code == 200 and r.json() == DETAIL
+
+
+def test_a_record_with_no_provider_fields_reads_as_null_and_a_value_that_is_not_a_name_as_null(env, up):
+    old = {k: v for k, v in DETAIL.items() if k not in ("provider", "route", "route_why")}
+    up.routes[f"/answers/{AID}"] = (200, old | {"route_why": "fees; drop table"})
+    d = env.sup.get(f"/api/answers/{AID}").json()
+    assert (d["provider"], d["route"], d["route_why"]) == (None, None, None)
 
 
 def test_unknown_upstream_keys_are_dropped(env, up):

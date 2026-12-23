@@ -11,12 +11,13 @@ from synapse.egress.proxy import Policy
 from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.redteam.ground_fakes import FakeProvider, Reply
 from tests.test_stack_ground import TEXT, base, mtls_overlay
 from tests.test_stack_studio import run as stack_run
 
 HOST_FILE = DEFAULT_FILE.with_name("grounding.host.toml")
-ASK = gr.Ask("what does a SWIFT payment cost", "unverified", None, "shared", gr.RetrievalSettings())
+ASK = gr.Ask("what does a SWIFT payment cost", "unverified", None, "shared", RetrievalSettings())
 
 
 def test_the_shipped_file_has_citetrail_and_citemind_and_no_citesearch():
@@ -64,7 +65,7 @@ def test_the_disabled_citesearch_block_is_config_only_to_enable(f, tmp_path):
 def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
     """The shipped route over two fakes standing in for citetrail and citemind."""
     def mk(n, f, t):
-        return gr.RemoteProvider(n, GroundClient(f.url, "t"), timeout_s=t)
+        return gr.RemoteProvider(n, GroundClient(f.url, "t"), timeout_s=t, judges=n == "citetrail")   # as shipped: citemind has a score gate only
 
     ps = {"citetrail": mk("citetrail", a, 5.0), "citemind": mk("citemind", b, 2.0)}
     return gr.GroundRouter(ps, [Route(primary="citetrail", fallback=["citemind"])])   # the route a person gets by enabling the line
@@ -129,7 +130,7 @@ def two_providers(tmp_path, a, b, *, fallback=True, with_b_token=True):
     token.write_text("secret-token")
     token.chmod(0o600)
     gone = tmp_path / "gone"
-    text = (f'[providers.p0]\nurl = "{a.url}"\nsecret_file = "{token}"\n[providers.p1]\nurl = "{b.url}"\nsecret_file = "{token if with_b_token else gone}"\n'
+    text = (f'[providers.p0]\nurl = "{a.url}"\nsecret_file = "{token}"\njudges = true\n[providers.p1]\nurl = "{b.url}"\nsecret_file = "{token if with_b_token else gone}"\n'
             f'[[route]]\nprimary = "p0"\n' + ('fallback = ["p1"]\n' if fallback else ""))
     (tmp_path / "grounding.toml").write_text(text)
     return tmp_path / "grounding.toml"

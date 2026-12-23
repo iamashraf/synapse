@@ -3,6 +3,8 @@
 
 # default_max_query_chars = 300   # for a provider whose capabilities declare no limit
 
+# verify_evidence = "log"   # off | log | enforce: whether each evidence item must be part of the approved document text. log counts and logs a mismatch; enforce drops it (docs/tech/ground-provider.md, "Evidence rules")
+
 [providers.citetrail]
 url = "https://ground-relay:8720"
 secret_file = "/run/secrets/knowledge_ground_token"
@@ -11,6 +13,7 @@ write_tls_dir = "/run/synapse/tls/ingest"    # the client certificate writes pre
 server_name = "host.containers.internal"   # the name on the provider's certificate; the URL host ground-relay is not
 peer = "ground-provider"                   # the stack identity the provider must hold
 timeout_s = 5.0                            # at most this long per search, and never past what is left of KNOWLEDGE_TIMEOUT_S
+judges = true                              # its none is final: it judges relevance itself. A provider with a score gate only (citemind, citesearch) leaves this false: its none and its low-confidence found go to the route's fallback
 
 # citemind: dense score only, no model, so it answers in milliseconds. It starts empty and is seeded before any route names it ("Enable the citemind fallback").
 # It reuses the ground-provider identity (docs/tech/ground-provider.md, "Add a provider"), so it needs no certificate and no CA roll.

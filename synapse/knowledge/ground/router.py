@@ -1,33 +1,32 @@
 """The provider layer behind POST /search: grounding providers chosen by route (deploy/grounding.toml).
 
-Policy: a none is final: no retry, and no other provider of any route is asked. Only Unavailable moves on, to the next fallback of the
-same route, else it reaches the caller as "search unavailable", which the worker says as its search-down line, not as a refusal.
-Unavailable is never cached."""
+Policy: a none from a provider that judges (judges = true) is final: no retry, and no other provider of any route is asked. Only Unavailable moves on, to the
+next fallback of the same route, else it reaches the caller as "search unavailable", which the worker says as its search-down line, not as a refusal.
+A provider that does not judge (a score gate only) is never final: its none and its low-confidence found are Unavailable too (none_unjudged, low_unjudged).
+Evidence is checked against the host's approved documents (ground/evidence.py) before it is used. Unavailable is never cached."""
 import asyncio
 import logging
 import os
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 
-from synapse.knowledge.ground import write_identity
+from synapse.knowledge.ground import telemetry, write_identity
 from synapse.knowledge.ground.client import GRACE_S, GroundClient
 from synapse.knowledge.ground.config import (
-    BREAKER_COOLDOWN_S,
-    BREAKER_THRESHOLD,
     DEFAULT_FILE,
     Route,
     check_route_budgets,
     load_grounding,
 )
+from synapse.knowledge.ground.evidence import ApprovedDoc, Lookup, in_scope, verify
 from synapse.knowledge.ground.ingest_client import IngestClient
-from synapse.knowledge.ground.mapping import PREFIX, Unavailable, labels_for
+from synapse.knowledge.ground.mapping import Unavailable, labels_for
+from synapse.knowledge.ground.provider import NONE_UNJUDGED, Ask, RemoteProvider
 from synapse.knowledge.idtokens import normal
 from synapse.knowledge.result import SearchResult
-from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.timeout import knowledge_timeout_s
 from synapse.providers.config import REPO_ROOT
 from synapse.providers.secrets import ConfigError, read_secret_file
@@ -36,8 +35,6 @@ from synapse.tls.switch import require_tls
 log = logging.getLogger("synapse.knowledge.ground")
 REPLY_S = 0.2   # the reply's own hop back to the worker
 SEARCH_BUDGET_S = knowledge_timeout_s() - REPLY_S   # the worker's knowledge timeout (workers/knowledge_client.py TIMEOUT) less the reply's hop
-CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
-CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
 INGEST_TIMEOUT_S = 5.0   # one write call, when the entry names no timeout_s
 CACHE_TTL_S, CACHE_MAX = 60.0, 256   # shortcut: in memory per process, oldest dropped first; a shared store with more than one replica
 
@@ -49,170 +46,19 @@ class Served:
     by: str
     primary_error: str = "-"
     provider: str = ""   # the provider whose answer it is, also when `by` is "cache"
-
-
-@dataclass(frozen=True)
-class Ask:
-    """One search as the service sees it, after the call-state check."""
-    query: str
-    tier: str
-    tag: str | tuple[str, ...] | None
-    scope: str
-    cfg: RetrievalSettings
-    agent: str = ""   # the agent call state names, never a header: it becomes a label, so it is access
-    as_of: date | None = None   # shortcut: /search carries no as_of yet, so this is always None; it is in the cache key already for when it does
-
-
-class Breaker:
-    """Opens after `threshold` consecutive failures (the provider's breaker_threshold), or at once for a 429 with Retry-After (trip). After the cooldown one probe
-    goes through; a probe that never reports back (the worker cancelled it) frees the next one a cooldown later."""
-
-    def __init__(self, clock=time.monotonic, *, threshold: int = BREAKER_THRESHOLD, cooldown_s: float = BREAKER_COOLDOWN_S):
-        self.clock, self.threshold, self.cooldown_s = clock, threshold, cooldown_s
-        self.failures, self.open_until, self.probe_until = 0, 0.0, 0.0
-
-    def blocked(self) -> bool:
-        return self.failures >= self.threshold and self.clock() < max(self.open_until, self.probe_until)
-
-    def allow(self) -> bool:
-        if self.blocked():
-            return False
-        if self.failures >= self.threshold:
-            self.probe_until = self.clock() + self.cooldown_s
-        return True
-
-    def success(self) -> None:
-        self.failures, self.probe_until = 0, 0.0
-
-    def failure(self) -> None:
-        self.failures, self.probe_until = self.failures + 1, 0.0
-        if self.failures >= self.threshold:
-            self.open_until = self.clock() + self.cooldown_s
-
-    def trip(self, seconds: float) -> None:
-        self.failures, self.probe_until, self.open_until = self.threshold, 0.0, self.clock() + seconds
-
-
-class RemoteProvider:
-    """A provider over HTTP. Nothing contacts it at construction: one that is down at start leaves the service degraded, not stopped.
-    Its capabilities decide whether it may be used at all, so none of its evidence is accepted before they have loaded."""
-
-    def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
-                 ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
-                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S):
-        self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
-        self.timeout_s = timeout_s   # the router caps this provider's deadline at it
-        self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
-        self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
-        self.caps: dict | None = None
-        self.judges = judges   # whether its none may be trusted as final: recorded here, used by the evidence rules
-        self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
-        self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
-        self._caps_try = float("-inf")
-        self._refresh: asyncio.Task | None = None
-
-    async def refresh_caps(self, budget_s: float = CAPS_BUDGET_S) -> None:
-        """Keeps the old capabilities when a refresh fails. Never raises."""
-        self._caps_try = self.clock()
-        try:
-            self.caps = await self.client.capabilities(budget_s)
-            if isinstance(version := self.caps.get("index_version"), str) and version:
-                self.index_version = version
-        except Unavailable as e:
-            (log.error if e.reason.startswith("config_") else log.warning)("ground provider=%s capabilities unavailable code=%s", self.name, e.reason)
-        except Exception as e:   # a bug or an odd error: the old capabilities stay, and the type is logged, never its text
-            log.error("ground provider=%s capabilities unavailable code=error type=%s", self.name, type(e).__name__)
-
-    def takes_documents(self) -> bool | None:
-        """True when a write client is configured and the capabilities declare supports.ingest; None until the capabilities have loaded."""
-        if self.ingest is None:
-            return False
-        if self.caps is None:
-            return None
-        supports = self.caps.get("supports")
-        return isinstance(supports, dict) and supports.get("ingest") is True
-
-    def usable(self) -> bool:
-        """Whether its capabilities have loaded and allow its evidence to be used."""
-        try:
-            self._prefix()
-        except Unavailable:
-            return False
-        return True
-
-    def _prefix(self) -> str:
-        """The namespace of the provider's evidence ids: its declared name. Raises Unavailable when it may not be used at all."""
-        caps = self.caps or {}
-        name = (caps.get("provider") or {}).get("name") if isinstance(caps.get("provider"), dict) else None
-        if caps.get("provenance") != "quotable" or not str(caps.get("contract", "")).startswith("0.") or not (isinstance(name, str) and PREFIX.fullmatch(name)):
-            raise Unavailable("unsupported")   # an ungrounded provider may only be a shadow; another contract major is not ours to read
-        return name
-
-    async def _ensure_caps(self, deadline_s: float) -> None:
-        if self.caps is None:
-            if self.clock() - self._caps_try < CAPS_RETRY_S:
-                raise Unavailable("caps_unknown")
-            await self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2))
-            if self.caps is None:
-                self.breaker.failure()
-                raise Unavailable("caps_unknown")
-        else:
-            self.kick_refresh()
-
-    def caps_due(self) -> bool:
-        return self.caps is None or self.clock() - self._caps_try >= CAPS_REFRESH_S
-
-    def kick_refresh(self) -> None:
-        """Off the call path: a provider that turned ungrounded, or moved to a new index version, is seen by the next call."""
-        if self.caps is not None and self.clock() - self._caps_try >= CAPS_REFRESH_S and not (self._refresh and not self._refresh.done()):
-            self._refresh = asyncio.create_task(self.refresh_caps())
-
-    def sent_tags(self, tag) -> list[str]:
-        """Only the tags the provider declares: a provider may refuse a tag it does not know."""
-        declared = (self.caps or {}).get("tags")
-        wanted = (tag,) if isinstance(tag, str) else tag or ()
-        return [t for t in wanted if isinstance(declared, list) and t in declared]
-
-    async def search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
-        """(result, cacheable). Raises Unavailable."""
-        if deadline_s < 0.05:
-            raise Unavailable("no_time")
-        if self.breaker.blocked():
-            raise Unavailable("breaker_open")
-        start = self.clock()
-        await self._ensure_caps(deadline_s)
-        prefix = self._prefix()
-        limit = (self.caps.get("limits") or {}).get("max_query_chars") if isinstance(self.caps.get("limits"), dict) else None
-        if len(ask.query) > (limit if type(limit) is int else self.max_query_chars):
-            raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
-        if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
-            raise Unavailable("no_time")
-        if not self.breaker.allow():
-            raise Unavailable("breaker_open")
-        try:
-            got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag),
-                                           as_of=ask.as_of, prefix=prefix)
-        except Unavailable as e:
-            if e.retry_after_s:
-                self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
-            else:
-                self.breaker.failure()
-            raise
-        except Exception as e:   # anything else is an outage too: the breaker counts it and the next provider is asked
-            self.breaker.failure()
-            log.error("ground provider=%s search raised type=%s", self.name, type(e).__name__)
-            raise Unavailable("error") from None
-        self.breaker.success()
-        self.index_version = got.index_version
-        return got.result, got.cacheable
+    why: str = ""   # why this route and provider: tags, scope, default, or fallback:<the code the one before failed with>
+    provider_ms: float = 0.0   # the provider's own time for this answer; 0 from the cache
+    breaker: str = "closed"   # the serving provider's breaker after the call
+    verify: str = "-"   # evidence against the approved documents: ok, mismatch (kept, log mode), dropped, cached, off or - (nothing to check)
 
 
 class GroundRouter:
     """Routes pick providers by the call's agent scope and tags; the first route in file order that matches wins, the last one matches all."""
 
-    def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic, mode: str = "routed"):
-        self.providers, self.routes, self.clock, self.mode = providers, routes, clock, mode
+    def __init__(self, providers: dict[str, RemoteProvider], routes: list[Route], clock=time.monotonic, mode: str = "routed", verify: str = "log"):
+        self.providers, self.routes, self.clock, self.mode, self.verify = providers, routes, clock, mode, verify
         self.withdrawn: Callable[[], frozenset[str]] = frozenset   # the ids Synapse has withdrawn: no provider's evidence may name one (contract I3)
+        self.approved: Lookup | None = None   # the host's approved text of a document id (knowledge/approved.py): what evidence is checked against
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
     def route_for(self, scope: str, tags: set[str]) -> Route:
@@ -248,6 +94,67 @@ class GroundRouter:
             raise Unavailable("withdrawn_evidence")
         return SearchResult(result.status, result.gate_score, kept), False
 
+    def _writers(self, doc: ApprovedDoc) -> set[str]:
+        """The providers the document is routed to: the ones sync writes it to."""
+        return {n for r in self.routes_for_document(doc.scope, tuple(doc.tags)) for n in (r.primary, *r.fallback)}
+
+    async def _lookup(self, p: RemoteProvider, route: Route, result: SearchResult) -> Lookup | None:
+        """The host's record of each document the result cites, one lookup per document and off the event loop (a lookup reads files). None when
+        nothing will be checked."""
+        if not result.passages or (self.verify == "off" and (p.judges or not route.tags)):
+            return None
+        approved = self.approved
+        ids = sorted({ps.doc_id for ps, _ in result.passages})
+        return (await asyncio.to_thread(lambda: {i: approved(i) for i in ids} if approved else {})).get
+
+    def _vet(self, p: RemoteProvider, route: Route, ask: Ask, result: SearchResult, lookup: Lookup | None) -> tuple[SearchResult, bool, str]:
+        """(result, whole, verify verdict). A provider that does not judge keeps to the route's types (judged by the host's own record of each document,
+        in every verify mode), and every provider's evidence must be part of its approved document, routed to the provider and readable by the caller
+        (verify_evidence). Dropped items are logged by id and reason, never text; nothing left is Unavailable, never a none."""
+        items, verdict = result.passages, "-"
+        if not p.judges and route.tags and items:
+            kept, bad = in_scope(items, lookup, route.tags)
+            if bad:
+                codes = {why for _, why in bad}
+                log.error("ground provider=%s served %d evidence items outside route=%s codes=%s: dropped", p.name, len(bad), route.name or "-", ",".join(sorted(codes)))
+                if not kept:
+                    raise Unavailable("document_unavailable" if codes == {"document_unavailable"} else "out_of_scope")
+                items = kept
+        if self.verify != "off" and items:
+            kept, bad = verify(items, lookup, lambda d: p.name in self._writers(d), labels_for(ask.tier, ask.agent))
+            verdict = "ok"
+            if bad:
+                by_code = Counter(why for _, why in bad)
+                for why, n in by_code.items():
+                    telemetry.evidence_rejected(p.name, why, n)
+                codes = ",".join(sorted(by_code))
+                (log.error if self.verify == "enforce" else log.warning)(
+                    "ground provider=%s evidence failed verification verify=%s failed=%d of=%d codes=%s ids=%s", p.name, self.verify, len(bad), len(items), codes,
+                    ",".join(i for i, _ in bad))
+                verdict = "mismatch"
+                if self.verify == "enforce":
+                    if not kept:
+                        raise Unavailable("unverified_evidence")
+                    items, verdict = kept, "dropped"
+        return (result if items is result.passages else SearchResult(result.status, result.gate_score, items)), items is result.passages, verdict
+
+    async def _ask(self, p: RemoteProvider, route: Route, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool, str]:
+        """(result, cacheable, verify verdict) of one provider. Raises Unavailable."""
+        result, cacheable = await p.search(ask, deadline_s)
+        result, whole = self._screen(p, result)
+        result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
+        return result, cacheable and whole and vetted, verdict
+
+    async def _recheck(self, p: RemoteProvider, route: Route, ask: Ask, cached: SearchResult) -> tuple[SearchResult, str] | None:
+        """A cached answer as the documents are now: (result, verdict), or None when it no longer holds whole (a document changed, was withdrawn or is no
+        longer approved), so the provider is asked again. A log-mode mismatch is reported again, not hidden behind "cached"."""
+        try:
+            result, whole = self._screen(p, cached)
+            result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
+        except Unavailable:
+            return None
+        return (result, "cached" if verdict in ("ok", "-") else verdict) if whole and vetted else None
+
     async def search(self, ask: Ask, remaining_s: float) -> Served:
         """remaining_s: what is left of SEARCH_BUDGET_S after the call-state check. Raises the last Unavailable when nothing in the route answered."""
         route = self._route(ask)
@@ -256,14 +163,23 @@ class GroundRouter:
             p.kick_refresh()   # also when the answer is in the cache: that is how a changed index version is noticed
         start, first_error, last = self.clock(), "-", None
         for i, p in enumerate(chain):
+            why = "tags" if route.tags else "scope" if route.scope else "default"
+            if i:
+                why = f"fallback:{first_error}"
+            began = time.perf_counter()
             try:
-                if (hit := self._cache.get(self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
-                    return Served(self._screen(p, hit[1])[0], "cache", first_error, p.name)
+                if (hit := self._cache.get(key := self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
+                    if again := await self._recheck(p, route, ask, hit[1]):
+                        return Served(again[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), again[1])
+                    self._cache.pop(key, None)
                 deadline = remaining_s - (self.clock() - start) - GRACE_S
-                result, cacheable = await p.search(ask, min(deadline, p.timeout_s or deadline))
-                result, whole = self._screen(p, result)
-                cacheable = cacheable and whole
+                result, cacheable, verdict = await self._ask(p, route, ask, min(deadline, p.timeout_s or deadline))
             except Unavailable as e:
+                spent = time.perf_counter() - began
+                if e.reason == NONE_UNJUDGED and len(chain) == 1:   # nobody to ask instead: a none as today, but never cached
+                    telemetry.provider_call(p.name, route.name, "none", "ok", spent)
+                    return Served(SearchResult("not_in_context", 0.0, []), p.name, first_error, p.name, why, spent * 1000, p.breaker.state())
+                telemetry.provider_call(p.name, route.name, "unavailable", e.reason, spent)
                 if e.reason == "query_too_long":   # no provider's answer to that, and no outage: the question is refused, never truncated
                     log.info("ground provider=%s refused the query as too long", p.name)
                     raise
@@ -271,13 +187,15 @@ class GroundRouter:
                     "ground provider=%s unavailable code=%s fallbacks_left=%d", p.name, e.reason, len(chain) - i - 1)
                 first_error, last = (e.reason if first_error == "-" else first_error), e
                 continue
+            spent = time.perf_counter() - began
+            telemetry.provider_call(p.name, route.name, "found" if result.status == "ok" else "none", "ok", spent)
             if cacheable:   # found and none only; every Unavailable stays out
                 key = self._key(p, ask)   # again: the answer may have told us a new index version
                 self._cache[key] = (start, result)
                 self._cache.move_to_end(key)
                 while len(self._cache) > CACHE_MAX:
                     self._cache.popitem(last=False)
-            return Served(result, p.name, first_error, p.name)
+            return Served(result, p.name, first_error, p.name, why, spent * 1000, p.breaker.state(), verdict)
         raise last
 
     async def probe(self) -> list[str]:
@@ -349,4 +267,4 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
                                          breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s)
-    return GroundRouter(providers, routes, mode=cfg.mode)
+    return GroundRouter(providers, routes, mode=cfg.mode, verify=cfg.verify_evidence)

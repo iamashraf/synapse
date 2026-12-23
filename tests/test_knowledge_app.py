@@ -97,7 +97,7 @@ def test_long_passage_is_trimmed_to_the_cap(client, fake):
 def test_a_none_is_not_in_context(client, fake):
     fake.reply = Reply(payload=body("none", reason="not_in_corpus"))
     assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False,
-                                                                                    "settings": {}, "route": "-"}
+                                                                                    "settings": {}, "route": "-", "provider": "p0", "route_why": "default"}
 
 
 def test_body_tier_cannot_raise_tier(client, fake):

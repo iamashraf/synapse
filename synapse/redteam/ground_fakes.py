@@ -34,7 +34,7 @@ def grounding(tmp_path, *fakes) -> str:
     token.write_text("secret-token")
     token.chmod(0o600)
     names = [f"p{i}" for i in range(len(fakes))]
-    text = "".join(f'[providers.{n}]\nurl = "{f.url}"\nsecret_file = "{token}"\n\n' for n, f in zip(names, fakes, strict=True))
+    text = "".join(f'[providers.{n}]\nurl = "{f.url}"\nsecret_file = "{token}"\njudges = true\n\n' for n, f in zip(names, fakes, strict=True))
     path = tmp_path / "grounding.toml"
     path.write_text(text + f'[[route]]\nprimary = "{names[0]}"\nfallback = {names[1:]!r}\n'.replace("'", '"'))
     return str(path)

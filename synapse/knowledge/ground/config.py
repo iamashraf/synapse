@@ -69,6 +69,7 @@ class Route(_Strict):
 class GroundingConfig(_Strict):
     mode: Literal["routed", "single"] = "routed"   # single: every question goes to one provider, no fallback; the route table is replaced at load
     single: str | None = None
+    verify_evidence: Literal["off", "log", "enforce"] = "log"   # whether evidence must be part of the host's approved text: log counts a mismatch and keeps the item, enforce drops it
     default_max_query_chars: int = Field(300, ge=1, le=OUTER_QUERY_CHARS)   # for a provider whose capabilities declare no limit
     providers: dict[str, GroundProvider] = Field(min_length=1)
     route: list[Route] = Field(min_length=1)
@@ -92,6 +93,9 @@ class GroundingConfig(_Strict):
         for i, r in enumerate(self.route, 1):
             if not all(self.providers[n].speaks for n in (r.primary, *r.fallback)):
                 raise ValueError(f"route {i} names a provider that does not speak (speaks = false)")
+        for i, r in enumerate(self.route, 1):
+            if self.mode == "routed" and not any(self.providers[n].judges for n in (r.primary, *r.fallback)):
+                raise ValueError(f"route {i} has no provider with judges = true: a score gate's none is never final, so nothing could end in the refusal line")
         if self.mode == "single":
             if self.single is None:
                 raise ValueError("mode single needs single, the name of one provider")

@@ -28,6 +28,7 @@ from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import AGENTS, Outcome, tool_schemas
 from synapse.knowledge.answers import Sources, search_result_text
+from synapse.knowledge.approved import ApprovedTexts
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.providers.secrets import ConfigError
 from synapse.workers import lines
@@ -650,7 +651,7 @@ def test_preflight_a_provider_whose_capabilities_did_not_load_refuses_before_the
     assert "citetrail" in refused_before_the_read(env, monkeypatch, capsys)
 
 
-FALLBACK_FILE = '[providers.citetrail]\nurl = "http://x:1"\nsecret_file = "/x"\ntimeout_s = 5.0\n[providers.citemind]\nurl = "http://x:2"\nsecret_file = "/x"\ntimeout_s = 2.0\n' \
+FALLBACK_FILE = '[providers.citetrail]\nurl = "http://x:1"\nsecret_file = "/x"\ntimeout_s = 5.0\njudges = true\n[providers.citemind]\nurl = "http://x:2"\nsecret_file = "/x"\ntimeout_s = 2.0\n' \
     '[[route]]\nprimary = "citetrail"\nfallback = ["citemind"]\n'
 
 
@@ -668,10 +669,21 @@ def with_fallback(env, monkeypatch):
 def test_preflight_builds_no_fallback_unless_allowed_and_a_fallback_that_is_down_does_not_refuse(env, with_fallback, capsys):
     env.down = ["citemind"]
     loop = asyncio.new_event_loop()
-    assert eval_gate.preflight(loop) is not None and with_fallback[-1]["fallbacks"] is False
+    router = eval_gate.preflight(loop)
+    assert router is not None and with_fallback[-1]["fallbacks"] is False
+    assert isinstance(router.approved, ApprovedTexts)   # the gate's evidence is checked against the host's approved documents too
     assert eval_gate.preflight(loop, allow_fallback=True) is not None and with_fallback[-1]["fallbacks"] is True
     out = capsys.readouterr().out
     assert "refused" not in out and out.count("warning: fallback citemind is not usable") == 2   # FakeRouter reports it down both times
+
+
+def test_preflight_reads_the_approved_text_from_the_folders_the_providers_are_seeded_from(env, with_fallback, monkeypatch):
+    bank = env.tmp_path / "bank"
+    bank.mkdir()
+    (bank / "fees.md").write_text("---\naudience: public\napproved_by: gov-team\neffective_date: 2026-01-01\n---\n# Fees\n\nA SWIFT payment costs 15 pounds.\n", encoding="utf-8")
+    monkeypatch.setenv("KNOWLEDGE_DOCS", str(bank))
+    router = eval_gate.preflight(asyncio.new_event_loop())
+    assert "SWIFT payment costs 15 pounds." in router.approved("fees").text and router.approved("nothing") is None
 
 
 def test_preflight_a_primary_that_is_down_refuses_even_with_a_fallback_allowed(env, monkeypatch, with_fallback, capsys):
@@ -733,7 +745,7 @@ def test_the_budget_rule_six_and_a_half_or_every_provider_timeout_honoured_in_fu
     """GRACE_S 0.1 and the reply's 0.2 s: KNOWLEDGE_TIMEOUT_S 3.0 honours a timeout_s up to 2.7."""
     from synapse.knowledge.ground.config import load_grounding
     f = tmp_path / "grounding.toml"
-    f.write_text('[providers.citetrail]\nurl = "https://x:1"\nsecret_file = "/x"\n' + (f"timeout_s = {set_s}\n" if set_s else "")
+    f.write_text('[providers.citetrail]\nurl = "https://x:1"\nsecret_file = "/x"\njudges = true\n' + (f"timeout_s = {set_s}\n" if set_s else "")
                  + '\n[[route]]\nprimary = "citetrail"\n')
     why = eval_gate.budget_refusal(timeout, load_grounding(f))
     assert (why is None) == ok and (ok or "citetrail" in why)

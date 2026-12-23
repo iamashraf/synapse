@@ -33,6 +33,7 @@ class Grounded:
     result: SearchResult
     index_version: str
     cacheable: bool
+    low: bool = False   # the provider said low_confidence or degraded: the result sits at the gate
 
 
 def labels_for(tier: str, agent: str) -> tuple[str, ...]:
@@ -49,6 +50,12 @@ def doc_labels(audience: str, scope: str) -> tuple[str, ...]:
 def normalise(text: str) -> str:
     """The contract's text rule: NFKC, whitespace collapsed. The sha256 is over this."""
     return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
+def fold(text: str) -> str:
+    """The form the host compares evidence in: normalise, with zero-width and other format characters (Unicode Cf) dropped first, as a provider
+    may drop them from its quote. Only for comparison: the sha256 stays over normalise."""
+    return normalise("".join(c for c in text if unicodedata.category(c) != "Cf"))
 
 
 def _str(v) -> bool:
@@ -125,4 +132,4 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human
     score = effective_threshold() if degraded or low else 1.0
-    return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded)
+    return Grounded(SearchResult("ok", score, [(p, score) for p in passages[:top_k]]), body["index_version"], not degraded, degraded or low)

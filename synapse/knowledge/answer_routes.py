@@ -36,7 +36,8 @@ def answer_view(a: dict, full: bool) -> dict:
            "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
     if full:
         out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
-                "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}
+                "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]} | {
+            k: a.get(k) or None for k in ("provider", "route", "route_why")}   # a record from before they were kept has none
     return out
 
 

@@ -23,6 +23,7 @@ from synapse.knowledge.passages import DOMAIN_TAGS
 log = logging.getLogger("synapse.knowledge")
 Check = Literal["pass", "fail", "not_run"]
 REVIEWER = re.compile(r"^[a-z][a-z0-9_.-]{1,40}$")
+SERVED_LABEL = re.compile(r"[A-Za-z0-9_:.-]{1,60}")   # a provider, a route name or why a route was taken (tags, scope, default, fallback:<code>)
 RUN = 6   # words: a reviewed question that shares a run this long with a held-out question is not exported
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answers (answer_id TEXT PRIMARY KEY, call_id TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL);
@@ -66,6 +67,9 @@ class AnswerRecord(BaseModel):
     tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown
     low_confidence: bool = False   # a search was thin (the service's flag, whose threshold is configurable): stored at write time
     searched_tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
+    provider: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""   # who served the evidence, and by which route and why: empty on a record from before they were kept
+    route: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""
+    route_why: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""
     created_at: str
 
     @field_validator("created_at")

@@ -306,7 +306,7 @@ def test_main_binds_loopback_by_default(monkeypatch):
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     monkeypatch.setattr(main_module, "DocStore", lambda *dirs: "store")
     monkeypatch.setattr(main_module.SyncEngine, "open", lambda store, router: ("sync", store, router))
-    monkeypatch.setattr(main_module.purge_clients, "build", lambda: {})
+    monkeypatch.setattr(main_module.purge_clients, "build", dict)
     monkeypatch.setattr(main_module, "AnswerLog", lambda path: "answers")
     monkeypatch.setattr(main_module.PurgeEngine, "open", lambda store, sync, clients, answers: ("purge", sync, clients, answers))
     main_module.main()

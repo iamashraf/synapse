@@ -68,6 +68,7 @@ class PurgeLedger:
         path.chmod(0o600)
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA secure_delete=ON")   # a cleared hash is zeroed in the page, not left in free space
         self._db.executescript(SCHEMA)
 
     def _txn(self, work):
@@ -145,7 +146,11 @@ class PurgeLedger:
             if cleared:
                 self._event(db, key, "sha_cleared")   # the audit shows that the hash of an erased text was dropped, and when
             return True
-        return self._txn(work)
+        done = self._txn(work)
+        if done and row.reason == "erasure" and receipt is not None and receipt.verified:
+            with self._lock:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # the old page images in the WAL still hold the hash until they are folded in and the log is cut
+        return done
 
     def host_done(self, row: Row) -> None:
         """The host's own copies (file and answers) are finished: the HOST row is complete."""

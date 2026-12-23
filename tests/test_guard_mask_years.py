@@ -69,7 +69,7 @@ def test_years_true_is_passed_only_for_document_titles_and_previews():
     root = Path(__file__).resolve().parent.parent / "synapse"
     found = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                    if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"years\s*=\s*True", p.read_text(encoding="utf-8")))
-    assert found == ["console/masking.py", "knowledge/docstore.py"]
+    assert found == ["console/masking.py", "knowledge/docfiles.py"]
     users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                    if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"\bDocMasked\b|\bmask_doc_capped\b", p.read_text(encoding="utf-8")))
     assert users == ["console/documents_models.py", "console/masking.py"]

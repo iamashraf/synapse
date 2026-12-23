@@ -23,6 +23,7 @@ from synapse.knowledge.answerlog import AnswerLog, db_path
 from synapse.knowledge.approved import ApprovedTexts
 from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
+from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.gates import (
     MAX_TOKEN,
@@ -39,6 +40,7 @@ from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.sync.engine import SyncEngine
+from synapse.knowledge.sync.purge import PurgeEngine
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tracing import join_call, make_provider, trace_requests
 
@@ -84,7 +86,8 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str], int], callstate: CallStateClient | None = None,
                answer_log: AnswerLog | None = None, settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None,
-               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None, sync: SyncEngine | None = None) -> FastAPI:
+               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None, sync: SyncEngine | None = None,
+               purge: PurgeEngine | None = None) -> FastAPI:
     """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*store_dirs())
     docstore.recover()   # an edition a crash left half done is finished before any document request
@@ -114,11 +117,15 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         task = asyncio.create_task(sync.run()) if sync and sync.writers() else None   # the reconciler: at start, then on a timer
+        purge_task = asyncio.create_task(purge.run()) if purge and purge.clients else None   # the purge retries and its proof
         yield
-        if task:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for t in (task, purge_task):
+            if t:
+                t.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await t
+        if purge:
+            purge.close()
         if sync:
             sync.close()
         await ground.aclose()
@@ -212,5 +219,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route, "provider": served.provider, "route_why": served.why}
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
-    add_document_routes(app, docstore, sync)
+    add_document_routes(app, docstore, sync, purge)
+    if purge:
+        add_purge_routes(app, purge)
     return app

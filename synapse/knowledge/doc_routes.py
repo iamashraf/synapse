@@ -16,6 +16,7 @@ from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.sync.chain import GENESIS
 from synapse.knowledge.sync.dryrun import check_draft
 from synapse.knowledge.sync.engine import SyncEngine
+from synapse.knowledge.sync.purge import PurgeEngine
 from synapse.knowledge.sync.status import DocSync
 
 log = logging.getLogger("synapse.knowledge")
@@ -53,24 +54,29 @@ def store_dirs() -> tuple[Path, Path, Path, Path]:
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
-def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None) -> None:
-    """`sync`: the provider sync engine. Without one every document reports sync "none"."""
+def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None, purge: PurgeEngine | None = None) -> None:
+    """`sync`: the provider sync engine. Without one every document reports sync "none". `purge`: a purged document reads status "purged" with its purged_at."""
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
-    def synced(row: dict, states: dict[str, DocSync]) -> dict:
+    def synced(row: dict, states: dict[str, DocSync], stamps: dict[str, str]) -> dict:
         """The row with its trip to the providers: a draft or the bank's own document is not sent from here."""
         tracked = row.get("status") in ("approved", "withdrawn") and not row.get("builtin")
-        return row | {"sync": asdict(states.get(row["id"]) or DocSync("none")) if tracked else asdict(DocSync("none"))}
+        row = row | {"sync": asdict(states.get(row["id"]) or DocSync("none")) if tracked else asdict(DocSync("none"))}
+        stamp = stamps.get(row["id"]) if row.get("status") == "withdrawn" else None
+        return row | {"status": "purged", "purged_at": stamp} if stamp else row
+
+    def stamps() -> dict[str, str]:
+        return purge.ledger.purged_at() if purge else {}
 
     def states() -> dict[str, DocSync]:
         return sync.status() if sync else {}
 
     @app.get("/documents")
     def list_documents():
-        current = states()
-        return {"documents": [synced(row, current) for row in docstore.list()], "reconciler": sync.reconciler_status() if sync else {}}
+        current, purged = states(), stamps()
+        return {"documents": [synced(row, current, purged) for row in docstore.list()], "reconciler": sync.reconciler_status() if sync else {}}
 
     @app.get("/documents/_sync/log")   # "_" is not in a document id, so no id can shadow this route
     def sync_log(after: int | None = Query(None, ge=0), limit: int = Query(100, ge=1, le=200), verify: bool = False):
@@ -89,7 +95,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str):
         try:
-            return synced(docstore.get(doc_id), states())
+            return synced(docstore.get(doc_id), states(), stamps())
         except DocRefused as e:
             return refused(e)
 
@@ -105,7 +111,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
             log.info("document upload refused reason=%s id=%s", reason, out["id"])
             return refused(DocRefused(reason))
         log.info("document uploaded id=%s sha=%s bytes=%d", out["id"], out["upload_sha256"], out["upload_bytes"])
-        return synced(out, {})
+        return synced(out, {}, {})
 
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
@@ -124,7 +130,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
         if sync:
             sync.attempt(ids)   # time-boxed: a slow provider leaves the answer "pending" and a worker finishes
         log.info("document approved id=%s by=%s%s", out["id"], body.approved_by, f" supersedes={body.supersedes}" if body.supersedes else "")
-        return synced(out, states())
+        return synced(out, states(), {})
 
     @app.post("/documents/{doc_id}/withdraw")
     def withdraw_document(doc_id: str, body: WithdrawBody):
@@ -142,7 +148,7 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
         if sync:
             sync.attempt([doc_id])
         log.info("document withdrawn id=%s by=%s", out["id"], body.withdrawn_by)
-        return synced(out, states())
+        return synced(out, states(), {})
 
     @app.delete("/documents/{doc_id}")
     def reject_document(doc_id: str):

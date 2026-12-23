@@ -94,6 +94,12 @@ class PurgeLedger:
         with self._lock:
             return self._db.execute("SELECT 1 FROM purges WHERE doc_id=? LIMIT 1", (doc_id,)).fetchone() is not None
 
+    def purged_at(self) -> dict[str, str]:
+        """doc id -> when the host purged it, as an RFC 3339 UTC stamp."""
+        with self._lock:
+            found = self._db.execute("SELECT doc_id, requested_at FROM purges WHERE provider=?", (HOST,)).fetchall()
+        return {d: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for d, t in found}
+
     def purged_ids(self) -> set[str]:
         with self._lock:
             return {r[0] for r in self._db.execute("SELECT DISTINCT doc_id FROM purges")}

@@ -28,6 +28,7 @@ class GroundProvider(_Strict):
     url: str
     secret_file: str = Field(min_length=1)   # a mode-600 file holding the bearer: a literal token is refused by name before this schema runs
     write_secret_file: str | None = Field(None, min_length=1)   # the write bearer, another file: without it the provider is read-only here
+    purge_secret_file: str | None = Field(None, min_length=1)   # the purge bearer, a third file: a leaked write token can withdraw but never destroy; needs the write fields
     write_tls_dir: str | None = Field(None, min_length=1)   # the folder of the knowledge-ingest client certificate that writes present; needed for an https URL
     server_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     peer: str = DEFAULT_PEER
@@ -55,6 +56,8 @@ class GroundProvider(_Strict):
             raise ValueError("server_name needs an https url")
         if self.write_tls_dir and not self.write_secret_file:
             raise ValueError("write_tls_dir needs write_secret_file")
+        if self.purge_secret_file and not self.write_secret_file:
+            raise ValueError("purge_secret_file needs write_secret_file")
         return self
 
 

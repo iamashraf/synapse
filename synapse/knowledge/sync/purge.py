@@ -8,7 +8,6 @@ import asyncio
 import concurrent.futures
 import logging
 import time
-from datetime import datetime, timezone
 
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.docstore import DocRefused, DocStore
@@ -156,7 +155,7 @@ class PurgeEngine:
         want = self.sync.snapshot().get(doc_id)
         host = next((r for r in rows if r.provider == HOST), None)
         return {"id": doc_id, "purged": host is not None, "purge_request_id": host.purge_request_id if host else None, "reason": host.reason if host else None,
-                "purged_at": datetime.fromtimestamp(host.requested_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if host else None,
+                "purged_at": self.ledger.purged_at().get(doc_id),
                 "providers": [{"provider": r.provider, "state": r.state, "code": r.code or None, "stores": r.stores, "backups_expire_on": r.backups_expire_on or None}
                               for r in rows if r.provider != HOST],
                 "manual": self._split(want)[1] if want else []}

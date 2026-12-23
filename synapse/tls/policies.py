@@ -159,6 +159,8 @@ KNOWLEDGE = _table({
     "POST /documents/{doc_id}/approve": {"console"},
     "DELETE /documents/{doc_id}": {"console"},
     "POST /documents/{doc_id}/withdraw": {"console"},
+    "POST /documents/{doc_id}/purge": {"console"},
+    "GET /documents/{doc_id}/purge": {"console"},
     "GET /healthz": {"*"},
 })
 

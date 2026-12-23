@@ -98,7 +98,7 @@ It is a **test config, not for production.** citemind and citesearch have `speak
 - Run the red team probes (planted document, injection, off topic) against each provider alone. A near-miss from a score gate is a confident, cited, wrong answer, and only the evidence check and the reply check stand in the way.
 - Keep `verify_evidence = "enforce"` (set `log` only to measure the pass rate).
 - Seed citemind from the sync (see "Enable the citemind fallback") and citesearch by hand from the `fees` documents. citesearch is read only here (v0.2 has no ingest).
-- Each found must carry an explicit `low_confidence = false`. citemind does not yet (asked 2026-12-23) and citesearch v0.2 sends no field, so their questions go to citetrail after the primary's round trip until they do, and the file measures the cost of asking first for fees.
+- Each found must carry an explicit `low_confidence = false`. citemind does (since b183383) and citesearch sends no field until its score flag build runs, so citesearch questions go to citetrail after the primary's round trip until then, and the file measures the cost of asking first for fees.
 
 Run it:
 

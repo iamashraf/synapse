@@ -26,10 +26,10 @@ server_name = "host.containers.internal"
 peer = "ground-provider"
 timeout_s = 2.0   # also the limit of one write: an embed of one document must finish inside it
 
-# citesearch: DISABLED, the port is TBD. To enable, remove the # signs, set the real port here and in ground-relay's EGRESS_FORWARD (deploy/compose.mtls.yaml),
-# and add its two secrets as for citemind (docs/tech/ground-provider.md, "Add a provider"). Then name it in a route below.
+# citesearch: DISABLED. ground-relay already forwards port 8740 (deploy/compose.mtls.yaml) and scripts/stack.sh makes and mounts its two bearers.
+# To enable, remove the # signs and name it in a route below (docs/tech/ground-provider.md, "Turn on citesearch"; a test file with all three is deploy/grounding.three-source.toml).
 # [providers.citesearch]
-# url = "https://ground-relay:8740"   # TBD: placeholder port
+# url = "https://ground-relay:8740"   # the port the relay forwards; the provider listens on 8000 until it is started on 8740
 # secret_file = "/run/secrets/knowledge_citesearch_token"
 # server_name = "host.containers.internal"
 # peer = "ground-provider-citesearch"   # its own server identity (scripts/pki.py renew issues it), not the one citetrail and citemind share

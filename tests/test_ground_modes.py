@@ -171,6 +171,17 @@ def test_single_refusals(tmp_path, token, head, needle):
     assert needle in msg and "nope" not in msg
 
 
+def test_single_naming_a_provider_that_does_not_judge_logs_an_error_at_start_and_still_loads(tmp_path, token, caplog):
+    with caplog.at_level("ERROR", logger="synapse.knowledge.ground"):
+        load_grounding(put(tmp_path, token, 'mode = "single"\nsingle = "citemind"\n' + THREE))
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == ["single names a provider that does not judge: measurement only"]
+    caplog.clear()
+    with caplog.at_level("ERROR", logger="synapse.knowledge.ground"):
+        load_grounding(put(tmp_path, token, 'mode = "single"\nsingle = "citetrail"\n' + THREE))   # a judging provider: silent
+        load_grounding(put(tmp_path, token, THREE))   # routed mode: silent
+    assert not caplog.records
+
+
 def test_single_names_a_provider_that_speaks(tmp_path, token):
     text = 'mode = "single"\nsingle = "citemind"\n' + THREE.replace('[providers.citemind]', '[providers.citemind]\nspeaks = false').replace('primary = "citemind"', 'primary = "citesearch"')
     assert "single names a provider that does not speak" in refusal(tmp_path, token, text)

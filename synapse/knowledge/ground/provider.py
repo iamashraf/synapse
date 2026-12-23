@@ -70,6 +70,11 @@ class RemoteProvider:
         supports = self.caps.get("supports")
         return isinstance(supports, dict) and supports.get("ingest") is True
 
+    def advertises_gate(self) -> bool:
+        """Whether the capabilities declare supports.low_confidence: the provider flags a thin found itself. No provider sends it yet (citemind, citesearch v0.2)."""
+        supports = (self.caps or {}).get("supports")
+        return isinstance(supports, dict) and supports.get("low_confidence") is True
+
     def usable(self) -> bool:
         """Whether its capabilities have loaded and allow its evidence to be used."""
         try:
@@ -145,6 +150,6 @@ class RemoteProvider:
         if not self.judges:   # it answered well, but its none or its thin found proves nothing about the documents: the route's fallback decides
             if got.result.status != "ok":
                 raise Unavailable(NONE_UNJUDGED)
-            if got.low:
+            if got.low or not self.advertises_gate():   # silence is not confidence: a gate it does not declare is a gate we cannot trust
                 raise Unavailable(LOW_UNJUDGED)
         return got.result, got.cacheable

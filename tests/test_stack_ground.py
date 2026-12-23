@@ -38,7 +38,7 @@ def test_the_mtls_overlay_adds_a_forward_only_relay_to_the_providers_host_ports(
     for k in ("read_only", "cap_drop", "security_opt"):
         assert k in r
     p = Policy.from_env(r["environment"])
-    assert p.connect == frozenset() and p.forwards == {8720: ("host.containers.internal", 8720), 8730: ("host.containers.internal", 8730)} and not p.routes
+    assert p.connect == frozenset() and p.forwards == {p: ("host.containers.internal", p) for p in (8720, 8730, 8740)} and not p.routes
     assert r["healthcheck"] == mtls_overlay()["services"]["stt-relay"]["healthcheck"]
 
 
@@ -123,12 +123,12 @@ def _env(svc: dict) -> dict:
 
 
 @pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
-def test_merged_render_has_the_relay_and_the_seven_knowledge_secrets(tmp_path):
+def test_merged_render_has_the_relay_and_the_nine_knowledge_secrets(tmp_path):
     s = render(tmp_path, "compose.yaml", "compose.mtls.yaml")["services"]
     k = s["knowledge"]
     assert _env(k)["TLS_CLIENT_DIR"] == "/run/synapse/tls/client" and not [x for x in _env(k) if "GROUND" in x]
     assert [x["source"] for x in k["secrets"]] == ["knowledge_read_token", "knowledge_write_token", "langfuse_secret_key", "knowledge_ground_token", "knowledge_ground_write_token",
-                                           "knowledge_citemind_token", "knowledge_citemind_write_token"]
+                                           "knowledge_citemind_token", "knowledge_citemind_write_token", "knowledge_citesearch_token", "knowledge_citesearch_write_token"]
     assert {t["target"] for t in k["volumes"]} >= {"/run/synapse/tls/client", "/run/synapse/tls/server", "/app/deploy/grounding.toml"}
     assert list(k["networks"]) == ["offline"] and sorted(s["ground-relay"]["networks"]) == ["egress", "offline"]
     assert k["depends_on"]["ground-relay"]["condition"] == "service_healthy" and "callstate" in k["depends_on"]

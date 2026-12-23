@@ -1,0 +1,59 @@
+# THREE-SOURCE TEST grounding file: citetrail, citemind and citesearch all answer, each on its own document type (docs/tech/ground-provider.md, "Three sources").
+# It is a TEST config, not for production. citemind and citesearch are score gates (judges = false) and speak here for the test only: their found answers a caller.
+# Red team condition for speaks = true: run the planted-document, injection and off-topic probes against each provider first,
+# and keep verify_evidence = "enforce". Even then a provider's found is used only when its capabilities declare supports.low_confidence = true (the host's rule for a
+# provider that judges nothing). Neither declares it today, so until each does, every question falls to citetrail and this file measures the cost of asking first.
+# Use it in the stack: compose mounts deploy/grounding.toml, so copy this file over it for the test (git checkout deploy/grounding.toml restores it), then
+# scripts/stack.sh recreate knowledge ground-relay (the file is read once at start).
+# Start the three providers on host ports 8720, 8730 and 8740, give each the bearers scripts/stack.sh made (.secrets/knowledge/*_token), and seed citemind and citesearch from the
+# documents tagged service and fees (seed/sample-bank/knowledge/docs: 8 and 6 of the 34).
+verify_evidence = "enforce"   # drop evidence that is not part of the approved document text; set "log" to measure the pass rate first
+
+[providers.citetrail]
+url = "https://ground-relay:8720"
+secret_file = "/run/secrets/knowledge_ground_token"
+write_secret_file = "/run/secrets/knowledge_ground_write_token"
+write_tls_dir = "/run/synapse/tls/ingest"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 5.0
+judges = true
+
+[providers.citemind]
+url = "https://ground-relay:8730"
+secret_file = "/run/secrets/knowledge_citemind_token"
+write_secret_file = "/run/secrets/knowledge_citemind_write_token"
+write_tls_dir = "/run/synapse/tls/ingest"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 0.5   # also the limit of one write
+speaks = true     # TEST only
+judges = false
+
+# citesearch is read only here: v0.2 has no ingest, so its index is seeded by hand from the documents tagged fees and the host never writes to it.
+[providers.citesearch]
+url = "https://ground-relay:8740"
+secret_file = "/run/secrets/knowledge_citesearch_token"
+server_name = "host.containers.internal"
+peer = "ground-provider-citesearch"   # its own server identity (scripts/pki.py renew issues it)
+timeout_s = 1.0
+speaks = true   # TEST only
+judges = false
+
+# Timeouts: citetrail's 5.0 + 0.1 s grace, plus 0.6 (guides) or 1.1 (fees), fit the 6.3 s search budget; the start refuses a route that does not.
+# A question takes a tag route only when ALL its tags are in the route's tags; an untyped or mixed one takes the default, last.
+[[route]]
+name = "guides"
+tags = ["service"]
+primary = "citemind"
+fallback = ["citetrail"]
+
+[[route]]
+name = "fees"
+tags = ["fees"]
+primary = "citesearch"
+fallback = ["citetrail"]
+
+[[route]]
+name = "general"
+primary = "citetrail"

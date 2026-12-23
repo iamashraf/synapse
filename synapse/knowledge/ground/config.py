@@ -1,5 +1,6 @@
 """The grounding file: which providers exist and which routes pick them. Read once at start; a refusal names the file, the entry and the
 field, never a value (the strict schema and its error text are the providers file's own: providers.config.read_validated)."""
+import logging
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -17,6 +18,7 @@ from synapse.providers.config import (
 )
 from synapse.providers.secrets import ConfigError
 
+log = logging.getLogger("synapse.knowledge.ground")
 DEFAULT_FILE = REPO_ROOT / "deploy" / "grounding.toml"
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0   # a provider's defaults: consecutive failures that open its breaker, and how long it stays open
 OUTER_QUERY_CHARS = 2000   # /search refuses a longer question before any provider is asked; each provider's own limit is the real ceiling
@@ -114,6 +116,8 @@ class GroundingConfig(_Strict):
 def load_grounding(path: Path = DEFAULT_FILE) -> GroundingConfig:
     cfg = read_validated(Path(path), GroundingConfig)
     if cfg.mode == "single":
+        if not cfg.providers[cfg.single].judges:
+            log.error("single names a provider that does not judge: measurement only")   # its none is the refusal line and its low found a search-down: wrong on a call stack
         cfg = cfg.model_copy(update={"route": [Route(name="single", primary=cfg.single)]})
     return cfg
 

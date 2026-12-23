@@ -218,7 +218,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
              served.by, served.primary_error, route, served)
         return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route, "provider": served.provider, "route_why": served.why}
 
-    add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
+    add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate, purge.ledger.purged_at if purge else None)
     add_document_routes(app, docstore, sync, purge)
     if purge:
         add_purge_routes(app, purge)

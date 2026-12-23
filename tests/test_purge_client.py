@@ -36,7 +36,7 @@ def test_a_purge_hides_then_erases_and_a_get_reads_the_410_receipt(fake):
     assert client(fake).state("runbook-v1").stores == out.receipt.stores
     fake.advance()
     done = client(fake).state("runbook-v1")
-    assert done.complete and dict(done.stores)["backups"] == "hidden" and done.backups_expire_on == "2027-01-27"
+    assert done.complete and set(dict(done.stores).values()) == {"erased"}
 
 
 def test_the_same_request_id_returns_the_same_receipt_and_another_body_is_a_conflict(fake):
@@ -90,3 +90,12 @@ def test_a_bad_request_never_reaches_the_wire(fake, bad):
 def test_a_receipt_off_the_schema_is_refused(obj):
     with pytest.raises(WireError):
         receipt_of(obj)
+
+
+def test_an_unknown_id_gets_a_tombstone_and_the_bound_is_an_error_code(fake):
+    out = client(fake).purge("never-seen", **{**ARGS, "expected_record_sha256": "0" * 64})
+    assert out.receipt.complete and "never-seen" in fake.purged
+    fake.max_tombstones = 0
+    with pytest.raises(IngestError) as e:
+        client(fake).purge("another-id", **{**ARGS, "expected_record_sha256": "0" * 64})
+    assert e.value.code == "tombstone_limit"

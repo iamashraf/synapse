@@ -10,7 +10,6 @@ REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 STORE = re.compile(r"[a-z][a-z_]{0,19}")
 STORE_STATES = frozenset({"hidden", "erased"})
 MAX_STORES = 12
-BACKUPS = "backups"   # the one store that cannot be erased before its expiry date
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
@@ -52,9 +51,8 @@ class Receipt:
 
     @property
     def complete(self) -> bool:
-        """Every store is erased, or only backups are left and they have an expiry date."""
-        rest = [(n, s) for n, s in self.stores if s != "erased"]
-        return self.verified and (not rest or (all(n == BACKUPS for n, _ in rest) and self.backups_expire_on is not None))
+        """Every store is erased."""
+        return self.verified and all(s == "erased" for _, s in self.stores)
 
 
 def _id(v, limit: int = 200) -> bool:

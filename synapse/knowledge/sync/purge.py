@@ -25,6 +25,7 @@ log = logging.getLogger("synapse.knowledge.sync")
 INTERVAL_S = 30.0
 REAPPEAR_S = 300.0   # a purged id is read back at a provider this often. shortcut: one GET per purged id and provider; past a few hundred ids, read the list instead
 RETRY_FAILED_S = 3600.0   # a refusal is tried again in an hour, in case the provider's rules changed; a person is told by the failed row
+UNSEEN_SHA = "0" * 64
 RECHECK_S = 60.0   # a provider that answers current_edition has the id live again (a restore): the reconciler's withdraw goes first, then the purge
 BACKOFF_CAP_S = 300.0
 INLINE_BUDGET_S = 3.0
@@ -98,7 +99,7 @@ class PurgeEngine:
         except IngestError:
             raise PurgeRefused("provider_unreachable") from None
         if held is None:
-            return "", NOT_HELD
+            return UNSEEN_SHA, PENDING   # a provider that never saw the id still takes a tombstone, so a late PUT cannot land
         if isinstance(held, Receipt):
             return "", COMPLETE if held.complete else VERIFIED
         if held.state != "withdrawn":
@@ -196,7 +197,9 @@ class PurgeEngine:
 
     def _error(self, row: Row, e: IngestError) -> None:
         now = self.clock()
-        if e.kind == "document":
+        if e.code == "tombstone_limit":
+            log.error("document.purge provider=%s id=%s result=tombstone_limit: the provider cannot take another tombstone", row.provider, row.doc_id)
+        if e.kind == "document" or e.code == "tombstone_limit":
             self.ledger.update(row, FAILED, e.code, next_at=now + (RECHECK_S if e.code == "current_edition" else RETRY_FAILED_S), attempts=True)
         else:
             if e.kind == "credential" and (row.provider, "credential") not in self._alerted:

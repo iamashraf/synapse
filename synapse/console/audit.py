@@ -33,7 +33,7 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
                      "ingested", "approved", "rejected", "synced", "sync_pending", "sync_failed", "read_only", "outcome unknown", "write failed",
                      "invalid name", "unsupported type", "too large", "too many pages", "archive too large", "encrypted", "corrupt",
                      "invalid document", "already exists", "not found",
-                     "withdrawn", "in use", "rollback failed",
+                     "withdrawn", "in use", "rollback failed", "purged", "purge_refused",
                      "superseded",
                      "reviewed",
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"})

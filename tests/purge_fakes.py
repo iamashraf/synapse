@@ -17,7 +17,7 @@ class PurgeFake(IngestFake):
     def __init__(self, caps=None, slow=False, **kw):
         super().__init__(caps={**PURGE_CAPS, **(caps or {})}, **kw)
         self.purged: dict[str, dict] = {}
-        self.slow, self.purge_bodies = slow, []
+        self.slow, self.purge_bodies, self.max_tombstones = slow, [], 1000
 
     def receipt(self, id) -> dict:
         r = self.purged[id]
@@ -26,7 +26,7 @@ class PurgeFake(IngestFake):
 
     def advance(self):
         for r in self.purged.values():
-            r["stores"] = {s: ("hidden" if s == "backups" else "erased") for s in STORES}
+            r["stores"] = dict.fromkeys(STORES, "erased")
 
     def restore_live(self, id, rec):
         """A restore from backup: the purged id is live again."""
@@ -64,7 +64,9 @@ class PurgeFake(IngestFake):
         if id in self.docs:
             return err(409, "current_edition")
         if id not in self.tombstones:
-            return err(404, "invalid")
+            if len(self.tombstones) >= self.max_tombstones:
+                return err(507, "tombstone_limit")
+            self.tombstones[id] = {"revision": 0, "content_sha256": "0" * 64, "record_sha256": "0" * 64, "labels": [], "withdrawn_index_version": self.bump()}   # an unseen id: a text-free tombstone
         tomb = self.tombstones[id]
         if body["expected_record_sha256"] != tomb["record_sha256"]:
             return err(409, "sha_mismatch")
@@ -72,6 +74,6 @@ class PurgeFake(IngestFake):
             return Reply(200, {"purge_request_id": body["purge_request_id"], "id": id, "state": "withdrawn", "artifacts": [{"store": "index", "count": 4}, {"store": "text", "count": 1}],
                                "editions": [id], "caches": [{"store": "query_cache", "count": 2}], "backup_retention_days": 35})
         self.bump()   # the tombstone stays: a list shows the purged id as withdrawn and a DELETE of it is a no-op, as the proposal says
-        stores = {s: ("hidden" if self.slow and s == "vectors" else "hidden" if s == "backups" else "erased") for s in STORES}
+        stores = {s: ("hidden" if self.slow and s == "vectors" else "erased") for s in STORES}
         self.purged[id] = {"purge_id": f"pg-{len(self.purged) + 1:04d}", "request": body["purge_request_id"], "sha": body["expected_record_sha256"], "stores": stores}
         return Reply(202 if self.slow else 200, {**self.receipt(id), "purge_request_id": body["purge_request_id"]})

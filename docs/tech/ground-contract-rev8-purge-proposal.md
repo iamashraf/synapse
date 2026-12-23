@@ -1,6 +1,6 @@
 # Contract rev 8 proposal: purge (host: Synapse)
 
-Status: proposal on top of v0.4 rev 7. Additive only. A provider that does not declare `supports.purge` is unchanged.
+Status: accepted by all three providers (citetrail, citemind, citesearch), on top of v0.4 rev 7. Effort: citetrail 3 to 4 days, citemind 3, citesearch 4. Additive only. A provider that does not declare `supports.purge` is unchanged.
 
 Withdraw stops serving. Purge destroys. They are two operations with two tokens. A purged id is a tombstone for good: the same text may come back later under a new id and goes through normal ingest.
 
@@ -10,7 +10,7 @@ Withdraw stops serving. Purge destroys. They are two operations with two tokens.
 |---|---|---|
 | `supports.purge` | boolean | absent means false. The host never sends a purge to a provider without it |
 | `limits.purge_complete_days` | integer | the most days from a purge until every store is `erased` |
-| `limits.backup_retention_days` | integer | days a backup that holds the text lives. 0 means no backups |
+| `limits.backup_retention_days` | integer | an operator config value, default 0 unless set: days a backup that holds the text lives |
 
 ## POST /v1/documents/{id}/purge
 
@@ -27,6 +27,7 @@ Request:
 - `expected_record_sha256`: the record hash the host last saw for the id. A different hash is 409 `sha_mismatch`.
 - `reason`: `retention`, `erasure`, `legal` or `mistake`. For `erasure` the provider keeps no text hash in its purge record.
 - `audit_id`: the host's audit row. `approved_by`: one owner approval, inside the request. The provider stores both, never text.
+- The purge token is a third secret per provider (host file `knowledge_<provider>_purge_token`). The client certificate is the existing ingest identity: no new PKI.
 - Only a withdrawn or superseded document may be purged. A current edition is 409 `current_edition`: withdraw it first.
 
 ### Dry run reply (200, nothing changes)
@@ -39,7 +40,7 @@ Request:
  "backup_retention_days": 35}
 ```
 
-`editions` lists every kept generation of the id that the purge removes.
+`editions` lists every kept generation of the id that the purge removes, including old bundle versions kept next to the live bundle. `artifacts` and `caches` cover index, text, vectors (sub-span vectors too), derived data, the answer cache and the query-embedding cache. The purge removes only the id's own bytes: dates and links of a purged middle edition stay.
 
 ### Real reply (200 done, 202 stores still moving)
 
@@ -49,16 +50,17 @@ Request:
  "stores": {"index": "erased", "text": "erased", "vectors": "hidden", "derived": "erased", "cache": "erased", "backups": "hidden"}}
 ```
 
-- Each store is `hidden` (never served, bytes still on disk) or `erased` (bytes gone). Either reply is sent only after every store is at least `hidden`: 200 means every store is `erased`, or only backups are left before `backups_expire_on`. 202 means serving has stopped and some store is still moving.
+- Each store is `hidden` (never served, bytes still on disk) or `erased` (bytes gone). Either reply is sent only after every store is at least `hidden`. Vectors may read `hidden` until compaction. 200 means every store is `erased`. 202 means serving has stopped and some store is still moving.
 - `index_version` changes once, when the purge takes effect.
 - Retry with the same `purge_request_id` and body returns the same receipt with current store statuses. The same id with another body is 409 `purge_conflict`.
-- A provider without `supports.purge` answers 422 `unsupported`. An unknown id is 404.
+- A provider without `supports.purge` answers 422 `unsupported`.
+- An unknown id creates a text-free purge tombstone and answers like a real purge (the host sends `expected_record_sha256` as 64 zeros), so a late PUT can never land. Tombstones are bounded by the provider's `MAX_TOMBSTONES`. At the bound the provider answers 507 `tombstone_limit`. The host marks the row failed and alerts, never silently.
 
 ## After a purge
 
 - GET `/v1/documents/{id}` is 410 with `{"error": "purged", "id", "purge_id", "purged_at", "index_version", "stores"}`. The host reads `stores` here to verify.
 - PUT of a purged id is 409 `purged`. It is never stored as a new or a retained edition.
-- A purged id never appears in a ground reply (extends E12). A list shows it as `withdrawn`.
+- A purged id never appears in a ground reply (extends E12). A list shows it as state `withdrawn` with `purged: true`. DELETE of a purged id is a no-op 200.
 - A purged id may stay in another record's `supersedes` (E7: it is only an id). Dates and links of a purged middle edition stay.
 
 ## E17 (one added line)
@@ -68,12 +70,11 @@ E17: a PUT for an id that has a purge record is 409 `purged`, whatever its conte
 ## Host rules (for the provider's information)
 
 - The host sends a purge only after the withdraw is confirmed at that provider, and retries with the same `purge_request_id` until GET shows every store at least `hidden` (host state `verified`).
-- Host state `complete` means every store is `erased`, or only backups are left before `backups_expire_on`. The host alarms when a purge is not complete after `purge_complete_days`.
-- The host alerts when a purged id answers 200 on GET (a restore from backup) and sends a new purge. The provider replays its purge ledger after any restore before it serves.
+- Host state `complete` means every store is `erased`. The host alarms when a purge is not complete after `purge_complete_days`.
+- The host alerts when a purged id answers 200 on GET (a restore from backup) and sends a new purge. The provider keeps its purge ledger in its state plus a replayed ledger file, and replays it after any restore before it serves, so a restore cannot lose a purge. A test must prove that orphaned vector files are pruned.
 - The host's own copies (file, caches, quoted text in answer logs for `erasure`) are the host's to erase.
 
 ## Open questions for providers
 
 1. Is `hidden` then `erased` honest for your vector index (compaction time)?
 2. Can you take a second token with its own route scope?
-3. An unknown id is 404 here. Do you want a purge tombstone for it instead, so a late PUT can never land?

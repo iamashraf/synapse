@@ -76,7 +76,7 @@ def test_a_slow_provider_is_verified_then_complete_once_its_stores_are_erased(tm
     fake.advance()
     h.purge.tick()
     row = provider_row(h)
-    assert row.state == COMPLETE and row.stores["backups"] == "hidden" and row.backups_expire_on == "2027-01-27"
+    assert row.state == COMPLETE and set(row.stores.values()) == {"erased"}
     assert [e["result"] for e in h.ledger.events("runbook-v1") if e["provider"] != HOST] == ["requested", "verified", "complete"]
     h.close()
     fake.close()
@@ -185,3 +185,18 @@ def test_only_an_erasure_scrubs_the_spoken_text_of_answers_that_cited_the_docume
     assert (spoken[f"{1:032x}"] == REMOVED) is scrubbed and spoken[f"{2:032x}"] == "Something else."
     assert log.get(f"{1:032x}")["passages"][0]["document"] == "runbook-v1"   # the citation row stays
     h.close()
+
+
+def test_a_provider_at_its_tombstone_bound_fails_the_row_and_alerts_never_silently(tmp_path, caplog):
+    fake = PurgeFake()
+    h = PurgeHarness(tmp_path, fake)
+    h.withdrawn_doc("runbook-v1", body=BODY)
+    h.now[0] += 1
+    fake.tombstones.pop("runbook-v1")   # the provider never saw it: the purge needs a new tombstone
+    fake.max_tombstones = 0
+    with caplog.at_level(logging.ERROR, logger="synapse.knowledge.sync"):
+        request(h)
+    row = provider_row(h)
+    assert row.state == FAILED and row.code == "tombstone_limit" and "tombstone_limit" in caplog.text
+    h.close()
+    fake.close()

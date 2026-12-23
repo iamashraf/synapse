@@ -29,12 +29,23 @@ def _in_step(want: Want, held: RemoteDoc) -> bool:
     return held.content_sha256 == want.doc.content_sha256 and (held.record_sha256 in (None, want.doc.record_sha256))
 
 
+def _confirmed(edition: Want, remote: dict[str, RemoteDoc]) -> bool:
+    """The provider holds the edition in step, and says so by its record hash (a provider that omits the hash confirms nothing)."""
+    got = remote.get(edition.id)
+    return bool(got and edition.doc and got.record_sha256 == edition.doc.record_sha256 and _in_step(edition, got))
+
+
 def plan(wants: dict[str, Want], routed: set[str], remote: dict[str, RemoteDoc]) -> Plan:
     """wants: every wanted document; routed: the ids that belong on this provider; remote: its list, by id."""
     out = Plan(unknown=sum(1 for i in remote if i not in wants))
     for id, want in sorted(wants.items()):
         held = remote.get(id)
         if id not in routed:
+            if want.by_link:   # a link alone never withdraws where the old id is not routed; a live copy there is unrouted (no tombstone) once the edition is not routed here or is confirmed here
+                edition = wants.get(want.superseded_by or "")
+                if held and held.state in ("indexed", "pending", "failed") and not (edition and edition.id in routed and not _confirmed(edition, remote)):
+                    out.actions.append(Action(id, "unroute", None, "unrouted"))
+                continue
             if held and held.state in ("indexed", "pending", "failed"):   # a withdrawn document whose route moved is withdrawn at the old provider too
                 out.actions.append(Action(id, "delete", None, "not_withdrawn") if want.op == "delete" else Action(id, "unroute", None, "unrouted"))
             continue
@@ -63,5 +74,8 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
     edition = wants.get(want.superseded_by or "")
     if edition and edition.op == "put" and edition.id in routed and not (remote.get(edition.id) and _in_step(edition, remote[edition.id])):
         out.waiting.add(want.id)   # the edition's PUT withdraws this one in the same swap: a DELETE first would leave callers with neither
+        return
+    if want.by_link and not (edition and edition.op == "put" and edition.id in routed and _confirmed(edition, remote)):
+        out.conflicts[want.id] = "supersede_unconfirmed"   # the new edition is not confirmed here by its record hash: the old id stays, and a person is told
         return
     out.actions.append(Action(want.id, "delete", None, "missing" if held is None else "not_withdrawn"))

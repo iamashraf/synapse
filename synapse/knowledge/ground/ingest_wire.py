@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 STATES = frozenset({"pending", "indexed", "failed", "withdrawn", "unrouted"})
 HEX64 = re.compile(r"[0-9a-f]{64}")
+MAX_SUPERSEDES = 16   # DocumentPut.supersedes maxItems in contract v0.3; a provider may declare a lower limits.max_supersedes
 CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # a provider's error code is shown only when it has this shape
 
 

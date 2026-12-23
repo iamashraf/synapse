@@ -58,6 +58,8 @@ export const messages = {
         caps_unknown: 'the provider has not said yet what it accepts',
         overloaded: 'the provider is busy',
         unavailable: 'the provider is not available',
+        supersede_refused: 'the edition would withdraw an older document for good, and nobody has allowed that yet',
+        supersede_unconfirmed: 'the old document stays: its new edition is not confirmed at this provider',
         reply_mismatch: 'the provider\'s answer did not match what was sent',
       };
       return words[code] === undefined ? code : `${words[code]} (${code})`;

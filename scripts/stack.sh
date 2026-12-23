@@ -957,7 +957,7 @@ ensure_knowledge_citemind_tokens() {
 # fight over its record. Counts only. Idempotent: a second run sends nothing.
 ingest_bank() {
   case "$(service_line knowledge-1)" in running*) ;; *) return 0 ;; esac
-  command podman exec "$P-knowledge-1" python -m synapse.knowledge.sync.bank || echo "bank documents: not all reached a provider (counts above)" >&2
+  command podman exec ${KNOWLEDGE_SYNC_ALLOW_SUPERSEDE:+-e KNOWLEDGE_SYNC_ALLOW_SUPERSEDE="$KNOWLEDGE_SYNC_ALLOW_SUPERSEDE"} "$P-knowledge-1" python -m synapse.knowledge.sync.bank || echo "bank documents: not all reached a provider (counts above)" >&2
 }
 
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).

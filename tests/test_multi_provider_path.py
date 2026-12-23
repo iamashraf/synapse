@@ -12,7 +12,7 @@ from synapse.knowledge.ground import router as gr
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import DEFAULT_FILE, Route, load_grounding
 from synapse.knowledge.settings import RetrievalSettings
-from synapse.redteam.ground_fakes import CAPS, FakeProvider, Reply
+from synapse.redteam.ground_fakes import FakeProvider, Reply, body
 from tests.test_stack_ground import TEXT, base, mtls_overlay
 from tests.test_stack_studio import run as stack_run
 
@@ -74,13 +74,12 @@ def shipped_router(a: FakeProvider, b: FakeProvider) -> gr.GroundRouter:
 
 def test_citetrail_unavailable_falls_to_citemind_and_a_none_from_citetrail_is_final():
     a, b = FakeProvider(), FakeProvider()
-    b.caps = Reply(payload=CAPS | {"supports": {"low_confidence": True}})   # a citemind that declares its gate; with none declared its found is not used (test_ground_evidence)
+    b.reply = Reply(payload=body(low_confidence=False))   # citemind says so on every found; without the field its found is not used (test_ground_evidence)
     try:
         a.reply = Reply(503)
         out = asyncio.run(shipped_router(a, b).search(ASK, 6.3))
         assert (out.by, out.primary_error) == ("citemind", "http_503") and len(b.calls) == 1
         a2, b2 = FakeProvider(), FakeProvider()
-        b2.caps = b.caps
         a2.reply = Reply(payload={"status": "none", "evidence": [], "index_version": "v1", "provider": {"name": "fake", "version": "1"}})
         out = asyncio.run(shipped_router(a2, b2).search(ASK, 6.3))
         assert out.by == "citetrail" and out.result.passages == [] and b2.calls == []
@@ -180,7 +179,7 @@ def test_provider_search_tells_on_served_who_answered_and_the_hook_may_refuse_th
     from synapse.knowledge.ground.mapping import Unavailable
     from tests.test_eval_provider_search import count_words
     a, b = FakeProvider(), FakeProvider()
-    b.caps = Reply(payload=CAPS | {"supports": {"low_confidence": True}})   # the fallback declares its gate, else its found is not used
+    b.reply = Reply(payload=body(low_confidence=False))   # the fallback says it is confident, else its found is not used
     try:
         a.reply = Reply(503)
         r = gr.from_file(two_providers(tmp_path, a, b), {})

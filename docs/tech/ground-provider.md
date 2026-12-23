@@ -72,7 +72,7 @@ A route is a knowledge type. One route picks both the providers a document is se
 A provider with `judges = false` is held to three more rules:
 
 - Its none is unavailable (`none_unjudged`) and is not cached, so the fallback is asked. With no other provider in the route it is a none as before, still not cached. If it is the last of several, the search is unavailable: only a provider that judges can end in the refusal line.
-- A found with `low_confidence` or `degraded` is unavailable (`low_unjudged`), not used and not cached. So is every found from a provider whose capabilities do not declare `supports.low_confidence = true`: silence is not confidence. citemind and citesearch v0.2 declare nothing, so today their found is never used unaided and the fallback is asked. A provider on a route has `speaks = true` already, so the declaration is the one thing left to change.
+- A found is used only when the reply itself carries a boolean `low_confidence` that is `false`. A found with `low_confidence` true or `degraded` true is unavailable (`low_unjudged`), not used and not cached. So is a found with the field absent, null or not a boolean: silence is not confidence. The rule is per reply, with no capability flag. citemind sends the field on every found. citesearch v0.2 sends none, so its found stays unused and the fallback is asked until it does.
 - On a route with `tags`, an item whose document has none of the route's tags is dropped. The host's own record of the document decides, not the tags the provider sends. Nothing left is unavailable: `out_of_scope`, or `document_unavailable` when the host cannot read the documents. This rule holds in every `verify_evidence` mode, `off` too, and fails closed with no lookup wired. A route with no tags has no tag rule; the routed check above covers its scope.
 
 **Search record.** `route` (the matched route's name, or `-`) is in the search log line, the span attribute `synapse.knowledge.route` and the `/search` reply, with `provider` and `route_why`: `tags`, `scope`, `default`, or `fallback:<code>` when the primary failed with that code. The log line also has `route_why` and `verify`. The span adds `synapse.knowledge.route_why`, `.provider_ms`, `.breaker` (closed, open or half_open) and `.verify` (ok, mismatch, dropped, cached, off, or `-`). The answer record keeps `provider`, `route` and `route_why`, and the console's answer detail shows them. `/healthz` reports `mode`. Metrics are in [observability](../ops/observability.md).
@@ -98,7 +98,7 @@ It is a **test config, not for production.** citemind and citesearch have `speak
 - Run the red team probes (planted document, injection, off topic) against each provider alone. A near-miss from a score gate is a confident, cited, wrong answer, and only the evidence check and the reply check stand in the way.
 - Keep `verify_evidence = "enforce"` (set `log` only to measure the pass rate).
 - Seed citemind from the sync (see "Enable the citemind fallback") and citesearch by hand from the `fees` documents. citesearch is read only here (v0.2 has no ingest).
-- The providers must declare `supports.low_confidence = true`. Until they do, the rule above sends every question to citetrail after the primary's round trip, so the file measures the cost of asking first and shows no answer from either.
+- Each found must carry `low_confidence = false`. citemind does. citesearch v0.2 sends no field, so its questions go to citetrail after the primary's round trip until it does, and the file measures the cost of asking first for fees.
 
 Run it:
 

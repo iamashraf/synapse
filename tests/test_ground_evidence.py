@@ -27,16 +27,21 @@ def item(text: str, doc: str = "fees", n: int = 1) -> dict:
             "superseded_by": None, "sha256": hashlib.sha256(t.encode()).hexdigest(), "heading_path": "Fees", "tags": ["fees"]}
 
 
+ABSENT = object()   # a reply that carries no low_confidence field at all (citesearch v0.2)
+
+
 def answer(*items, status="found", **flags) -> dict:
+    """A found reply carries low_confidence false unless told otherwise (as citemind sends it); low_confidence=ABSENT leaves the field out."""
+    flags = ({"low_confidence": False} if status == "found" else {}) | flags
+    flags = {k: v for k, v in flags.items() if v is not ABSENT}
     return {"status": status, "evidence": list(items) if status == "found" else [], "index_version": "v1", "provider": {"name": "x", "version": "1"}, **flags}
 
 
-def provider(name: str, body: dict, judges: bool = True, gate: bool = True) -> gr.RemoteProvider:
-    """gate: whether its capabilities advertise a confidence gate (supports.low_confidence); citemind and citesearch v0.2 do not."""
+def provider(name: str, body: dict, judges: bool = True) -> gr.RemoteProvider:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/capabilities":
             return httpx.Response(200, json={"contract": "0.1.0", "provider": {"name": name, "version": "1"}, "provenance": "quotable", "tags": ["fees"],
-                                             "limits": {"max_query_chars": 300}, "supports": {"low_confidence": gate}})
+                                             "limits": {"max_query_chars": 300}})
         handler.calls += 1
         return httpx.Response(200, json=body)
     handler.calls = 0
@@ -244,25 +249,24 @@ def test_an_unjudged_confident_found_is_served():
     assert ids(search(router(provider("a", answer(item("The end.")), judges=False)))) == ["a:fees#1"]
 
 
-def test_an_unjudged_provider_with_no_advertised_gate_is_low_so_its_found_is_not_used_unaided():
-    """citesearch v0.2 sends no low_confidence and declares no gate: silence is not confidence."""
-    a, b = provider("a", answer(item("The end.")), judges=False, gate=False), provider("b", answer(item("The end.", n=2)))
+@pytest.mark.parametrize("flags", [{"low_confidence": ABSENT}, {"low_confidence": ABSENT, "degraded": False}])
+def test_an_unjudged_found_that_carries_no_low_confidence_field_is_low_so_the_fallback_is_asked(flags):
+    """citesearch v0.2 sends none: silence is not confidence, per reply."""
+    a, b = provider("a", answer(item("The end."), **flags), judges=False), provider("b", answer(item("The end.", n=2)))
     r = router(a, b)
     served = search(r)
     assert (served.by, served.primary_error, ids(served)) == ("b", "low_unjudged", ["b:fees#2"])
     assert not any(k[0] == "a" for k in r._cache)
     with pytest.raises(Unavailable, match="low_unjudged"):
-        search(router(provider("a", answer(item("The end.")), judges=False, gate=False)))
+        search(router(provider("a", answer(item("The end."), **flags), judges=False)))
 
 
-def test_the_advertised_gate_must_be_the_boolean_true():
-    for bad in ("true", 1, None):
-        with pytest.raises(Unavailable, match="low_unjudged"):
-            search(router(provider("a", answer(item("The end.")), judges=False, gate=bad)))
+def test_an_unjudged_found_that_says_low_confidence_false_is_used():
+    assert ids(search(router(provider("a", answer(item("The end."), low_confidence=False), judges=False)))) == ["a:fees#1"]
 
 
-def test_a_judging_provider_needs_no_advertised_gate():
-    assert ids(search(router(provider("a", answer(item("The end.")), judges=True, gate=False)))) == ["a:fees#1"]
+def test_a_judging_provider_needs_no_low_confidence_field():
+    assert ids(search(router(provider("a", answer(item("The end."), low_confidence=ABSENT), judges=True)))) == ["a:fees#1"]
 
 
 def test_evidence_of_a_document_with_none_of_the_routes_tags_is_dropped_for_an_unjudged_provider():

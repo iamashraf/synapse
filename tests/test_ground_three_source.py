@@ -12,7 +12,7 @@ from synapse.knowledge.ground.config import (
 )
 from synapse.knowledge.ground.router import SEARCH_BUDGET_S, from_file
 from synapse.knowledge.settings import RetrievalSettings
-from tests.test_ground_evidence import answer, docs, item, provider
+from tests.test_ground_evidence import ABSENT, answer, docs, item, provider
 
 FILES = [DEFAULT_FILE.with_name("grounding.three-source.toml"), DEFAULT_FILE.with_name("grounding.three-source.host.toml")]
 TEXT = "The end."
@@ -38,7 +38,7 @@ def test_it_names_the_three_providers_with_their_roles_and_is_marked_a_test_conf
 @pytest.mark.parametrize("f", FILES)
 def test_the_file_says_it_is_a_test_config_and_what_speaks_true_needs(f):
     head = f.read_text().split("[providers", 1)[0]
-    assert "TEST" in head and "not for production" in head and "red team" in head.lower() and "supports.low_confidence" in head
+    assert "TEST" in head and "not for production" in head and "red team" in head.lower() and "low_confidence" in head
 
 
 def test_the_host_file_is_the_container_file_reached_directly():
@@ -66,12 +66,12 @@ def test_the_start_check_builds_the_router_from_the_file(f, tmp_path):
     assert set(r.providers) == {"citetrail", "citemind", "citesearch"}
 
 
-def routed(cfg, gates=(True, True), bodies=None):
-    """The file's routes over three scripted providers. gates: whether citemind and citesearch advertise a confidence gate."""
+def routed(cfg, bodies=None):
+    """The file's routes over three scripted providers; a found says low_confidence false unless a body says otherwise."""
     found = lambda doc: answer(item(TEXT, doc=doc))
     b = {"citetrail": found("any"), "citemind": found("svc"), "citesearch": found("fee")} | (bodies or {})
-    ps = {"citetrail": provider("citetrail", b["citetrail"], True), "citemind": provider("citemind", b["citemind"], False, gates[0]),
-          "citesearch": provider("citesearch", b["citesearch"], False, gates[1])}
+    ps = {"citetrail": provider("citetrail", b["citetrail"], True), "citemind": provider("citemind", b["citemind"], False),
+          "citesearch": provider("citesearch", b["citesearch"], False)}
     r = gr.GroundRouter(ps, cfg.route, verify="enforce")
     r.approved = docs(svc=(TEXT, ["service"]), fee=(TEXT, ["fees"]), any=(TEXT, ["service", "fees", "cards"]))
     return r
@@ -82,7 +82,7 @@ def test_a_question_takes_the_route_its_tags_name_and_an_untyped_or_mixed_one_th
     assert routed(cfg).route_name(ask(tag)) == want
 
 
-def test_guides_go_to_citemind_and_fees_to_citesearch_when_each_declares_its_gate(cfg):
+def test_guides_go_to_citemind_and_fees_to_citesearch_when_each_says_low_confidence_false(cfg):
     r = routed(cfg)
     assert asyncio.run(r.search(ask("service"), 6.3)).by == "citemind"
     assert asyncio.run(r.search(ask("fees", "what does a wire cost"), 6.3)).by == "citesearch"
@@ -97,7 +97,8 @@ def test_each_fallback_is_asked_in_order_when_the_primary_is_down_or_has_no_answ
     assert (served.by, served.primary_error) == ("citetrail", "none_unjudged")
 
 
-def test_a_gate_it_does_not_declare_sends_every_question_to_citetrail_today(cfg):
-    """Neither citemind nor citesearch v0.2 declares supports.low_confidence, so their found is never used unaided (the 2a review's M4)."""
-    r = routed(cfg, gates=(False, False))
+def test_a_found_with_no_low_confidence_field_sends_the_question_to_citetrail(cfg):
+    """citesearch v0.2 sends the field on no reply, so its found is not used unaided (the 2a review's M4, per reply)."""
+    silent = lambda doc: answer(item(TEXT, doc=doc), low_confidence=ABSENT)
+    r = routed(cfg, bodies={"citemind": silent("svc"), "citesearch": silent("fee")})
     assert [asyncio.run(r.search(ask(t, q), 6.3)).primary_error for t, q in (("service", "reset login"), ("fees", "wire cost"))] == ["low_unjudged"] * 2

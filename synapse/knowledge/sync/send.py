@@ -7,7 +7,7 @@ import random
 import time
 
 from synapse.knowledge.ground.ingest_client import IngestError
-from synapse.knowledge.ground.ingest_wire import RemoteDoc
+from synapse.knowledge.ground.ingest_wire import MAX_SUPERSEDES, RemoteDoc
 from synapse.knowledge.ground.router import RemoteProvider
 from synapse.knowledge.sync.desired import Want
 from synapse.knowledge.sync.outbox import FAILED, PENDING_CODE, TIMEOUT_CODE, Outbox
@@ -61,7 +61,15 @@ class Sender:
             self._alerted.discard(p.name)
         return state
 
+    def _supersedes_limit(self, p: RemoteProvider) -> int:
+        limits = p.caps.get("limits")
+        top = limits.get("max_supersedes") if isinstance(limits, dict) else None
+        return top if type(top) is int and 0 < top < MAX_SUPERSEDES else MAX_SUPERSEDES
+
     def _put(self, p: RemoteProvider, want: Want, revision: int | None, before: str, resolved: bool = False) -> str:
+        if len(want.doc.supersedes) > self._supersedes_limit(p):   # the provider would answer 422 on every pass: said once, here, before anything is sent
+            log.error("document.sync provider=%s id=%s edition replaces %d ids, over the limit of %d: nothing sent", p.name, want.id, len(want.doc.supersedes), self._supersedes_limit(p))
+            return self._document_failed(p, want, "too_many_supersedes", before)
         try:
             res = p.ingest.put(want.doc, revision=revision)
         except IngestError as e:

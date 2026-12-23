@@ -35,6 +35,7 @@ MIN_LIST_PAGES = 100
 EVENT_RETENTION_DAYS = 30   # how long an acknowledged sync event is kept; the console has its own audit row by then
 EVENT_RETENTION_BOUNDS = (1, 3650)
 MASS_UNROUTE_MIN, MASS_UNROUTE_FRACTION = 5, 0.25   # a full pass that would unroute at least this many documents, and more than this share of what the provider holds, is refused
+ALLOW_SUPERSEDE = "KNOWLEDGE_SYNC_ALLOW_SUPERSEDE"   # set to 1 for one run to let an edition withdraw documents a front-matter link names: a tombstone is final
 ALLOW_MASS_UNROUTE = "KNOWLEDGE_SYNC_ALLOW_MASS_UNROUTE"   # set to 1 to let one through, for a route change that is meant
 
 
@@ -116,6 +117,11 @@ class SyncEngine:
         log.error("document.sync provider=%s result=mass_unroute_refused unroutes=%d held=%d: nothing deleted; check the routes, or set %s=1 to allow it", p.name, n, held, ALLOW_MASS_UNROUTE)
         return True
 
+    def unreviewed_withdrawals(self, want: Want, remote: dict) -> list[str]:
+        """The ids this put would withdraw because of a front-matter link, that the provider does not hold withdrawn yet. A tombstone is final, so a run
+        sends such a put only when ALLOW_SUPERSEDE is 1: the dry run listed the ids, and the person running it has looked."""
+        return [] if os.environ.get(ALLOW_SUPERSEDE) == "1" else [i for i in want.front if not (i in remote and remote[i].state == "withdrawn")]
+
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
         pl = plan(wants, mine, remote)
@@ -138,6 +144,9 @@ class SyncEngine:
             want = wants[a.id]
             if self._stale(a.id, epoch):
                 continue   # a commit changed this document since the snapshot: the next pass plans it again
+            if a.op == "put" and (ids := self.unreviewed_withdrawals(want, remote)):
+                log.error("document.sync provider=%s id=%s result=supersede_refused ids=%s: nothing sent; check the front-matter links, or set %s=1 for this run", p.name, a.id, ",".join(ids), ALLOW_SUPERSEDE)
+                continue
             if a.op != "unroute":
                 if not self._note(p, want, epoch):
                     continue

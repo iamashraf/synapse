@@ -105,7 +105,7 @@ def test_a_draft_is_built_without_an_approver_for_the_dry_run(store):
 
 
 def test_a_bank_edition_carries_the_ids_that_name_it_and_the_old_one_is_a_delete_never_a_put(store):
-    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    _dated(store.bank, "fees-2025", "2025-01-01", by="fees")
     put(store.bank, "fees")
     first = desired_state(store, include_bank=True)
     assert first["fees"].op == "put" and first["fees"].doc.supersedes == ("fees-2025",)
@@ -126,8 +126,34 @@ def test_the_bank_editions_do_not_exist_for_the_service_that_does_not_sync_the_b
 
 
 def test_front_matter_and_a_withdrawal_sidecar_name_the_replaced_ids_together(store):
-    put(store.bank, "fees-2025", extra="superseded_by: fees\n")
+    _dated(store.approved, "fees-2025", "2025-01-01", by="fees")
     put(store.approved, "fees")
     withdraw(store, "fees-2024", edition="fees")
     w = desired_state(store, include_bank=True)
     assert w["fees"].doc.supersedes == ("fees-2024", "fees-2025")
+
+
+def _dated(folder, id, date, by=None):
+    (folder / f"{id}.md").write_text(FM.format(aud="public", by="gov-team", extra=f"superseded_by: {by}\n" if by else "", title="Fees").replace("2026-01-01", date), encoding="utf-8")
+
+
+def test_a_cycle_a_late_link_and_a_cross_folder_link_are_problems_and_every_document_stays_a_put(store):
+    from synapse.knowledge.sync.desired import desired_editions
+    _dated(store.bank, "a", "2026-01-01", by="b")
+    _dated(store.bank, "b", "2026-02-01", by="a")
+    _dated(store.bank, "typo", "2026-01-01", by="older")
+    _dated(store.bank, "older", "2025-01-01")
+    _dated(store.bank, "bank-old", "2025-01-01", by="upload")
+    _dated(store.approved, "upload", "2026-01-01")
+    wants, problems = desired_editions(store, include_bank=True)
+    assert problems == {"a": "edition_cycle", "b": "edition_cycle", "typo": "edition_not_newer", "bank-old": "edition_cross_root"}
+    assert {w.op for w in wants.values()} == {"put"} and all(w.doc.supersedes == () for w in wants.values())
+
+
+def test_a_chain_is_followed_to_its_final_edition(store):
+    _dated(store.bank, "a", "2024-01-01", by="b")
+    _dated(store.bank, "b", "2025-01-01", by="c")
+    _dated(store.bank, "c", "2026-01-01")
+    w = desired_state(store, include_bank=True)
+    assert w["c"].doc.supersedes == ("a", "b") and w["c"].front == ("a", "b")
+    assert (w["a"].op, w["a"].superseded_by, w["b"].superseded_by) == ("delete", "c", "c")

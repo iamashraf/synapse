@@ -7,6 +7,7 @@ from ingest_harness import FM, Harness
 
 from synapse.knowledge.ground.config import Route
 from synapse.knowledge.sync.bank import ingest_bank, main
+from synapse.knowledge.sync.engine import ALLOW_SUPERSEDE
 
 
 @pytest.fixture
@@ -81,18 +82,23 @@ def test_the_command_exits_nonzero_when_something_is_left_and_prints_counts_only
     assert "p0" in out and "failed" in out and "twelve pounds" not in out
 
 
+@pytest.fixture
+def allow(monkeypatch):
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+
+
 def _edition(h):
-    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="superseded_by: card-fees\n", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+    (h.store.bank / "card-fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="superseded_by: card-fees\n", t="Card fees 2025", b="The fee was ten pounds."), encoding="utf-8")
 
 
 def _put_bodies(fake):
     return [(c[1], json.loads(c[3])) for c in fake.calls("PUT") if "dry_run" not in c[1]]
 
 
-def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_one_put(h, fake):
+def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_one_put(h, fake, allow):
     _edition(h)
     first = ingest_bank(h.store, h.router, h.outbox)
-    assert first == {"p0": {"wanted": 2, "synced": 2, "pending": 0, "failed": 0}}
+    assert first == {"p0": {"wanted": 2, "synced": 2, "pending": 0, "failed": 0, "withdraws": 1}}
     assert set(fake.docs) == {"card-fees", "wire-fees"} and "card-fees-2025" in fake.tombstones
     sent = _put_bodies(fake)
     assert not any(path.endswith("/card-fees-2025") for path, _ in sent) and len(sent) == 2
@@ -101,7 +107,7 @@ def test_a_superseded_edition_is_never_put_and_its_new_edition_withdraws_it_in_o
     assert fake.calls("DELETE") == []
 
 
-def test_a_second_run_sends_nothing_and_the_old_edition_is_not_a_conflict(h, fake):
+def test_a_second_run_sends_nothing_and_the_old_edition_is_not_a_conflict(h, fake, allow):
     _edition(h)
     ingest_bank(h.store, h.router, h.outbox)
     before = len(fake.log)
@@ -109,12 +115,12 @@ def test_a_second_run_sends_nothing_and_the_old_edition_is_not_a_conflict(h, fak
     assert [c for c in fake.log[before:] if c[0] in ("PUT", "DELETE")] == []
 
 
-def test_a_provider_that_holds_both_editions_live_is_repaired_by_one_revised_put(h, fake):
+def test_a_provider_that_holds_both_editions_live_is_repaired_by_one_revised_put(h, fake, allow):
     ingest_bank(h.store, h.router, h.outbox)
-    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+    (h.store.bank / "card-fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="", t="Card fees 2025", b="The fee was ten pounds."), encoding="utf-8")
     ingest_bank(h.store, h.router, h.outbox)
     assert set(fake.docs) == {"card-fees", "wire-fees", "card-fees-2025"}   # the state the old bug left behind
-    (h.store.bank / "card-fees-2025.md").write_text(FM.format(aud="public", extra="superseded_by: card-fees\n", title="Card fees 2025", body="The fee was ten pounds."), encoding="utf-8")
+    (h.store.bank / "card-fees-2025.md").write_text(DOC.format(d="2025-01-01", extra="superseded_by: card-fees\n", t="Card fees 2025", b="The fee was ten pounds."), encoding="utf-8")
     n = len(fake.calls("PUT"))
     out = ingest_bank(h.store, h.router, h.outbox)
     assert out["p0"]["failed"] == 0 and set(fake.docs) == {"card-fees", "wire-fees"} and "card-fees-2025" in fake.tombstones
@@ -125,5 +131,103 @@ def test_a_provider_that_holds_both_editions_live_is_repaired_by_one_revised_put
 def test_a_dry_run_counts_the_new_edition_and_not_the_superseded_one(h, fake):
     _edition(h)
     out = ingest_bank(h.store, h.router, h.outbox, dry_run=True)
-    assert out == {"p0": {"wanted": 2, "synced": 0, "pending": 2, "failed": 0, "unrouted": 0}}
+    assert out == {"p0": {"wanted": 2, "synced": 0, "pending": 2, "failed": 0, "unrouted": 0, "withdraws": 1}}
     assert fake.docs == {} and fake.calls("PUT") == []
+
+
+DOC = "---\naudience: public\napproved_by: gov-team\neffective_date: {d}\n{extra}---\n# {t}\n\n{b}\n"
+
+
+def _bank(h, id, d, by=None, body="A fee."):
+    (h.store.bank / f"{id}.md").write_text(DOC.format(d=d, extra=f"superseded_by: {by}\n" if by else "", t=id, b=body), encoding="utf-8")
+
+
+@pytest.fixture
+def run(h, monkeypatch, capsys):
+    monkeypatch.setattr("synapse.knowledge.sync.bank.open_all", lambda: (h.start(), (h.store, h.router, h.outbox))[1])
+    return lambda *a: (main(list(a)), capsys.readouterr().out)[0:2]
+
+
+def _clean(h):
+    for p in h.store.bank.glob("*.md"):
+        p.unlink()
+
+
+def test_two_files_naming_each_other_are_an_error_nothing_is_tombstoned_and_the_exit_is_not_zero(h, fake, run, allow):
+    _clean(h)
+    _bank(h, "fees-a", "2026-01-01", by="fees-b")
+    _bank(h, "fees-b", "2026-02-01", by="fees-a")
+    code, out = run()
+    assert code != 0 and set(fake.docs) == {"fees-a", "fees-b"} and fake.tombstones == {} and fake.calls("DELETE") == []
+    assert "edition_cycle" in out and "fees-a" in out
+
+
+def test_a_chain_is_one_put_of_the_final_edition_that_lists_every_replaced_id(h, fake, allow):
+    _clean(h)
+    _bank(h, "fees-a", "2024-01-01", by="fees-b")
+    _bank(h, "fees-b", "2025-01-01", by="fees-c")
+    _bank(h, "fees-c", "2026-01-01")
+    out = ingest_bank(h.store, h.router, h.outbox)
+    assert out["p0"]["failed"] == 0 and set(fake.docs) == {"fees-c"} and set(fake.tombstones) == {"fees-a", "fees-b"}
+    sent = _put_bodies(fake)
+    assert [p for p, _ in sent] == ["/v1/documents/fees-c"] and sent[0][1]["supersedes"] == ["fees-a", "fees-b"] and fake.calls("DELETE") == []
+
+
+def test_a_link_to_an_edition_that_is_not_later_is_an_error_and_tombstones_nothing(h, fake, run, allow):
+    _clean(h)
+    _bank(h, "fees", "2026-01-01", by="fees-2025")   # a typo: the current document names the old one
+    _bank(h, "fees-2025", "2025-01-01")
+    code, out = run()
+    assert code != 0 and set(fake.docs) == {"fees", "fees-2025"} and fake.tombstones == {} and "edition_not_newer" in out
+
+
+def test_the_dry_run_and_the_counts_list_the_ids_that_will_be_tombstoned(h, fake, run):
+    _edition(h)
+    out = run("--dry-run")[1]
+    assert "withdraws=1 card-fees-2025" in out and fake.tombstones == {} and fake.calls("PUT") == []
+
+
+def test_a_tombstone_of_an_id_nobody_reviewed_is_refused_unless_this_run_allows_it(h, fake, run, monkeypatch):
+    _edition(h)
+    code, out = run()
+    assert code != 0 and "card-fees-2025" in out and "card-fees" not in fake.docs and fake.tombstones == {}
+    assert not [c for c in fake.calls("PUT") if c[1].endswith("/card-fees")]
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+    assert run()[0] == 0 and "card-fees-2025" in fake.tombstones
+    monkeypatch.delenv(ALLOW_SUPERSEDE)
+    assert run()[0] == 0   # already withdrawn at the provider: nothing left to review
+
+
+def test_more_replaced_ids_than_the_provider_takes_fail_before_any_put(h, fake, allow):
+    _clean(h)
+    _bank(h, "fees", "2026-01-01")
+    for i in range(17):
+        _bank(h, f"fees-old{i:02d}", "2025-01-01", by="fees")
+    out = ingest_bank(h.store, h.router, h.outbox)
+    assert out["p0"]["failed"] == 1 and not [c for c in fake.calls("PUT") if c[1].endswith("/fees")] and fake.tombstones == {}
+
+
+def test_the_providers_own_supersedes_limit_is_the_one_that_counts(tmp_path, allow):
+    f = IngestFake(caps={"limits": {**IngestFake().caps["limits"], "max_supersedes": 1}})
+    x = Harness(tmp_path, f)
+    try:
+        _bank(x, "fees", "2026-01-01")
+        _bank(x, "fees-a", "2025-01-01", by="fees")
+        _bank(x, "fees-b", "2025-01-01", by="fees")
+        assert ingest_bank(x.store, x.router, x.outbox)["p0"]["failed"] == 1 and f.tombstones == {}
+    finally:
+        x.close()
+        f.close()
+
+
+def test_a_bank_file_naming_an_approved_upload_is_refused_and_nothing_flips_between_the_two_writers(h, fake, run, allow):
+    _clean(h)
+    h.approve("up-fees")
+    _bank(h, "old-fees", "2025-01-01", by="up-fees")
+    code, out = run()
+    assert code != 0 and "edition_cross_root" in out
+    for _ in range(2):
+        run()
+        h.start()
+        h.tick()
+    assert [c[1] for c in fake.calls("PUT") if "dry_run" not in c[1]].count("/v1/documents/up-fees") == 1 and fake.tombstones == {}

@@ -108,7 +108,8 @@ def add_answer_routes(app: FastAPI, answer_log: AnswerLog, callstate: CallStateC
             return JSONResponse({"detail": "not found"}, status_code=404)
         view = answer_view(row, True)
         gone = purged_at() if purged_at else {}
-        return view | {"passages": [p | {"purged_at": gone[p["document"]]} if p["document"] in gone else p for p in view["passages"]]}
+        keyed = [(p, gone.get(r.get("doc_id", r.get("document")))) for p, r in zip(view["passages"], row["passages"], strict=True)]   # by id: the title is not one
+        return view | {"passages": [p | {"purged_at": at} if at else p for p, at in keyed]}
 
     @app.post("/answers/{answer_id}/review")
     def review_answer(answer_id: str, body: ReviewBody):

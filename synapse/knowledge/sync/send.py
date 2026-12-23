@@ -26,12 +26,18 @@ RETRY_DOCUMENT_S = 3600.0   # a refused document is tried again in an hour, in c
 CREDENTIAL_PAUSE_S = 60.0   # a 401 or 403 pauses the provider's writes this long (one alert per episode), then one probe goes through
 PENDING_MAX_S = 900.0   # an async provider that has not finished a record in this long has failed it
 HASH_SHOWN = 16
+CONFLICTS = frozenset({"withdrawn", "purged"})   # a document refused because its id is dead at the provider: a person decides
+
+
+def backoff(attempts: int, rng: random.Random, retry_after_s: float = 0.0) -> float:
+    """The wait before the next try: the provider's Retry-After at least, else 2^attempts seconds to a cap, with jitter."""
+    return max(retry_after_s, min(BACKOFF_CAP_S, 2.0 ** attempts) * rng.uniform(1.0, 1.25))
 
 
 class Sender:
     def __init__(self, outbox: Outbox, clock=time.time, rng: random.Random | None = None):
         self.outbox, self.clock = outbox, clock
-        self.rng = rng or random.Random()   # noqa: S311  # backoff jitter, not a secret
+        self.rng = rng or random.Random()   # nosec B311 - backoff jitter, not a secret
         self._alerted: set[str] = set()   # providers whose credential fault was already reported
 
     def _line(self, p: RemoteProvider, want: Want, op: str, result: str, code: str = "-", before: str = "-", after: str = "-") -> None:
@@ -39,7 +45,7 @@ class Sender:
                  (want.fingerprint or "-")[:HASH_SHOWN], result, code, before, after)
 
     def backoff(self, attempts: int, retry_after_s: float = 0.0) -> float:
-        return max(retry_after_s, min(BACKOFF_CAP_S, 2.0 ** attempts) * self.rng.uniform(1.0, 1.25))
+        return backoff(attempts, self.rng, retry_after_s)
 
     def fault(self, p: RemoteProvider, e: IngestError) -> None:
         """What a failed write call means for the provider as a whole: credentials pause its writes and are reported once; the rest feed its write breaker."""
@@ -119,7 +125,14 @@ class Sender:
 
     def _resolve(self, p: RemoteProvider, want: Want, e: IngestError, before: str) -> str:
         """A 409: read the document back and compare."""
-        held = p.ingest.get(want.id)
+        try:
+            held = p.ingest.get(want.id)
+        except IngestError as g:
+            if g.code != "purged":
+                raise
+            self.outbox.failed(want.id, p.name, "put", want.fingerprint, "purged", self.clock() + RETRY_DOCUMENT_S, conflict=True)   # a purged id is never sent again: a person gives the edition a new id
+            self._line(p, want, "put", "conflict", "purged", before)
+            return "conflict"
         if held is None:
             return self._document_failed(p, want, e.code, before)
         if held.state == "withdrawn":
@@ -169,9 +182,9 @@ class Sender:
             self._line(p, want, action.op, "retry", e.code, before)
             return "pending"
         if e.kind == "document" and action.op != "unroute":
-            self.outbox.failed(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code == "withdrawn")
-            self._line(p, want, action.op, "conflict" if e.code == "withdrawn" else "failed", e.code, before)
-            return "conflict" if e.code == "withdrawn" else "failed"
+            self.outbox.failed(want.id, p.name, want.op, want.fingerprint, e.code, self.clock() + RETRY_DOCUMENT_S, conflict=e.code in CONFLICTS)
+            self._line(p, want, action.op, "conflict" if e.code in CONFLICTS else "failed", e.code, before)
+            return "conflict" if e.code in CONFLICTS else "failed"
         row = self.outbox.get(want.id, p.name)
         self.fault(p, e)
         if action.op != "unroute":   # an unroute leaves no record: the next tick plans it again

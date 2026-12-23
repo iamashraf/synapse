@@ -176,7 +176,7 @@ class Recording:
         self._open = {
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
             "question": question,
-            "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} for p in shown],
+            "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} | ({"doc_id": p["doc_id"]} if "doc_id" in p else {}) for p in shown],   # the id a purge is keyed on; the title is not one
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,

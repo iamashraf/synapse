@@ -13,9 +13,10 @@ from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.ingest_client import IngestError
 from synapse.knowledge.ground.router import GroundRouter, from_file
 from synapse.knowledge.sync.desired import desired_editions
-from synapse.knowledge.sync.engine import ALLOW_SUPERSEDE, SyncEngine
+from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.sync.outbox import CONFLICT, FAILED, SYNCED, Outbox
 from synapse.knowledge.sync.plan import plan
+from synapse.knowledge.sync.reconcile import ALLOW_SUPERSEDE
 from synapse.providers.secrets import ConfigError
 
 

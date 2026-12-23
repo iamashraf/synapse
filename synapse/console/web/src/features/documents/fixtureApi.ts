@@ -5,7 +5,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused';
+type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused' | 'purgeMoving';
 /** Every purge POST body the fixtures received, in order. */
 export const purgeCalls: { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string }[] = [];
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
@@ -26,6 +26,8 @@ const seed = (): Doc[] => [
   base('loan-rates-2025', { title: 'Loan rates 2025', builtin: false, approved_by: 'ari', tags: ['lending'], effective_date: '2025-04-01', sync: { state: 'synced', providers: [{ provider: 'default', state: 'synced', index_version: 'v1' }] } }),
 ];
 let docs = seed();
+/** Test hook: the document reads as withdrawn and replaced by `by`, the way a retained old edition does. */
+export const supersedeInFixtures = (id: string, by: string): void => { Object.assign(find(id), { status: 'withdrawn', superseded_by: by, withdrawn_by: 'ari', withdrawn_at: '2026-11-25T10:00:00Z', sync: synced() }); };
 export const resetDocumentsFixtures = (): void => { fixtureControl.scenario = 'ok'; fixtureControl.writes = 0; purgeCalls.length = 0; docs = seed(); };
 
 async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown> {
@@ -49,7 +51,9 @@ const find = (id: string | undefined): Doc => {
 
 const purged = (d: Doc, requestId: string, reason: string, manual: string[] = []) => ({
   id: d.id, purged: true, purge_request_id: requestId, reason, purged_at: d.purged_at, manual,
-  providers: [{ provider: 'default', state: 'complete', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27' }],
+  providers: [fixtureControl.scenario === 'purgeMoving'
+    ? { provider: 'default', state: 'verified', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27', overdue: true }
+    : { provider: 'default', state: 'complete', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27', overdue: false }],
 });
 
 /** Every wire answer the fixtures can give, for the masking test. */
@@ -118,9 +122,9 @@ export const documentsLayer = routeLayer([
     const { scenario } = fixtureControl;
     const manual = scenario === 'purgeManual' ? ['citetrail'] : [];
     if (body.dry_run === true) {
-      return { id: d.id, ready: scenario !== 'purgeNotReady', manual, host: { files: 1, answers: 2, scrubbed_answers: 2 }, providers: [{
-        provider: 'default', state: 'held', purge_complete_days: 30, artifacts: [{ store: 'documents', count: 1 }, { store: 'passages', count: 4 }], editions: ['v1', 'v2'], caches: [{ store: 'answers', count: 3 }], backup_retention_days: 35,
-        ...(scenario === 'purgeNotReady' ? { error: 'The provider did not answer.' } : {}),
+      return { id: d.id, ready: scenario !== 'purgeNotReady', manual, host: { files: 1, answers: 2, scrubbed_answers: body.reason === 'erasure' }, providers: [{
+        provider: 'default', state: 'pending', purge_complete_days: 35, artifacts: [{ store: 'documents', count: 1 }, { store: 'passages', count: 4 }], editions: ['v1', 'v2'], caches: [{ store: 'answers', count: 3 }], backup_retention_days: 35,
+        ...(scenario === 'purgeNotReady' ? { error: 'timeout' } : {}),
       }] };
     }
     if (scenario === 'purgeRefused' || d.status !== 'withdrawn' || body.confirm_id !== d.id) throw new ApiError('http', 'Purge refused: this document is under legal hold.', 409, 'purge_refused', undefined, undefined, 'Purge refused: this document is under legal hold.');

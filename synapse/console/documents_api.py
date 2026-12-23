@@ -266,5 +266,5 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         await audit_off(ctx, who.user.staff_id, "document.reject", res, "success", "rejected")
         return {"rejected": True}
 
-    add_purge_routes(r, call=call, parse=parse, limiter=limiter, check_id=check_id)
+    add_purge_routes(r, call=call, up=up, done=done, fail_reason=fail_reason, limiter=limiter, check_id=check_id)
     return r

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from synapse.knowledge.sync.purge import PurgeEngine, PurgeRefused
 
@@ -15,11 +15,18 @@ NOT_FOUND, UNREACHABLE = "not_found", "provider_unreachable"
 
 class PurgeBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    purge_request_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+    purge_request_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")] | None = None
     reason: Literal["retention", "erasure", "legal", "mistake"]
     dry_run: bool = False
-    audit_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-    approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+    audit_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+    approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")] | None = None
+
+    @model_validator(mode="after")
+    def _real_purge_is_approved(self):
+        """A dry run changes nothing and needs no approval; a real purge names its request, its audit row and the person who approved it."""
+        if not self.dry_run and None in (self.purge_request_id, self.audit_id, self.approved_by):
+            raise ValueError("a purge needs purge_request_id, audit_id and approved_by")
+        return self
 
 
 def add_purge_routes(app: FastAPI, purge: PurgeEngine) -> None:

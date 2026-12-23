@@ -8,9 +8,10 @@ from purge_harness import PurgeHarness
 
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.ground.ingest_wire import body_of
-from synapse.knowledge.sync.purge import REAPPEAR_S, PurgeRefused
+from synapse.knowledge.sync.purge import PurgeRefused
 from synapse.knowledge.sync.purge_ledger import COMPLETE, FAILED, HOST, VERIFIED
 from synapse.knowledge.sync.purge_local import HOLLOW, REMOVED
+from synapse.knowledge.sync.purge_run import REAPPEAR_S
 
 BODY = "The runbook step is to restart the queue worker twice."
 
@@ -53,8 +54,9 @@ def test_a_purge_hollows_the_file_keeps_the_id_withdrawn_and_the_provider_proves
     assert h.store.get("runbook-v1")["status"] == "withdrawn" and "runbook-v1" in h.engine.snapshot()
     assert h.engine.withdrawn_ids() == {"runbook-v1"}
     assert fake.purged["runbook-v1"]["request"] == "pr-00000001" and fake.purge_bodies[-1]["approved_by"] == "owner" and fake.purge_bodies[-1]["audit_id"] == "aud-1"
+    puts = len(fake.calls("PUT"))
     h.tick()   # the reconciler leaves a purged id alone: no PUT, no error
-    assert fake.calls("PUT") == fake.calls("PUT")[:1] and h.purge.purged("runbook-v1")
+    assert len(fake.calls("PUT")) == puts and h.ledger.purged("runbook-v1")
 
 
 def test_the_same_request_id_again_sends_nothing_and_another_id_for_a_purged_document_is_refused(h, fake):
@@ -97,7 +99,7 @@ def test_a_provider_that_is_down_is_retried_with_the_same_id_and_the_others_are_
     h.now[0] += 600
     h.purge.tick()
     assert {r.provider: r.state for r in h.ledger.rows(doc_id="runbook-v1")} == {"p0": COMPLETE, "p1": COMPLETE, HOST: COMPLETE}
-    assert {c[3] for c in a.calls("POST")} and {b["purge_request_id"] for b in a.purge_bodies} == {"pr-00000001"}
+    assert len(a.calls("POST")) == 3 and {b["purge_request_id"] for b in a.purge_bodies} == {"pr-00000001"}   # two refused, one taken: one request id throughout
     h.close()
     a.close()
     b.close()

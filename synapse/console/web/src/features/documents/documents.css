@@ -23,6 +23,6 @@
 .dc-topic { display: inline-flex; align-items: center; gap: var(--s-2); }
 .dc-topic input { margin: 0; accent-color: var(--accent); }
 .dc-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); margin-bottom: calc(-1 * var(--s-2)); }
-.dc-list { margin: 0; padding-left: var(--s-4); display: grid; gap: var(--s-1); }
+.dc-list { margin: 0; padding-inline-start: var(--s-4); display: grid; gap: var(--s-1); }
 .dc-prov { display: contents; }
 .dc-manual { border: 0.0625rem solid var(--warning); border-radius: var(--r-2); padding: var(--s-3); display: grid; gap: var(--s-2); margin-top: var(--s-3); }

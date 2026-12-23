@@ -1533,6 +1533,26 @@
         "title": "CostReport",
         "type": "object"
       },
+      "Count": {
+        "properties": {
+          "count": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "store": {
+            "title": "Store",
+            "type": "string"
+          }
+        },
+        "required": [
+          "store",
+          "count"
+        ],
+        "title": "Count",
+        "type": "object"
+      },
       "CoverageOut": {
         "additionalProperties": false,
         "properties": {
@@ -2021,6 +2041,162 @@
           "sha256"
         ],
         "title": "DraftOut",
+        "type": "object"
+      },
+      "DryHost": {
+        "properties": {
+          "answers": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Answers",
+            "type": "integer"
+          },
+          "files": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "scrubbed_answers": {
+            "title": "Scrubbed Answers",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "files",
+          "answers",
+          "scrubbed_answers"
+        ],
+        "title": "DryHost",
+        "type": "object"
+      },
+      "DryProvider": {
+        "properties": {
+          "artifacts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "maxItems": 12,
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "backup_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 36500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Retention Days"
+          },
+          "caches": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "maxItems": 12,
+            "title": "Caches",
+            "type": "array"
+          },
+          "editions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Editions",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "purge_complete_days": {
+            "anyOf": [
+              {
+                "maximum": 36500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge Complete Days"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "verified",
+              "complete",
+              "not_held",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "state"
+        ],
+        "title": "DryProvider",
+        "type": "object"
+      },
+      "DryRunOut": {
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/DryHost"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "manual": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Manual",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/DryProvider"
+            },
+            "maxItems": 8,
+            "title": "Providers",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "ready",
+          "providers",
+          "manual",
+          "host"
+        ],
+        "title": "DryRunOut",
         "type": "object"
       },
       "Ended": {
@@ -4699,6 +4875,7 @@
           },
           "confirm_id": {
             "default": "",
+            "maxLength": 41,
             "title": "Confirm Id",
             "type": "string"
           },
@@ -4734,6 +4911,146 @@
           "reason"
         ],
         "title": "PurgeIn",
+        "type": "object"
+      },
+      "PurgeOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "manual": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Manual",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/PurgeProvider"
+            },
+            "maxItems": 8,
+            "title": "Providers",
+            "type": "array"
+          },
+          "purge_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge Request Id"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "purged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purged At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "retention",
+                  "erasure",
+                  "legal",
+                  "mistake"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "purged",
+          "providers",
+          "manual"
+        ],
+        "title": "PurgeOut",
+        "type": "object"
+      },
+      "PurgeProvider": {
+        "properties": {
+          "backups_expire_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backups Expire On"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "overdue": {
+            "default": false,
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "verified",
+              "complete",
+              "not_held",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stores": {
+            "additionalProperties": {
+              "enum": [
+                "hidden",
+                "erased"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "maxProperties": 12,
+            "title": "Stores",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provider",
+          "state"
+        ],
+        "title": "PurgeProvider",
         "type": "object"
       },
       "QualityCheck": {
@@ -9845,7 +10162,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PurgeOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -9890,7 +10209,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DryRunOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PurgeOut"
+                    }
+                  ],
+                  "title": "Response Purge Api Documents  Doc Id  Purge Post"
+                }
               }
             },
             "description": "Successful Response"

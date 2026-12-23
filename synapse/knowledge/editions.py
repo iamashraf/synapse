@@ -71,7 +71,7 @@ class EditionTable:
         return self.fresh().get(doc_id)
 
     def superseded_ids(self) -> frozenset[str]:
-        return frozenset(i for i, e in self.fresh().items() if e.superseded_by)
+        return frozenset(i for i, e in self.fresh().items() if e.superseded_by and not self.store.is_purged(i))   # a purged edition is withdrawn (engine.withdrawn), never a past text
 
     def lineage_of(self, ids) -> list[Edition]:
         """Every edition connected to these by a replacement, in either direction."""

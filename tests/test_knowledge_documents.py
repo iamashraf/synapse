@@ -13,7 +13,7 @@ import httpx
 import pytest
 from knowledge_fakes import write
 
-from synapse.knowledge import docstore
+from synapse.knowledge import docfiles, docstore
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.docstore import DocStore
 from synapse.redteam.ground_fakes import knowledge_app
@@ -179,7 +179,7 @@ def test_approver_must_be_a_plain_name(env):
 def test_preview_is_masked_and_short(env):
     env.up(content="# Wire fees\n\nCall back on card 4111 1111 1111 1111 please. " + "x " * 2000)
     d = env("GET", "/documents/wire-fees").json()
-    assert "4111 1111 1111 1111" not in json.dumps(d) and len(d["preview"]) <= docstore.PREVIEW + 20
+    assert "4111 1111 1111 1111" not in json.dumps(d) and len(d["preview"]) <= docfiles.PREVIEW + 20
     assert set(d) >= {"id", "title", "status", "audience", "chars", "sha256", "preview"}
 
 
@@ -191,27 +191,27 @@ def test_a_year_in_the_title_and_preview_stays_readable(env):
 
 def test_a_card_number_cut_by_the_preview_length_is_masked_whole(env):
     head = "# Wire fees\n\n"
-    pad = "x " * ((docstore.PREVIEW - len(head.strip()) - 10) // 2)
+    pad = "x " * ((docfiles.PREVIEW - len(head.strip()) - 10) // 2)
     env.up(content=head + pad + "the 2025 3847 5566 7788 more")
     p = env("GET", "/documents/wire-fees").json()["preview"]
     assert "2025" not in p and "3847" not in p and p.endswith("x the ")
 
 
 def test_a_short_preview_is_the_whole_body_and_a_closed_bracket_stays():
-    assert docstore._preview("# Wire fees\n\nSee [the table] for the 2025 fees.\n") == "# Wire fees\n\nSee [the table] for the 2025 fees."
-    assert docstore._preview("# Wire fees\n\nNo brackets here.") == "# Wire fees\n\nNo brackets here."
+    assert docfiles.preview("# Wire fees\n\nSee [the table] for the 2025 fees.\n") == "# Wire fees\n\nSee [the table] for the 2025 fees."
+    assert docfiles.preview("# Wire fees\n\nNo brackets here.") == "# Wire fees\n\nNo brackets here."
 
 
 def test_the_preview_masks_a_bounded_window_and_a_run_past_it_never_shows(env, monkeypatch):
     seen = []
-    real = docstore.mask_display
-    monkeypatch.setattr(docstore, "mask_display", lambda text, **kw: seen.append(len(text)) or real(text, **kw))
+    real = docfiles.mask_display
+    monkeypatch.setattr(docfiles, "mask_display", lambda text, **kw: seen.append(len(text)) or real(text, **kw))
     head = "# Wire fees\n\n"
-    edge = "y " * ((docstore.PREVIEW * 4 - len(head.strip()) - 10) // 2) + "the 2025 3847 5566 7788 "
+    edge = "y " * ((docfiles.PREVIEW * 4 - len(head.strip()) - 10) // 2) + "the 2025 3847 5566 7788 "
     env.up(content=head + "x " * 270 + " 4 " * 1500 + edge + "z " * 50000)
     p = env("GET", "/documents/wire-fees").json()["preview"]
-    assert max(seen) <= docstore.PREVIEW * 4
-    assert not any(c.isdigit() for c in p) and "[number withheld]" in p and len(p) <= docstore.PREVIEW
+    assert max(seen) <= docfiles.PREVIEW * 4
+    assert not any(c.isdigit() for c in p) and "[number withheld]" in p and len(p) <= docfiles.PREVIEW
 
 
 @pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",
@@ -435,7 +435,7 @@ def test_withdraw_moves_the_file_and_records_who(env):
 
 def fail_sync(monkeypatch, nth: int = 1, before=None) -> None:
     """The nth folder sync raises: a disk error after the commit point, which the store must undo. `before` runs just ahead of it."""
-    calls, real = [], docstore._sync_dirs
+    calls, real = [], docfiles.sync_dirs
 
     def sync(*dirs):
         calls.append(dirs)
@@ -444,7 +444,7 @@ def fail_sync(monkeypatch, nth: int = 1, before=None) -> None:
                 before()
             raise OSError("disk")
         real(*dirs)
-    monkeypatch.setattr(docstore, "_sync_dirs", sync)
+    monkeypatch.setattr(docfiles, "sync_dirs", sync)
 
 
 def test_withdraw_sync_failure_rolls_back(env, monkeypatch):
@@ -530,8 +530,8 @@ def test_withdrawn_by_is_a_plain_name(env):
 
 def test_withdraw_holds_the_store_lock(env, monkeypatch):
     approved_doc(env)
-    held, real = [], docstore._sync_dirs
-    monkeypatch.setattr(docstore, "_sync_dirs", lambda *dirs: (held.append(env.store.lock.locked()), real(*dirs)))
+    held, real = [], docfiles.sync_dirs
+    monkeypatch.setattr(docfiles, "sync_dirs", lambda *dirs: (held.append(env.store.lock.locked()), real(*dirs)))
     env.store.withdraw("wire-fees", "admin.one")
     assert held == [True]
 
@@ -685,7 +685,7 @@ def test_withdraw_ids_are_never_paths_even_when_they_reach_a_real_file(env):
 
 def test_a_withdraw_that_succeeded_answers_even_if_the_file_cannot_be_read_back(env, monkeypatch, caplog):
     approved_doc(env)
-    monkeypatch.setattr(docstore, "_meta", lambda path: (_ for _ in ()).throw(OSError("gone")))
+    monkeypatch.setattr(docfiles, "file_meta", lambda path: (_ for _ in ()).throw(OSError("gone")))
     with caplog.at_level("INFO", logger="synapse.knowledge"):
         r = withdraw(env)
     assert r.status_code == 200, r.text

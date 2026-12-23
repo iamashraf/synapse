@@ -81,7 +81,7 @@ class AnswerRecord(BaseModel):
     @field_validator("passages")
     @classmethod
     def _keys(cls, v: list[dict]) -> list[dict]:
-        keys = {"passage_id", "n", "document", "effective_date", "superseded_by", "tags"}
+        keys = {"passage_id", "n", "document", "doc_id", "effective_date", "superseded_by", "tags"}
         if any(set(p) - keys for p in v):
             raise ValueError("unknown passage key")
         return v
@@ -222,6 +222,37 @@ class AnswerLog:
             db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, ?, ?, ?, ?)",
                        (answer_id, verdict, reviewer, mask_display(note), at))
         return at
+
+    @staticmethod
+    def _shows(body: dict, doc_id: str) -> bool:
+        """Whether a record shows a passage of the document, cited or not. A record from before doc_id was kept names the document by the field the provider sent."""
+        return any(p.get("doc_id", p.get("document")) == doc_id for p in body.get("passages", []))
+
+    def citing(self, doc_id: str) -> list[str]:
+        """The ids of the answers that showed a passage of the document."""
+        with self._db() as db:
+            rows = db.execute("SELECT answer_id, body FROM answers WHERE body LIKE ?", (f"%{doc_id}%",)).fetchall()
+        return [r["answer_id"] for r in rows if self._shows(json.loads(r["body"]), doc_id)]
+
+    def scrub_spoken(self, doc_id: str, removed: str) -> int:
+        """For an erasure: the spoken text of every answer that showed the document becomes `removed`, its stored title becomes the id, and its review notes
+        become `removed`. The citation (id, edition, dates) stays. Then the WAL is truncated, so no old copy stays in it. Returns how many answers changed."""
+        changed = 0
+        with self._db() as db:
+            for row in db.execute("SELECT answer_id, body FROM answers WHERE body LIKE ?", (f"%{doc_id}%",)).fetchall():
+                body = json.loads(row["body"])
+                if not self._shows(body, doc_id):
+                    continue
+                old = json.dumps(body)
+                body["spoken"] = removed
+                body["passages"] = [p | {"document": doc_id} if p.get("doc_id", p.get("document")) == doc_id else p for p in body["passages"]]
+                db.execute("UPDATE reviews SET note=? WHERE answer_id=?", (removed, row["answer_id"]))
+                if json.dumps(body) != old:
+                    db.execute("UPDATE answers SET body=? WHERE answer_id=?", (json.dumps(body), row["answer_id"]))
+                    changed += 1
+        with self._db() as db:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return changed
 
     def purge(self, days: int = 90) -> int:
         cutoff = _z(datetime.now(UTC) - timedelta(days=days))

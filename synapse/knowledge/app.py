@@ -33,7 +33,6 @@ from synapse.knowledge.answerlog import AnswerLog, db_path
 from synapse.knowledge.approved import ApprovedTexts
 from synapse.knowledge.callstate_client import CallStateClient, HttpCallState
 from synapse.knowledge.doc_routes import add_document_routes, store_dirs
-from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.editions import EditionTable
 from synapse.knowledge.gates import (
@@ -50,6 +49,7 @@ from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.pastrange import PastRange
+from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.sync.purge import PurgeEngine
@@ -117,7 +117,7 @@ def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[
         if p.superseded_by:   # the period is part of the text the reply is checked against, and the reply must say it (a sentence that cites an old edition names its period)
             until = f"until {p.valid_until}" if p.valid_until else "end date unknown"
             text = f"[Old edition, in force from {p.effective_date} {until}. Say this period when you use it.] {text}"
-        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path, "audience": p.audience,
+        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "doc_id": p.doc_id, "heading_path": p.heading_path, "audience": p.audience,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
@@ -140,6 +140,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*store_dirs())
     docstore.recover()   # an edition a crash left half done is finished before any document request
+    if purge:
+        docstore.is_purged = purge.ledger.purged   # a purged id is never reused and a purged edition serves no text; set before the first snapshot
     ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
@@ -168,7 +170,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         task = asyncio.create_task(sync.run()) if sync and sync.writers() else None   # the reconciler: at start, then on a timer
-        purge_task = asyncio.create_task(purge.run()) if purge and purge.clients else None   # the purge retries and its proof
+        purge_task = asyncio.create_task(purge.run()) if purge else None   # the purge retries and its proof, and the host copies a crash left (no provider is needed for those)
         yield
         for t in (task, purge_task):
             if t:

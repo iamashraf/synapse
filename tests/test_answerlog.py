@@ -260,7 +260,7 @@ def test_every_route_has_a_policy_row_for_the_worker(client):
     from synapse.tls.asgi import check_policy
     from synapse.tls.policies import KNOWLEDGE
     client.app.routes[:] = [r for r in client.app.routes if r.path not in ('/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc')]
-    check_policy(client.app, KNOWLEDGE)
+    check_policy(client.app, {k: v for k, v in KNOWLEDGE.items() if not k.endswith("/purge")})   # the purge routes exist only with a purge engine
     assert KNOWLEDGE["POST /answers"] == AGENTS
 
 

@@ -33,8 +33,9 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
   const [done, setDone] = useState<Done | null>(null);
   const actionable = d.status === 'draft' && !d.builtin && can('document.approve');
   const withdrawable = d.status === 'approved' && !d.builtin && can('document.withdraw');
+  // a replaced edition a provider keeps reads withdrawn here too, so it is offered the purge the same way
   const purgeable = d.status === 'withdrawn' && !d.builtin && can('document.purge');
-  const progress = usePurgeStatus(d.id, d.status === 'purged' && can('document.purge'));
+  const progress = usePurgeStatus(d.id, d.status === 'purged' && can('document.read'));
   const replaceable = useReplaceable(actionable && can('document.withdraw'));
   const [replaces, setReplaces] = useState(NONE);
   // Once the server answers, the button shows the real sync state for a moment before the dialog closes (no pause under reduced motion).
@@ -72,7 +73,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
             <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date, { timeZone: 'UTC' })}</dd>
             <dt>{m.detail.labels.approver}</dt><dd>{d.status === 'draft' ? m.detail.pending : <UntrustedText text={d.approved_by} />}</dd>
             {d.status === 'purged' && <><dt>{m.detail.labels.purgedOn}</dt><dd className="mono">{d.purged_at === undefined ? m.detail.notRecorded : formatDateTime(d.purged_at, { timeZone: 'UTC' })}</dd></>}
-            {d.status === 'withdrawn' && <>
+            {(d.status === 'withdrawn' || d.status === 'purged') && <>
               <dt>{m.detail.labels.withdrawnBy}</dt><dd>{d.withdrawn_by === null ? m.detail.notRecorded : <UntrustedText text={d.withdrawn_by} />}</dd>
               <dt>{m.detail.labels.withdrawnOn}</dt><dd className="mono">{d.withdrawn_at === null ? m.detail.notRecorded : formatDateTime(d.withdrawn_at, { timeZone: 'UTC' })}</dd>
               {d.superseded_by !== null && <>
@@ -108,7 +109,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
               <Button variant="danger" onClick={() => { setOpen('reject'); }}>{m.detail.reject}</Button>
             </div>
           )}
-          {d.status === 'purged' && can('document.purge') && (progress.data !== undefined ? <PurgeResult p={progress.data} /> : progress.isError ? <p className="sm muted">{m.purge.progressFailed}</p> : null)}
+          {d.status === 'purged' && can('document.read') && (progress.data !== undefined ? <PurgeResult p={progress.data} /> : progress.isError ? <p className="sm muted">{m.purge.progressFailed}</p> : null)}
           {purgeable && <div className="row dc-pills dc-act"><Button variant="danger" onClick={() => { setOpen('purge'); }}>{m.purge.action}</Button></div>}
           {withdrawable && <div className="row dc-pills dc-act"><Button variant="danger" onClick={() => { setOpen('withdraw'); }}>{m.detail.withdraw}</Button></div>}
         </Panel>

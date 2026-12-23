@@ -78,7 +78,7 @@ def test_search_returns_numbered_passages(client, fake):
     fake.reply = Reply(payload=body(evidence=[ev(), ev(id="fake:fees@2026-02-01", text="A SEPA payment costs 2 pounds.")]))
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and [p["n"] for p in r["passages"]] == [1, 2]
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "doc_id", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
     assert r["passages"][0]["passage_id"] == "fake:fees@2026-01-01"
 
 

@@ -1,10 +1,12 @@
 """The knowledge service's purge routes: a dry run changes nothing, a purge shows the document as purged, and the refusals are fixed words."""
 import asyncio
+import time
 
 import httpx
 import pytest
 from purge_fakes import PurgeFake
 from purge_harness import PurgeHarness
+from starlette.testclient import TestClient
 from test_knowledge_documents import READ, TOKEN, Peer, State
 
 from synapse.knowledge.answerlog import AnswerLog
@@ -61,6 +63,30 @@ def test_refusals_are_fixed_words(svc):
     assert svc("GET", "/documents/runbook-v1/purge").status_code == 404
     svc("POST", "/documents/runbook-v1/purge", BODY)
     assert svc("POST", "/documents/runbook-v1/purge", BODY | {"purge_request_id": "pr-00000002"}).json() == {"detail": "already_purged"}
+
+
+def test_a_dry_run_needs_no_approval_and_a_real_purge_does(svc):
+    only = {"reason": "retention"}
+    assert svc("POST", "/documents/runbook-v1/purge", only | {"dry_run": True}).status_code == 200
+    assert svc("POST", "/documents/runbook-v1/purge", only).status_code == 422
+    assert svc("POST", "/documents/runbook-v1/purge", BODY | {"approved_by": None}).status_code == 422
+    assert not svc.fake.purged
+
+
+def test_the_purge_loop_runs_even_with_no_provider_to_send_to(tmp_path):
+    fake = PurgeFake()
+    h = PurgeHarness(tmp_path, fake)
+    h.purge.clients.clear()   # the host copies of a crashed purge still need finishing
+    app = create_app(h.router, count_words, callstate=State(), read_token=READ, write_token=TOKEN, docstore=h.store, sync=h.engine, purge=h.purge,
+                     answer_log=AnswerLog(tmp_path / "a.db"))
+    with TestClient(app):
+        for _ in range(100):
+            if h.purge._loop:
+                break
+            time.sleep(0.05)
+        assert h.purge._loop is not None
+    h.close()
+    fake.close()
 
 
 def test_only_the_console_may_purge(svc):

@@ -1,5 +1,7 @@
 export type SyncState = 'synced' | 'pending' | 'failed' | 'read_only' | 'none';
 
+const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+
 export const messages = {
   list: {
     title: 'Documents',
@@ -103,19 +105,21 @@ export const messages = {
     checking: 'Checking what a purge would remove',
     failedTitle: 'The check could not run.',
     plan: 'A purge would remove',
-    none: 'nothing',
     artifacts: 'Stored', editions: 'Editions', caches: 'Caches',
-    backups: (days: number) => `Backups expire in ${String(days)} days.`,
-    providerError: (e: string) => `Provider problem: ${e}`,
-    host: (files: number, answers: number, scrubbed: number) => `Here: ${String(files)} files, ${String(answers)} answers (${String(scrubbed)} text-scrubbed).`,
+    line: (label: string, value: string) => `${label}: ${value}`,
+    backups: (days: number) => `Backups expire in ${plural(days, 'day', 'days')}.`,
+    within: (days: number) => `Erased within ${plural(days, 'day', 'days')}.`,
+    providerError: (e: string) => `Provider problem: ${messages.purge.code(e)}`,
+    host: (files: number, answers: number, scrubbed: boolean) => `Here: ${plural(files, 'file', 'files')}, ${plural(answers, 'answer', 'answers')} cited it.${scrubbed ? ' The spoken text of those answers will be replaced.' : ''}`,
     manualTitle: 'Manual step',
     manual: (name: string) => `Remove this document at ${name} by hand`,
     notReady: 'The check says a purge is not ready. Fix the problem above first.',
+    waiting: 'Not ready yet',
     cont: 'Continue',
     back: 'Back',
     cancel: 'Cancel',
     close: 'Close',
-    consequence: 'The document text is hidden or erased at every provider and scrubbed from stored answers. This cannot be undone. The name stays reserved. Backups expire on their own schedule.',
+    consequence: (scrubbed: boolean, manual: readonly string[]) => `The document text is hidden or erased at every provider that takes a purge.${manual.length === 0 ? '' : ` Remove it by hand at ${manual.join(', ')}.`}${scrubbed ? ' The spoken text of answers that cited it is replaced.' : ''} This cannot be undone. The name stays reserved. Backups expire on their own schedule.`,
     typeLabel: 'Type the document name',
     typeHint: 'It must match exactly.',
     hold: 'Hold to purge',
@@ -123,11 +127,28 @@ export const messages = {
     confirm: 'Purge document',
     busy: 'Purging',
     mismatch: 'Type the document name to enable this.',
-    doneTitle: 'Purge requested.',
+    doneTitle: 'Purged at every provider.',
+    movingTitle: 'Purge requested. It is not finished: some stores are only hidden, or a provider has not confirmed.',
     fallback: 'Nothing was purged.',
-    progress: 'Purge progress',
     progressFailed: 'Could not read the purge progress.',
     states: { pending: 'Pending', verified: 'Verified', complete: 'Complete', not_held: 'Not held', failed: 'Failed' },
+    overdue: 'Overdue',
+    /** What a provider's code means for a purge. Anything not here reads as it does for a sync. */
+    code: (code: string) => {
+      const words: Record<string, string> = {
+        too_large: 'the provider holds as many purged ids as it can',
+        sha_mismatch: 'the provider holds a different version of this document than the one that was checked',
+        purge_conflict: 'the provider already holds a purge under this id with other details',
+        purged: 'the provider already holds a purge for this document',
+        current_edition: 'the provider still serves this as the current edition',
+        unsupported: 'the provider does not take a purge',
+        reappeared: 'the document came back at the provider after it was purged',
+        unknown_after_purge: 'the provider has no record of the purge it was sent',
+        schema: 'the provider\'s answer was not understood',
+        invalid: 'the provider does not accept this purge',
+      };
+      return words[code] === undefined ? messages.sync.code(code) : `${words[code]} (${code})`;
+    },
     stores: { hidden: 'hidden', erased: 'erased' },
     store: (name: string, how: string) => `${name}: ${how}`,
     expires: (date: string) => `Backups expire on ${date}`,
@@ -159,7 +180,7 @@ export const messages = {
       read_only: 'The provider that serves it takes no documents from here, so a removal there is by hand.',
       none: 'This service does not say whether a provider still holds it.',
     } satisfies Record<SyncState, string>,
-    purgedNote: 'The text is purged: hidden or erased at every store, and answers no longer quote it. Only this record stays.',
+    purgedNote: 'The text is purged: hidden or erased at the providers that took the purge. Only this record stays.',
     purgedPill: (date: string) => `Purged on ${date}`,
     approve: 'Approve',
     reject: 'Reject',

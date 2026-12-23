@@ -1,16 +1,16 @@
 """The host's own copies of a purged document: the file, and the answers that quote it.
 
-The file is hollowed, never deleted. The withdrawn file is what keeps the id out of every search (engine.withdrawn), keeps the name taken (docstore) and routes the
-withdraw to the providers (scope and tags come from its front matter). Hollowing keeps the front matter and replaces the title and the text with a fixed line,
-so nothing that was written in the document survives, and every reader of the folder still parses it."""
-import json
+The file is hollowed, never deleted. The withdrawn file is what keeps the name taken (docstore) and routes the withdraw to the providers (scope and tags come from
+its front matter). The ledger keeps the id out of every search (engine.withdrawn). Hollowing keeps the front matter and replaces the title and the text with a
+fixed line, so nothing that was written in the document survives, and every reader of the folder still parses it. Every call here can be repeated."""
 import logging
 import os
 import tempfile
 from pathlib import Path
 
 from synapse.knowledge.answerlog import AnswerLog
-from synapse.knowledge.docstore import DocStore, _sync_dirs
+from synapse.knowledge.docfiles import sync_dirs
+from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.ingest_wire import body_of
 
 log = logging.getLogger("synapse.knowledge")
@@ -18,14 +18,8 @@ HOLLOW = "# Purged\n"
 REMOVED = "[removed: the source was purged]"
 
 
-def hollow(store: DocStore, doc_id: str) -> None:
-    """Replace the withdrawn file's text with HOLLOW, durably and atomically. The same call again changes nothing."""
-    path = store.withdrawn / f"{doc_id}.md"
-    text = path.read_text(encoding="utf-8")
-    if body_of(text) == HOLLOW:
-        return
-    front = text.split("---\n", 2)[1]
-    fd, tmp = tempfile.mkstemp(dir=store.withdrawn, prefix=".purge-", suffix=".tmp")
+def _rewrite(path: Path, front: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".purge-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(f"---\n{front}---\n{HOLLOW}")
@@ -35,37 +29,33 @@ def hollow(store: DocStore, doc_id: str) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
-    _sync_dirs(store.withdrawn)
+    sync_dirs(path.parent)
 
 
-def _citing(answers: AnswerLog, doc_id: str) -> list[str]:
-    """The ids of the logged answers that cite a passage of the document."""
-    with answers._db() as db:
-        rows = db.execute("SELECT answer_id, body FROM answers WHERE body LIKE ?", (f"%{doc_id}%",)).fetchall()
-    out = []
-    for r in rows:
-        body = json.loads(r["body"])
-        if any(p.get("document") == doc_id and p.get("passage_id") in body.get("cited", []) for p in body.get("passages", [])):
-            out.append(r["answer_id"])
-    return out
+def hollow(store: DocStore, doc_id: str) -> None:
+    """Replace the withdrawn file's text with HOLLOW, durably and atomically, and drop the text from the approved-text cache. The same call again changes
+    nothing. A file that is gone has no text left to hollow, and the ledger keeps the name taken."""
+    path = store.withdrawn / f"{doc_id}.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+        if body_of(text) != HOLLOW:
+            _rewrite(path, text.split("---\n", 2)[1])
+    except FileNotFoundError:
+        pass
+    for forget in store.purge_hooks:
+        forget(doc_id)
 
 
 def count_answers(answers: AnswerLog | None, doc_id: str) -> int:
-    return len(_citing(answers, doc_id)) if answers else 0
+    return len(answers.citing(doc_id)) if answers else 0
 
 
 def scrub_answers(answers: AnswerLog | None, doc_id: str) -> int:
-    """For an erasure: the spoken text of every answer that cited the document, which may repeat it, becomes REMOVED. The citation row (id, edition, dates) stays.
-    The log's connections zero freed pages (secure_delete), so the text leaves the file. Returns how many answers changed."""
+    """For an erasure: the spoken text, the stored title and the review notes of every answer that showed the document become REMOVED or its id. The log's
+    connections zero freed pages (secure_delete) and the WAL is truncated, so the text leaves the files. Returns how many answers changed."""
     if answers is None:
         return 0
-    ids = _citing(answers, doc_id)
-    with answers._db() as db:
-        for answer_id in ids:
-            row = db.execute("SELECT body FROM answers WHERE answer_id=?", (answer_id,)).fetchone()
-            body = json.loads(row["body"])
-            body["spoken"] = REMOVED
-            db.execute("UPDATE answers SET body=? WHERE answer_id=?", (json.dumps(body), answer_id))
-    if ids:
-        log.info("document purge scrubbed answers count=%d", len(ids))
-    return len(ids)
+    n = answers.scrub_spoken(doc_id, REMOVED)
+    if n:
+        log.info("document purge scrubbed answers count=%d", n)
+    return n

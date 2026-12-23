@@ -2,16 +2,16 @@ import os
 import sys
 
 from synapse.knowledge import result as gate
-from synapse.knowledge.ground.router import from_file
-from synapse.logsetup import configure_logging
-from synapse.providers.secrets import ConfigError, check_secret_env
 from synapse.knowledge.answerlog import AnswerLog, db_path
 from synapse.knowledge.app import create_app
-from synapse.knowledge.ground import purge_clients
 from synapse.knowledge.doc_routes import store_dirs
 from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.ground import purge_clients
+from synapse.knowledge.ground.router import from_file
 from synapse.knowledge.sync.engine import SyncEngine
 from synapse.knowledge.sync.purge import PurgeEngine
+from synapse.logsetup import configure_logging
+from synapse.providers.secrets import ConfigError, check_secret_env
 from synapse.serving import serve
 from synapse.tls import policies, switch
 from synapse.tls.asgi import Listener

@@ -476,15 +476,20 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     return _masked(text, strict, strict, vocab, years=years, durations=durations)
 
 
+def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> bool:
+    """Whether a search query is held to the strict mask: a cue window is open for the call, or the query names one. Does not count the line."""
+    try:
+        return cue_state.live(call_id) or names_cue(text, vocab)
+    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
+        warn_limited("guard cue state", e)
+        return True
+
+
 def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> str:
     """A knowledge search query, which leaves the process for the knowledge service and the grounding provider: mask_display's
     chain without counting the line (the turn's own masking counts it once, and a query can be a part of the line), strict
     while a cue window is open for the call or the query names one, and dates withheld always."""
-    try:
-        strict = cue_state.live(call_id) or names_cue(text, vocab)
-    except Exception as e:  # noqa: BLE001 fail closed on any fault; nothing about the text is logged
-        warn_limited("guard cue state", e)
-        strict = True
+    strict = search_strict(text, call_id, vocab)
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
     return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab))
 

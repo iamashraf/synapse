@@ -60,7 +60,11 @@ class Outbox:
         self._db.execute("PRAGMA synchronous=FULL")   # an acknowledged approval's record survives a power cut
         self._db.executescript(SCHEMA)
         if "sent" not in {c[1] for c in self._db.execute("PRAGMA table_info(retain)")}:   # an outbox made before the sent list was kept
-            self._db.execute("ALTER TABLE retain ADD COLUMN sent TEXT NOT NULL DEFAULT '[]'")
+            try:
+                self._db.execute("ALTER TABLE retain ADD COLUMN sent TEXT NOT NULL DEFAULT '[]'")
+            except sqlite3.OperationalError as e:   # another opener added it between the check and here
+                if "duplicate column" not in str(e):
+                    raise
         Path(path).chmod(0o600)
 
     def _run(self, sql: str, args: tuple = ()) -> list[tuple]:
@@ -134,6 +138,11 @@ class Outbox:
 
     def set_sent(self, doc_id: str, provider: str, ids: tuple[str, ...]) -> None:
         self._run("UPDATE retain SET sent=? WHERE doc_id=? AND provider=?", (json.dumps(sorted(ids)), doc_id, provider))
+
+    def gave_up(self, doc_id: str, provider: str, op: str, fingerprint: str) -> bool:
+        """The row is a conflict because an old edition never became indexed (a person decides), and it is for this want: it stays one, so the console never flips back to pending."""
+        row = self.get(doc_id, provider)
+        return bool(row and row.state == CONFLICT and row.code == WAITING_TIMEOUT_CODE and row.current(op, fingerprint))
 
     def get(self, doc_id: str, provider: str) -> Row | None:
         rows = self._run("SELECT * FROM sync WHERE doc_id=? AND provider=?", (doc_id, provider))

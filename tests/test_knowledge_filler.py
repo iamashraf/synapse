@@ -156,6 +156,14 @@ def test_the_worker_sends_the_period_it_read_from_the_callers_words_and_the_mask
     assert k.seen and k.seen[0]["past"] == {"start": "2025-01-01", "end": "2025-12-31"} and "2025" not in k.seen[0]["query"]
 
 
+def test_a_period_is_never_sent_while_the_caller_is_saying_a_date_of_birth(tmp_path):   # the mask withholds dates and digits then: the window must not carry them past it
+    q = "my date of birth is 3 March 1985 and what did a SWIFT payment cost in 2025"
+    k = RecordingKnowledge({}, httpx.Response(200, json=SWIFT))
+    h = kharness(tmp_path, knowledge=k, responses=[say(q, ANSWER)])
+    h.run(q)
+    assert k.seen and k.seen[0]["past"] == {} and "1985" not in json.dumps(k.seen[0]) and "2025" not in json.dumps(k.seen[0])
+
+
 def test_a_present_question_with_an_amount_sends_no_period(tmp_path):
     q = "can I transfer 2000 pounds today"
     k = RecordingKnowledge({}, httpx.Response(200, json=SWIFT))

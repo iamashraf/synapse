@@ -9,7 +9,7 @@ import time
 from livekit.agents import RunContext, function_tool, llm
 
 from synapse.errlog import task_failed
-from synapse.guard import mask_search, whole_enough
+from synapse.guard import mask_search, search_strict, whole_enough
 from synapse.knowledge.answers import (
     EMPTY_QUERY,
     MAX_SEARCHES_PER_REPLY,
@@ -23,7 +23,7 @@ from synapse.knowledge.answers import (
     select_current,
     worth_searching,
 )
-from synapse.knowledge.pastrange import past_range, utc_today
+from synapse.knowledge.pastrange import PastRange, past_range, utc_today
 from synapse.knowledge.quote import Formatted
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, timed_tool
@@ -111,13 +111,19 @@ class Searching:
         deps: CallDeps = self.session.userdata
         return mask_search(raw, deps.call_id, call_vocab(deps))
 
+    def _past(self, raw: str) -> PastRange | None:
+        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) the dates stay in the caller's words: only that it is a past question is sent."""
+        past = past_range(raw, utc_today())
+        deps: CallDeps = self.session.userdata
+        return PastRange() if past and search_strict(raw, deps.call_id, call_vocab(deps)) else past
+
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
         none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
         touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
         topic, follow, masked = self._topic, None, self._masked(raw)
-        past = past_range(raw, utc_today())   # from the caller's own words: the masked query has lost a year
+        past = self._past(raw)   # from the caller's own words: the masked query has lost a year
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, past=past))
         if topic:
             # the whole query masked: the topic was masked for the record, not for search
@@ -235,7 +241,7 @@ class Searching:
             async with self.checking(context, self._filler):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q, tags=self.tags, past=past_range(self._asked or self._question, utc_today()))
+                body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
                 self._observe(body)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)

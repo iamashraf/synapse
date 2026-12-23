@@ -4,6 +4,7 @@ Never resurrects: a provider tombstone under an id Synapse wants is a conflict f
 does not know: an id the provider holds that is in no folder is counted, not touched."""
 import logging
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 
 from synapse.knowledge.ground.ingest_wire import RemoteDoc
 from synapse.knowledge.sync.desired import Want
@@ -40,6 +41,9 @@ class Plan:
     unknown: int = 0
 
 
+MAX_SUBSET = 10   # a supersedes list is read back from a record's hash by trying its subsets: 2**10 hashes at most
+
+
 def _in_step(want: Want, held: RemoteDoc) -> bool:
     """A provider that omits the record hash confirms nothing for a retain edition (its history is a part of that hash)."""
     return held.content_sha256 == want.doc.content_sha256 and (held.record_sha256 == want.doc.record_sha256 or (held.record_sha256 is None and not want.doc.keep_superseded))
@@ -53,6 +57,18 @@ def _confirmed(edition: Want, remote: dict[str, RemoteDoc]) -> bool:
 
 def _tombstoned(want: Want, held: RemoteDoc | None) -> bool:
     return bool(held and want.doc.supersedes and held.record_sha256 == want.doc.record_sha256)
+
+
+def _kept_list(want: Want, held: RemoteDoc | None) -> tuple[str, ...] | None:
+    """The supersedes list a retained record was sent with, read back from its record hash: the fallback when no list is stored (an outbox that predates it or was reset)."""
+    ids = want.doc.supersedes
+    if not (held and held.record_sha256 and ids and len(ids) <= MAX_SUBSET):
+        return None
+    for n in range(len(ids), 0, -1):
+        for sub in combinations(ids, n):
+            if replace(want.doc, supersedes=sub, keep_superseded=True).record_sha256 == held.record_sha256:
+                return sub
+    return None
 
 
 def _decide(want: Want, held: RemoteDoc | None, retain: bool, remote: dict[str, RemoteDoc]) -> bool:
@@ -98,7 +114,7 @@ def _for_provider(wants: dict[str, Want], routed: set[str], remote: dict[str, Re
             cut = tuple(i for i in w.front if i not in remote or remote[i].state not in HELD)
             sent, narrow = tuple(i for i in w.doc.supersedes if i not in cut), ()
         else:
-            prev = sent_before.get(id, ())
+            prev = sent_before.get(id) or _kept_list(w, held) or ()
             if not retain and not prev:   # the provider stopped retaining before step two: nothing is sent that would tombstone, and a person is told
                 out.wants[id] = replace(w, doc=replace(w.doc, supersedes=(), keep_superseded=False), front=(), row_key=w.fingerprint)
                 out.downgraded.add(id)
@@ -197,6 +213,10 @@ def _delete(out: Plan, want: Want, wants: dict[str, Want], routed: set[str], rem
             out.synced[want.id] = held
         else:
             out.conflicts[want.id] = "retain_not_applied"   # the edition is in step but the provider did not link this one: a person looks
+        return
+    if held and held.superseded_by and held.state in LIVE:
+        out.conflicts[want.id] = "retained_orphaned"   # a retained edition is erased only by a purge: a successor withdrawn or replaced does not revoke "keep its history" (E14)
+        log.warning("document.sync id=%s code=retained_orphaned: a replaced edition kept here, whose edition is gone or not keeping it; left as it is for a person to decide", want.id)
         return
     if want.by_link and not (edition and edition.op == "put" and edition.id in routed and _confirmed(edition, remote)):
         out.conflicts[want.id] = "supersede_unconfirmed"   # the new edition is not confirmed here by its record hash: the old id stays, and a person is told

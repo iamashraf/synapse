@@ -3,7 +3,9 @@
 import asyncio
 import copy
 import json
+import sqlite3
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from ingest_fakes import IngestFake
@@ -344,3 +346,136 @@ def test_an_outbox_made_before_the_sent_list_is_opened_and_read_as_empty(tmp_pat
     assert box.modes("p0") == {"runbook-v2": True} and box.sent("p0") == {}
     box.set_sent("runbook-v2", "p0", ("runbook-v1", "runbook-v0"))
     assert box.sent("p0") == {"runbook-v2": ("runbook-v0", "runbook-v1")}
+
+
+def test_withdrawing_the_current_edition_never_erases_the_retained_one_before_it():
+    wants = {"runbook-v1": Want("runbook-v1", "delete", superseded_by="runbook-v2"), "runbook-v2": Want("runbook-v2", "delete")}
+    p = run([V1_LINKED, held(KEPT)], wants=wants, modes={"runbook-v2": True}, sent={"runbook-v2": ("runbook-v1",)})
+    assert not [a for a in p.actions if a.id == "runbook-v1"] and p.conflicts["runbook-v1"] == "retained_orphaned"
+
+
+def test_a_four_edition_chain_never_erases_a_retained_edition():
+    v4 = Doc("runbook-v4", "# Runbook\n\nFourth.\n", ("public",), "2026-10-01", approved_by="ops", supersedes=("runbook-v3",))
+    wants = {"runbook-v1": Want("runbook-v1", "delete", superseded_by="runbook-v2"), "runbook-v2": Want("runbook-v2", "delete", superseded_by="runbook-v3"),
+             "runbook-v3": Want("runbook-v3", "delete", superseded_by="runbook-v4"), "runbook-v4": Want("runbook-v4", "put", v4)}
+    kept = [old(superseded_by="runbook-v2"), RemoteDoc("runbook-v2", 1, "indexed", "i1", superseded_by="runbook-v3"), RemoteDoc("runbook-v3", 1, "indexed", "i1")]
+    p = run(kept, wants=wants, modes={"runbook-v4": True})
+    assert not [a for a in p.actions if a.id in ("runbook-v1", "runbook-v2") and a.op in ("delete", "unroute")]
+    assert p.conflicts.get("runbook-v1") == "retained_orphaned"
+
+
+def test_a_third_console_edition_leaves_the_first_edition_retained(h, fake):
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    h.commit(["runbook-v1", "runbook-v2"])
+    for _ in range(3):
+        h.tick()
+    h.approve("runbook-v3", title="Runbook", body="Drain, check, then restart the worker.")
+    h.withdraw("runbook-v2", edition="runbook-v3")
+    h.commit(["runbook-v2", "runbook-v3"])
+    for _ in range(3):
+        h.tick()
+    assert "runbook-v1" in fake.docs and "runbook-v1" not in fake.tombstones, [c[1] for c in fake.calls("DELETE")]
+
+
+def test_a_plain_withdrawal_of_the_current_edition_leaves_the_retained_one(h, fake):
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    h.commit(["runbook-v1", "runbook-v2"])
+    for _ in range(3):
+        h.tick()
+    h.withdraw("runbook-v2")
+    h.commit(["runbook-v2"])
+    for _ in range(3):
+        h.tick()
+    assert "runbook-v1" not in fake.tombstones, [c[1] for c in fake.calls("DELETE")]
+
+
+def test_an_unchanged_retained_edition_with_no_stored_list_and_its_old_edition_gone_stays_in_step():
+    p = run([held(KEPT)], modes={"runbook-v2": True}, sent={})
+    assert not p.actions and set(p.synced) == {"runbook-v2"}
+
+
+def test_a_synced_retained_edition_with_no_stored_list_gets_it_back(h, fake):
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    h.commit(["runbook-v1", "runbook-v2"])
+    for _ in range(3):
+        h.tick()
+    assert h.engine.outbox.sent("p0") == {"runbook-v2": ("runbook-v1",)}
+    h.engine.outbox.set_sent("runbook-v2", "p0", ())   # an outbox that predates the stored list
+    h.tick()
+    assert h.engine.outbox.sent("p0") == {"runbook-v2": ("runbook-v1",)}
+
+
+def test_a_send_path_conflict_stays_a_conflict_after_the_hourly_retry(h):   # R3-m1
+    want, act = replace(WANTS["runbook-v2"], doc=KEPT), Action("runbook-v2", "put", 2, "drifted")
+    refuse, states = IngestError("invalid", 422, field="supersedes"), []
+    for dt in (0, 600, 600, 3600, 60):
+        h.now[0] += dt
+        states.append(h.engine.sender._failed(h.providers["p0"], want, act, refuse))
+    assert states[-1] == "conflict" and states[-2] == "conflict", states
+
+
+def test_a_predecessor_conflict_is_due_at_once_so_the_put_goes_when_the_old_edition_is_indexed(h, fake):   # R3-m2
+    h.approve("runbook-v1", title="Runbook", body="Restart the worker.")
+    h.commit(["runbook-v1"])
+    h.approve("runbook-v2", title="Runbook", body="Drain, then restart the worker.")
+    h.withdraw("runbook-v1", edition="runbook-v2")
+    fake.docs["runbook-v1"]["state"] = "pending"
+    h.commit(["runbook-v1", "runbook-v2"])
+    h.tick()
+    h.now[0] += 1000.0
+    h.tick()
+    assert h.row("runbook-v2").code == "predecessor_timeout"
+    fake.docs["runbook-v1"]["state"] = "indexed"
+    h.now[0] += 5.0   # far short of the hourly retry
+    h.tick()
+    h.tick()
+    assert h.row("runbook-v2").state == "synced" and fake.docs["runbook-v1"].get("superseded_by") == "runbook-v2"
+
+
+def test_a_reply_that_is_not_indexed_stores_no_supersedes_list(h):   # R3-m3
+    h.outbox.set_mode("runbook-v2", "p0", True)
+    want = replace(WANTS["runbook-v2"], doc=KEPT)
+    p = h.providers["p0"]
+    p.ingest.put = lambda doc, revision=None: SimpleNamespace(status=200, retry_after_s=0.0, doc=RemoteDoc("runbook-v2", 1, "failed", "i2", error_code="schema"))
+    assert h.engine.sender._put(p, want, None, "-") == "failed"
+    assert h.outbox.sent("p0") == {}
+
+
+def test_the_record_hash_cache_never_serves_a_stale_index_version(h):   # R3-m4
+    p, calls = h.providers["p0"], []
+    p.ingest.get = lambda id: calls.append(id) or RemoteDoc(id, 1, "indexed", "i1", "c", "r")
+    wants = {"runbook-v2": replace(WANTS["runbook-v2"], doc=KEPT)}
+    first = h.engine._with_record_hashes(p, wants, {"runbook-v2": RemoteDoc("runbook-v2", 1, "indexed", "i1")})
+    later = h.engine._with_record_hashes(p, wants, {"runbook-v2": RemoteDoc("runbook-v2", 1, "indexed", "i7")})
+    assert calls == ["runbook-v2"] and first["runbook-v2"].record_sha256 == later["runbook-v2"].record_sha256 == "r" and later["runbook-v2"].index_version == "i7"
+    h.engine._with_record_hashes(p, wants, {})
+    assert not h.engine._hashes
+
+
+def test_two_openers_of_an_old_outbox_do_not_fail_on_the_added_column(tmp_path, monkeypatch):   # R3-m5
+    from synapse.knowledge.sync import outbox
+
+    class Blind:   # the first opener's check saw no column; the second added it before this one's ALTER
+        def __init__(self, db):
+            self._db = db
+
+        def execute(self, sql, *a):
+            return iter(()) if "table_info(retain)" in sql else self._db.execute(sql, *a)
+
+        def __getattr__(self, name):
+            return getattr(self._db, name)
+
+    db = tmp_path / "o.db"
+    outbox.Outbox(db).close()
+    real = sqlite3.connect
+    monkeypatch.setattr(outbox.sqlite3, "connect", lambda *a, **k: Blind(real(*a, **k)))
+    outbox.Outbox(db).close()

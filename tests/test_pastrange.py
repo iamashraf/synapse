@@ -41,3 +41,23 @@ def test_the_year_follows_the_utc_date_given():
 
 def test_the_old_check_agrees_with_the_range():
     assert asks_about_past("when did the old card fee table stop applying", TODAY) and not asks_about_past("fees for 2026", TODAY)
+
+
+@pytest.mark.parametrize("text", [
+    "I opened my account in 2019, what is the overdraft fee",
+    "I was born in 1985, can I open an account",
+    "I have been a customer since 2015, what is the fee",
+    "can I move from 2000 to 3000 pounds",
+    "I want to pay 2000 to my landlord in 2000 instalments",
+])   # a year with no past-tense frame about the document, or a year of the caller's own life, is no period
+def test_a_year_of_the_callers_own_life_or_in_a_present_question_is_not_past(text):
+    assert past_range(text, TODAY) is None
+
+
+@pytest.mark.parametrize("text,want", [
+    ("what changed since 2024", PastRange(date(2024, 1, 1), None)),
+    ("what were the 2025 fees", Y2025),
+    ("I was born in 1985, what was the fee in 2025", Y2025),
+])
+def test_a_year_about_the_document_is_a_period(text, want):
+    assert past_range(text, TODAY) == want

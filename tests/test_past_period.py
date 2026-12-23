@@ -172,12 +172,33 @@ def test_a_document_that_never_changed_is_kept_for_any_period_and_a_past_ask_wit
         assert [p.doc_id for p, _ in run(r.search(past(window), 3.0)).result.passages] == ["fee"]
 
 
-def test_a_date_is_held_to_the_host_table_so_a_lone_successor_never_answers_for_a_date_before_it_began(store, fakes):   # NM4, P2 and P2b
+def as_of(day: date) -> gr.Ask:
+    return gr.Ask(ASK.query, ASK.tier, ASK.tag, ASK.scope, ASK.cfg, as_of=day, window=PastRange(day, day))
+
+
+def test_a_document_that_never_changed_does_not_answer_for_a_date_before_it_existed(store, fakes):   # R3-m7
+    fee = ev("fake:fee", "A wire costs twelve pounds.", document_id="fee", effective_date="2026-03-01")
+    r = router(store, ("a", fakes(RETAIN, [fee])))
+    assert [p.doc_id for p, _ in run(r.search(as_of(date(2026, 6, 1)), 3.0)).result.passages] == ["fee"]
+    with pytest.raises(Unavailable, match="no_edition_in_range") as e:
+        run(r.search(as_of(date(2024, 1, 1)), 3.0))
+    assert e.value.note == "The earliest edition on file is in force from 2026-03-01."
+
+
+def test_a_date_is_held_to_the_host_table_so_a_lone_successor_never_answers_for_a_date_before_it_began(store, fakes):   # NM4, P2 and P2b, R3-M1
     for caps in (RETAIN, {"supports": {}}):
         r = router(store, ("a", fakes(caps, [V2])))
-        ask = gr.Ask(ASK.query, ASK.tier, ASK.tag, ASK.scope, ASK.cfg, as_of=date(2025, 6, 1), window=PastRange(date(2025, 6, 1), date(2025, 6, 1)))
-        with pytest.raises(Unavailable, match="no_edition_in_range"):
-            run(r.search(ask, 3.0))
+        with pytest.raises(Unavailable, match="past_edition_missing"):   # v1 is on file for that date and the provider did not return it: a retry, not "no record"
+            run(r.search(as_of(date(2025, 6, 1)), 3.0))
+        with pytest.raises(Unavailable, match="no_edition_in_range") as e:
+            run(r.search(as_of(date(2024, 6, 1)), 3.0))
+        assert e.value.note == "The earliest edition on file is in force from 2025-01-01."
+
+
+def test_a_period_the_provider_misses_an_edition_for_is_a_retry_never_no_record(store, fakes):   # R3-M1
+    r = router(store, ("a", fakes(RETAIN, [V2])))
+    with pytest.raises(Unavailable, match="past_edition_missing"):
+        run(r.search(past(), 3.0))
 
 
 def test_an_explicit_history_ask_to_a_provider_with_no_history_is_not_answered_with_todays_text(store, fakes):   # NM4, P2c

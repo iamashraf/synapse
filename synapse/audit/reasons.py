@@ -27,7 +27,7 @@ _TEMPLATES = [
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
     "engine_direct", "engine_langgraph", "graph_failed",
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step", "not in step", "not granted", "wrong version", "no pending write", "bad arguments",
-    "invalid query", "staff access unavailable", "body_too_large", "caller away", "offer of a person unanswered",
+    "invalid query", "staff access unavailable", "body_too_large", "caller away", "past edition could not be retrieved", "no edition in that period", "offer of a person unanswered",
     "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
     "forgotten: memory and voiceprint", "forgotten: memory", "forgotten: voiceprint", "forgotten: nothing held",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "query too long", "state unavailable", "livekit loop stopped", "answer log unavailable", "no checkpoint",

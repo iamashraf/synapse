@@ -73,6 +73,16 @@ class EditionTable:
     def superseded_ids(self) -> frozenset[str]:
         return frozenset(i for i, e in self.fresh().items() if e.superseded_by)
 
+    def lineage_of(self, ids) -> list[Edition]:
+        """Every edition connected to these by a replacement, in either direction."""
+        table, found, todo = self.fresh(), set(), list(ids)
+        while todo:
+            if (i := todo.pop()) in found or i not in table:
+                continue
+            found.add(i)
+            todo += [table[i].superseded_by or "", *(e.id for e in table.values() if e.superseded_by == i)]
+        return [table[i] for i in found]
+
     def lineage_ids(self) -> frozenset[str]:
         """Every edition that replaced one or was replaced: the ones that have a period to be chosen by (E21)."""
         return frozenset(i for e in self.fresh().values() if e.superseded_by for i in (e.id, e.superseded_by))

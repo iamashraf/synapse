@@ -76,6 +76,7 @@ export const messages = {
         retain_labels_narrowed: 'the new edition has fewer readers than the old one, so the old one is kept as it is until a person decides',
         retain_unsupported: 'the provider stopped keeping old editions before the history was linked, so nothing was withdrawn and a person decides',
         retained_unrouted: 'a replaced edition kept here is no longer routed here, so it is left as it is until a person decides',
+        retained_orphaned: 'the edition that replaced this one is gone, so the old one is kept as history until a person restores it, keeps it or purges it',
         retain_target_failed: 'the old edition failed at this provider, so it is left as it is until a person decides',
         retain_not_applied: 'the new edition is in place but the provider did not link the old one, so a person looks',
         retain_unverifiable: 'the provider gives no record hash, so the kept history cannot be confirmed',

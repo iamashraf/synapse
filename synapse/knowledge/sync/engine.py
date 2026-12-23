@@ -128,6 +128,7 @@ class SyncEngine:
     def _reconcile(self, p: RemoteProvider, wants: dict[str, Want], remote: dict, epoch: int, full: bool = False) -> Plan:
         mine = {i for i, w in wants.items() if p in self.chain(w)}
         pl = plan(wants, mine, remote)
+        wants = pl.wants   # this provider's own records: the supersedes cut to what it holds
         if full and self._mass_unroute(p, pl, len(remote)):
             pl.actions = [a for a in pl.actions if a.op != "unroute"]   # withdrawals and puts still go
         now = self.clock()
@@ -135,6 +136,10 @@ class SyncEngine:
             row = self.outbox.get(id, p.name)
             if not (row and row.state == SYNCED and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
                 self.outbox.synced(id, p.name, wants[id].op, wants[id].fingerprint, held.index_version, held.withdrawn_index_version or "")
+        for id in pl.not_held:   # nothing to withdraw there: synced, so the status reads "not held here", never pending
+            row = self.outbox.get(id, p.name)
+            if not (row and row.state == SYNCED and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
+                self.outbox.synced(id, p.name, wants[id].op, wants[id].fingerprint, "")
         for id, code in pl.conflicts.items():   # the log line below is once per change: the row is current after the first pass
             row = self.outbox.get(id, p.name)
             if not (row and row.state == CONFLICT and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):

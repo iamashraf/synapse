@@ -285,3 +285,13 @@ def test_a_failing_prune_is_logged_and_the_reconciler_still_runs(h, fake, monkey
     assert any(r.levelname == "ERROR" and "pruning failed type=OSError" in r.getMessage() for r in caplog.records)
     h.tick()
     assert "wire-fees" in fake.docs
+
+
+def test_a_console_withdrawal_at_a_provider_that_never_held_the_old_id_is_one_swap(h, fake):
+    h.approve("fees-2026")
+    h.withdraw("fees-2026", edition="fees-2027")   # never sent to the provider
+    h.approve("fees-2027")
+    h.commit(["fees-2027", "fees-2026"])
+    h.tick()
+    assert [c[0] for c in fake.calls() if c[0] in ("PUT", "DELETE")] == ["PUT"]
+    assert fake.docs["fees-2027"]["supersedes"] == ["fees-2026"] and "fees-2026" in fake.tombstones

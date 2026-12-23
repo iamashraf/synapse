@@ -27,11 +27,12 @@ class Want:
     tags: tuple[str, ...] = ()
     front: tuple[str, ...] = ()   # the ids in doc.supersedes that a front-matter link named (a person has not approved them in the console)
     by_link: bool = False   # a delete whose only cause is a front-matter link: a supersede delete, sent only when the new edition is confirmed and a person has allowed it
+    row_key: str = ""   # set by plan() on a put whose supersedes it cut for one provider: the unfiltered record hash, so the outbox row and the console see one want
 
     @property
     def fingerprint(self) -> str:
         """What a sync record must match to be current: the record hash of a put, nothing for a delete."""
-        return self.doc.record_sha256 if self.doc else ""
+        return self.row_key or (self.doc.record_sha256 if self.doc else "")
 
 
 def _doc(path: Path, supersedes: tuple[str, ...], approved: bool, meta: dict | None = None) -> Want:

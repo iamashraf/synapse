@@ -1,0 +1,77 @@
+"""A fake provider with the contract rev 8 purge route (docs/tech/ground-contract-rev8-purge-proposal.md), on top of the v0.3 write fake. Test-only."""
+import json
+from urllib.parse import urlparse
+
+from ingest_fakes import READ, WRITE, IngestFake, Reply, err
+
+PURGE = "purge-token-cccc"
+STORES = ("index", "text", "vectors", "derived", "cache", "backups")
+PURGE_CAPS = {"supports": {"ingest": True, "ingest_async": False, "purge": True},
+              "limits": {"max_query_chars": 300, "max_document_bytes": 2000, "max_documents": 50, "document_id_pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
+                         "reserved_ids": ["index", "log"], "purge_complete_days": 3, "backup_retention_days": 35}}
+
+
+class PurgeFake(IngestFake):
+    """.purged: id -> the receipt it holds; .slow: the next purges leave the vectors hidden (202) until advance(); .calls_to_purge: every purge body seen."""
+
+    def __init__(self, caps=None, slow=False, **kw):
+        super().__init__(caps={**PURGE_CAPS, **(caps or {})}, **kw)
+        self.purged: dict[str, dict] = {}
+        self.slow, self.purge_bodies = slow, []
+
+    def receipt(self, id) -> dict:
+        r = self.purged[id]
+        return {"purge_id": r["purge_id"], "id": id, "purged_at": "2026-12-23T10:00:00Z", "index_version": f"v{self.version}", "backups_expire_on": "2027-01-27",
+                "stores": r["stores"], **({"purge_request_id": r["request"]} if r.get("with_request") else {})}
+
+    def advance(self):
+        for r in self.purged.values():
+            r["stores"] = {s: ("hidden" if s == "backups" else "erased") for s in STORES}
+
+    def restore_live(self, id, rec):
+        """A restore from backup: the purged id is live again."""
+        self.purged.pop(id, None)
+        self.tombstones.pop(id, None)
+        self.docs[id] = rec
+
+    def handle(self, method, path, headers, raw) -> Reply:
+        url, auth = urlparse(path), headers.get("Authorization", "")
+        parts = url.path.split("/")
+        if len(parts) >= 4 and parts[:3] == ["", "v1", "documents"]:
+            id = parts[3]
+            if len(parts) == 5 and parts[4] == "purge" and method == "POST":
+                return self.purge(id, auth, raw)
+            if method == "GET" and len(parts) == 4 and auth in (f"Bearer {PURGE}", f"Bearer {WRITE}") and id in self.purged:
+                return Reply(410, {"error": "purged", **{k: v for k, v in self.receipt(id).items() if k != "purge_request_id"}})
+            if method == "GET" and len(parts) == 4 and auth == f"Bearer {PURGE}":
+                return super().handle(method, path, {**headers, "Authorization": f"Bearer {WRITE}"}, raw)
+            if method == "PUT" and id in self.purged:
+                return err(409, "purged")
+        return super().handle(method, path, headers, raw)
+
+    def purge(self, id, auth, raw) -> Reply:
+        if auth == f"Bearer {WRITE}" or auth == f"Bearer {READ}":
+            return err(403, "forbidden")
+        if auth != f"Bearer {PURGE}":
+            return err(401, "unauthorized")
+        body = json.loads(raw)
+        self.purge_bodies.append(body)
+        if id in self.purged:
+            r = self.purged[id]
+            if body["purge_request_id"] != r["request"] or body["expected_record_sha256"] != r["sha"]:
+                return err(409, "purge_conflict")
+            return Reply(200 if r["stores"]["vectors"] == "erased" else 202, {**self.receipt(id), "purge_request_id": r["request"]})
+        if id in self.docs:
+            return err(409, "current_edition")
+        if id not in self.tombstones:
+            return err(404, "invalid")
+        tomb = self.tombstones[id]
+        if body["expected_record_sha256"] != tomb["record_sha256"]:
+            return err(409, "sha_mismatch")
+        if body["dry_run"]:
+            return Reply(200, {"purge_request_id": body["purge_request_id"], "id": id, "state": "withdrawn", "artifacts": [{"store": "index", "count": 4}, {"store": "text", "count": 1}],
+                               "editions": [id], "caches": [{"store": "query_cache", "count": 2}], "backup_retention_days": 35})
+        self.bump()   # the tombstone stays: a list shows the purged id as withdrawn and a DELETE of it is a no-op, as the proposal says
+        stores = {s: ("hidden" if self.slow and s == "vectors" else "hidden" if s == "backups" else "erased") for s in STORES}
+        self.purged[id] = {"purge_id": f"pg-{len(self.purged) + 1:04d}", "request": body["purge_request_id"], "sha": body["expected_record_sha256"], "stores": stores}
+        return Reply(202 if self.slow else 200, {**self.receipt(id), "purge_request_id": body["purge_request_id"]})

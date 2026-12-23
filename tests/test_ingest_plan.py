@@ -92,6 +92,15 @@ def test_an_id_that_left_the_route_is_unrouted_and_one_never_there_is_ignored():
     assert run([w], [held(w, state="withdrawn")], routed=set()).actions == []
 
 
+def test_a_linked_old_id_live_at_a_provider_it_is_not_routed_to_is_unrouted_not_withdrawn():
+    new, old = put("fees"), Want("fees-2025", "delete", superseded_by="fees", by_link=True)
+    live = RemoteDoc("fees-2025", 1, "indexed", "v1")
+    assert run([new, old], [live], routed=set()).actions == [Action("fees-2025", "unroute", None, "unrouted")]   # the edition is not routed here
+    assert run([new, old], [live, held(new)], routed={"fees"}).actions == [Action("fees-2025", "unroute", None, "unrouted")]   # the edition is confirmed here
+    assert run([new, old], [live], routed={"fees"}).actions != [Action("fees-2025", "unroute", None, "unrouted")]   # the edition is routed here and not yet there
+    assert run([new, old], [], routed=set()).actions == [] and run([new, old], [RemoteDoc("fees-2025", 1, "withdrawn", "v1")], routed=set()).actions == []
+
+
 def test_a_withdrawn_id_still_live_at_a_provider_it_left_is_deleted_there_too():
     assert [(a.id, a.op) for a in run([delete()], [RemoteDoc("old", 1, "indexed", "v1")], routed=set()).actions] == [("old", "delete")]   # withdrawn, so the old provider keeps a tombstone
 

@@ -138,7 +138,7 @@ class SyncEngine:
         for id, code in pl.conflicts.items():   # the log line below is once per change: the row is current after the first pass
             row = self.outbox.get(id, p.name)
             if not (row and row.state == CONFLICT and row.current(wants[id].op, wants[id].fingerprint)) and self._note(p, wants[id], epoch):
-                self.outbox.failed(id, p.name, wants[id].op, wants[id].fingerprint, code, now + RETRY_DOCUMENT_S, conflict=True)
+                self.outbox.failed(id, p.name, wants[id].op, wants[id].fingerprint, code, now if code == "supersede_unconfirmed" else now + RETRY_DOCUMENT_S, conflict=True)   # unconfirmed: due when its edition is confirmed, as a refusal is when the allow comes
                 log.error("document.sync provider=%s id=%s result=conflict code=%s: a person decides", p.name, id, code)
         for id in pl.waiting:
             if self._note(p, wants[id], epoch) and wants[id].op == "put":

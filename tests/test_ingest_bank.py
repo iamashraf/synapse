@@ -277,6 +277,19 @@ def test_a_linked_id_is_never_deleted_where_its_new_edition_is_not_routed(tmp_pa
         b.close()
 
 
+def test_an_unconfirmed_link_is_retried_at_once_when_its_edition_becomes_confirmed(monkeypatch, run, h, fake):
+    orig = IngestFake.state
+    monkeypatch.setattr(IngestFake, "state", lambda self, id, rec, withdrawn=False: {k: v for k, v in orig(self, id, rec, withdrawn).items() if k != "record_sha256"})
+    _both_live_then_link(h, run)
+    monkeypatch.setenv(ALLOW_SUPERSEDE, "1")
+    assert run()[0] == 1 and fake.calls("DELETE") == []   # supersede_unconfirmed: a conflict row
+    monkeypatch.setattr(IngestFake, "state", orig)   # the provider now confirms the edition by its record hash
+    h.start()
+    h.engine.include_bank = True
+    fake.docs["fees"]["record_sha256"] = h.engine.snapshot()["fees"].doc.record_sha256   # in step, yet the old id is still live: the plain DELETE path
+    assert run()[0] == 0 and [c[1].split("?")[0] for c in fake.calls("DELETE")] == ["/v1/documents/fees-2025"]   # no hour of backing off
+
+
 def _resurrect_old(h, fake, run, monkeypatch):
     """The edition is in step with its supersedes record, yet the provider holds the old id live: the plain DELETE path."""
     _both_live_then_link(h, run)

@@ -17,6 +17,8 @@
 /* 6. Button to progress: fixed width, one bar segment per real phase */
 .pbtn{position:relative;overflow:hidden;min-inline-size:7.5rem}
 .pbar{position:absolute;inset:auto 0 0 0;block-size:.1875rem;display:flex;gap:.125rem}
+.f:has(.pbtn){flex-wrap:wrap}
+.f:has(.pbtn) .in{flex:1 1 10rem}
 .pbar i{flex:1;background:color-mix(in srgb,var(--on-accent) 25%,transparent);transition:background var(--dur-2) var(--ease)}
 .pbar i.on{background:var(--on-accent)}
 

@@ -1,8 +1,11 @@
 """guard.mask_search: a knowledge query is masked as a final line would be, stricter (dates always, every digit in a cue
 window), and without counting a line of the call's cue window."""
+import re
+
 import pytest
 
-from synapse.guard import cue_state, mask_display, mask_search
+from synapse.callstate.transcript import add_line, view
+from synapse.guard import cue_state, mask_caller, mask_display, mask_search
 
 CALL = "s" * 32
 
@@ -52,5 +55,40 @@ def test_a_query_counts_no_line_of_the_cue_window():
         for _ in range(6):
             mask_search("4 8 2 1", call)
         assert cue_state.d[call] == before and cue_state.live(call)
+    finally:
+        cue_state.end(call)
+
+
+YEAR_Q = "back in 2025 how much did you take for each cash withdrawal abroad on the everyday card"
+
+
+def test_a_year_in_a_question_is_not_a_secret():
+    assert mask_search(YEAR_Q, CALL) == YEAR_Q
+    assert mask_caller(YEAR_Q, CALL) == YEAR_Q
+    assert mask_display(YEAR_Q) != YEAR_Q  # the default masker is unchanged
+
+
+def test_the_year_stays_in_the_stored_caller_line_and_its_staff_view():
+    lines: list[dict] = []
+    line = add_line(lines, "caller", YEAR_Q, 0, "2026-12-24T00:00:00Z", call_id="t" * 32)
+    assert line["text"] == YEAR_Q and view(lines)[0]["text"] == YEAR_Q
+
+
+@pytest.mark.parametrize("text", [
+    "my date of birth is 12 03 1985", "I was born in 1985 and the fee in 2025", "my card number is 4111 1111 1111 1111",
+    "my pin is 2025", "what was the fee in 2025? my pin is 4821", "card 2025",
+])
+def test_a_secret_or_a_year_beside_one_is_still_withheld(text):
+    for out in (mask_search(text, CALL), mask_caller(text, CALL)):
+        assert "[number withheld]" in out
+        assert not re.search(r"1985|4111|4821|2025", out), out
+
+
+def test_a_year_is_withheld_while_a_cue_window_is_open_for_the_call():
+    call = CALL[:-1] + "d"
+    cue_state.step(call, "Please say your PIN")
+    try:
+        assert "2025" not in mask_search(YEAR_Q, call)
+        assert "2025" not in mask_caller(YEAR_Q, call)
     finally:
         cue_state.end(call)

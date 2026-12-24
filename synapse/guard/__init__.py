@@ -253,8 +253,8 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     `years` keeps a plain year readable and `durations` keeps a whole-minute timeout in seconds readable, on a line that
     names no secret, no birth and no "card"/"code" run; `durations` also keeps a range of two valid clock times
     ("06:00-22:00", opening hours) on such a line. The cues are per line, so a year stays readable after a PIN cue on
-    the previous line. Only for staff-facing document titles and previews and the console's studio routes, never for what
-    a caller said. Do not pass them for anything else."""
+    the previous line. Only for staff-facing document titles and previews, the console's studio routes, and a caller's
+    line through mask_search and mask_caller (where the call's cue window covers the earlier lines). Do not pass them for anything else."""
     v = vocab or _vocab.DEFAULT  # the call's sensitivity policy; None: the default
     text = _normalise(text)
 
@@ -488,10 +488,17 @@ def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) ->
 def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> str:
     """A knowledge search query, which leaves the process for the knowledge service and the grounding provider: mask_display's
     chain without counting the line (the turn's own masking counts it once, and a query can be a part of the line), strict
-    while a cue window is open for the call or the query names one, and dates withheld always."""
+    while a cue window is open for the call or the query names one, and dates withheld always. A plain year ("back in 2025")
+    stays: it names the period asked about, and a year beside a secret, a birth or a cue is still withheld (redact_keypad)."""
     strict = search_strict(text, call_id, vocab)
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
-    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab))
+    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab, years=True))
+
+
+def mask_caller(text: str, call_id: str | None = None) -> str:
+    """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
+    call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
+    return mask_display(text, call_id, years=True)
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.knowledge.answerlog import db_path
 from synapse.knowledge.docstore import DocRefused, DocStore
-from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.domain_pack import TagSet
 from synapse.knowledge.sync.chain import GENESIS
 from synapse.knowledge.sync.dryrun import check_draft
 from synapse.knowledge.sync.engine import SyncEngine
@@ -28,7 +28,7 @@ class UploadBody(BaseModel):
     filename: Annotated[str, StringConstraints(max_length=120)]
     content_b64: str   # the body cap bounds it; docstore checks the decoded size
     audience: Literal["public", "verified"]
-    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] = Field([], max_length=len(DOMAIN_TAGS))   # a set from the closed list
+    tags: TagSet = []   # a set from the closed list
 
 
 class ApproveBody(BaseModel):

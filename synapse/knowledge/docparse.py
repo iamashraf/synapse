@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 from pypdf import PdfReader
 
 from synapse.audit.row import AuditEvent, SubjectRef
-from synapse.knowledge import passages
+from synapse.knowledge import domain_pack, passages
 
 MAX_BYTES = 10_000_000       # the file on disk
 MAX_PAGES = 200              # PDF pages
@@ -186,7 +186,7 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
             passages.check_name(src)   # the loader's own rule, before anything is written
         except ValueError:
             raise IngestRefused("invalid name") from None
-        if any(t not in passages.DOMAIN_TAGS for t in (tags.split(", ") if tags else [])):   # exactly "a, b" from the closed set: no newline can add a key
+        if any(t not in domain_pack.tags() for t in (tags.split(", ") if tags else [])):   # exactly "a, b" from the closed set: no newline can add a key
             raise IngestRefused("invalid document")
         if dest.exists():
             raise IngestRefused("already exists")

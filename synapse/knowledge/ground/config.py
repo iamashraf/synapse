@@ -8,7 +8,8 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from synapse.knowledge.ground.client import DEFAULT_PEER, GRACE_S
 from synapse.knowledge.ground.mapping import MAX_ITEM_CHARS
-from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE
+from synapse.knowledge.domain_pack import Tag
+from synapse.knowledge.passages import SCOPE
 from synapse.pki.spec import IDENTITIES
 from synapse.providers.config import (
     ENTRY_NAME,
@@ -69,7 +70,7 @@ class Route(_Strict):
     needs any one of them. No scope and no tags is the default route."""
     name: str | None = Field(None, pattern=rf"^{ENTRY_NAME.pattern}$")   # logged as route=; required once there is more than one route
     scope: list[Annotated[str, StringConstraints(pattern=SCOPE.pattern)]] | None = Field(None, min_length=1)
-    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1)
+    tags: list[Tag] | None = Field(None, min_length=1)
     primary: str
     fallback: list[str] = Field([], max_length=3)   # tried in order, only when the one before is unavailable
 

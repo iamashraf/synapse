@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
 from synapse.guard.floor import FLOOR_SHA256
-from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge import domain_pack
 from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
 from synapse.studio.blocks.agent import AgentDef, Directory, validate_agent
 from synapse.studio.blocks.common import VERSION, canonical_json, version_sha
@@ -562,9 +562,9 @@ def _active_set(m: Manifest, models: dict, shas: dict, bad: dict) -> tuple[Activ
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}
     tools = {**{n: t for n, t in base.tools.items() if n not in gone}, **pick["tool"]}
     agents = pick["agent"]
-    # Tags are the closed set in code. Queues live in call-state, which escalates to the default queue for an unknown one.
+    # Tags are the domain pack's closed set. Queues live in call-state, which escalates to the default queue for an unknown one.
     d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),  # no policy_scopes: a scope that excludes an agent is checked at publish; here it would drop a live agent
-                  agents={n: a for n, (_, a) in agents.items()}, tags=DOMAIN_TAGS, queues=None)
+                  agents={n: a for n, (_, a) in agents.items()}, tags=domain_pack.tags(), queues=None)
     keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], sensitivity=next(iter(pick["sensitivity"].values()), None), unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,

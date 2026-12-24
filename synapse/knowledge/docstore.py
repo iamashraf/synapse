@@ -24,7 +24,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from synapse.knowledge import docfiles, passages
+from synapse.knowledge import docfiles, domain_pack, passages
 from synapse.knowledge.docfiles import SIDECAR, STEM
 from synapse.knowledge.docrecover import recover
 
@@ -121,7 +121,7 @@ class DocStore:
         m = NAME.fullmatch(filename) if isinstance(filename, str) else None
         if m is None:
             raise DocRefused("invalid name")
-        if not all(t in passages.DOMAIN_TAGS for t in tags):   # each tag becomes front matter text: only the closed set, never a newline
+        if not all(t in domain_pack.tags() for t in tags):   # each tag becomes front matter text: only the closed set, never a newline
             raise DocRefused("invalid document")
         if len(content_b64) > MAX_UPLOAD * 4 // 3 + 8:
             raise DocRefused("too large")

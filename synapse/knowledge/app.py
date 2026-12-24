@@ -48,7 +48,8 @@ from synapse.knowledge.gates import (
 from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
-from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
+from synapse.knowledge.domain_pack import Tag, TagSet
+from synapse.knowledge.passages import SCOPE, SHARED
 from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.settings import RetrievalSettings, load_settings
@@ -92,8 +93,8 @@ class SearchBody(BaseModel):
     call_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OUTER_QUERY_CHARS)]
     tier: Literal["unverified", "verified"]
-    tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
-    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
+    tag: Tag | None = None   # a topic tag for a near-miss question; an unknown one is a 422
+    tags: TagSet | None = Field(None, min_length=1)   # a set: a passage with any one of them matches
     as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
     include_superseded: StrictBool = False   # a past-period question without a date (E11)
     past: PastBody | None = None   # a past-period question the worker read from the caller's words, with its period (E21)

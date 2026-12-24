@@ -1,6 +1,7 @@
 import os
 import sys
 
+from synapse.knowledge import domain_pack
 from synapse.knowledge import result as gate
 from synapse.knowledge.answerlog import AnswerLog, db_path
 from synapse.knowledge.app import create_app
@@ -32,6 +33,11 @@ def build_listeners(env=os.environ) -> list[Listener]:
 def main() -> None:
     configure_logging()
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
+    try:
+        domain_pack.load()
+    except domain_pack.DomainPackError as e:
+        sys.exit(f"knowledge: {e}")   # a named pack or alias file that does not load: no start, never the built-in values
+    domain_pack.active()   # logs the pack and its sha256
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
         gate.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()

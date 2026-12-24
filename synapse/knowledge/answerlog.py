@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from synapse.guard import mask_display
-from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.domain_pack import Tag
 
 log = logging.getLogger("synapse.knowledge")
 Check = Literal["pass", "fail", "not_run"]
@@ -83,9 +83,9 @@ class AnswerRecord(BaseModel):
     early_kept: bool = False   # the search begun before the turn hook was the one used
     escalation_eid: str | None = None
     gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
-    tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown
+    tags: Annotated[list[Tag], Field(max_length=10)] = []   # domain tags of the passages shown
     low_confidence: bool = False   # a search was thin (the service's flag, whose threshold is configurable): stored at write time
-    searched_tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
+    searched_tags: Annotated[list[Tag], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
     provider: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""   # who served the evidence, and by which route and why: empty on a record from before they were kept
     route: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""
     route_why: Annotated[str, StringConstraints(pattern=rf"^({SERVED_LABEL.pattern})?$")] = ""

@@ -10,7 +10,8 @@ import logging
 from dataclasses import dataclass
 from datetime import date
 
-from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
+from synapse.knowledge.domain_pack import tags as domain_tags
+from synapse.knowledge.passages import SHARED, Passage
 from synapse.knowledge.result import SearchResult, effective_threshold
 
 TIER_LABELS = {"unverified": ("public",), "verified": ("public", "verified")}
@@ -107,7 +108,7 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, budget:
     # namespaced, so two providers' ids never collide in a reply, the cache or the answer record
     return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
                    title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
-                   text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS),   # the answer record accepts only the closed tag set
+                   text, old, effective.isoformat(), "", tuple(t for t in tags if t in domain_tags()),   # the answer record accepts only the closed tag set
                    valid_until=until, sized=sized,   # the two budget flags are advisory: a missing or non-bool value reads as false, never a refusal
                    evidence_truncated=sized and item.get("evidence_truncated") is True, exceeds_budget=sized and item.get("exceeds_budget") is True)
 

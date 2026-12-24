@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from synapse.knowledge import domain_pack
 from synapse.knowledge.citations import MARKER
 from synapse.knowledge.idtokens import canon, id_tokens, within
 from synapse.knowledge.pastrange import past_range
@@ -61,7 +62,7 @@ def asks_for_human(text: str) -> bool:
     return len(_WORD.findall(text)) <= MAX_HUMAN_WORDS and bool(_ASK_HUMAN.search(text) or _ASK_HUMAN_BARE.search(text))
 
 
-ALIASES_PATH = Path(__file__).with_name("search_aliases.json")   # {"aliases": {"heard word": "product name"}, "products": [names]}; plain words, no regex
+ALIASES_PATH = Path(__file__).with_name("search_aliases.json")   # {"aliases": {"heard word": "product name"}, "products": [names]}; plain words, no regex; the domain pack may name another
 
 
 def _whole_words(words) -> re.Pattern:
@@ -69,13 +70,19 @@ def _whole_words(words) -> re.Pattern:
     return re.compile(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, longest_first)) + r")(?!\w)" if longest_first else r"(?!)")
 
 
+def read_aliases(path: Path) -> tuple[dict[str, str], list[str]]:
+    """The alias file's map and product names; a file of another shape raises."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    aliases, products = data["aliases"], data["products"]
+    if not all(isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in aliases.items()) or not all(isinstance(p, str) and p.strip() for p in products):
+        raise ValueError(f"{path.name} maps a word to a name and lists names, all text")
+    return aliases, products
+
+
 @functools.cache
 def _aliases() -> tuple[re.Pattern, dict[str, str], re.Pattern, dict[str, str]]:
     """The alias pattern and its names, then the product pattern (every product name and every alias) and the product each means."""
-    data = json.loads(ALIASES_PATH.read_text(encoding="utf-8"))
-    aliases, products = data["aliases"], data["products"]
-    if not all(isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in aliases.items()) or not all(isinstance(p, str) and p.strip() for p in products):
-        raise ValueError(f"{ALIASES_PATH.name} maps a word to a name and lists names, all text")
+    aliases, products = read_aliases(domain_pack.active().aliases_path or ALIASES_PATH)
     names = {k.lower(): v for k, v in aliases.items()}
     meant = {p.lower(): p for p in products} | {k: v for k, v in names.items()}
     return _whole_words(aliases), names, _whole_words(meant), meant

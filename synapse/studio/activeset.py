@@ -5,7 +5,7 @@ from typing import Iterable, Mapping
 
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.guard.floor import FLOOR_SHA256
-from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge import domain_pack
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef, Directory
 from synapse.studio.blocks.common import canonical_json, sha256_of
@@ -34,8 +34,8 @@ class ActiveSet:
     catalogue_sha256: str
     floor_sha256: str
     packs_sha256: str
-    # Knowledge tags are not blocks: the closed set in code validates an agent's references.
-    tags: frozenset[str] = field(default=DOMAIN_TAGS)
+    # Knowledge tags are not blocks: the domain pack's closed set validates an agent's references.
+    tags: frozenset[str] = field(default_factory=domain_pack.tags)
     unevaluated: frozenset[str] = frozenset()  # agents live without a passed model eval
     sensitivity: tuple[Locked, SensitivityDef] | None = None  # the one active caller-data policy; None: the code default
 

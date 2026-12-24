@@ -267,6 +267,20 @@ async def _transcribed(events, hooks, closed=()):
                 warn_limited("stt_closed hook", e)
 
 
+async def _first_seen(upstream, seen):
+    """The model's chunks unchanged; `seen()` is called once, on the first."""
+    it = upstream.__aiter__()
+    try:
+        async for item in it:
+            if seen is not None:
+                seen()
+                seen = None
+            yield item
+    finally:
+        if hasattr(it, "aclose"):
+            await it.aclose()
+
+
 def _turns(deps):
     """The call's TurnTrace, or None for deps without turn evidence (a test's stand-in)."""
     return getattr(getattr(deps, "evidence", None), "turns", None)
@@ -583,7 +597,7 @@ class SynapseAgent(Agent):
             yield self._fault_line(deps)
 
     async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None,
-                            retry: bool = True):
+                            retry: bool = True, on_first_token=None):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the caller hears
         MODEL_TROUBLE once (a knowledge turn: a waiting line) and the model's answer follows if it arrives. The call fails before any token: the same line
         (unless already said) and the reply ends. The library's own limit of failures in a row would close the session without
@@ -621,6 +635,8 @@ class SynapseAgent(Agent):
         # the model's text goes through the output check; the fixed lines yielded below do not
         sent = with_caller_data(chat_ctx, self._caller_data_now(chat_ctx))  # innermost: no reader above ever sees it; compaction keeps chat_ctx
         node = self._sampled_node(sent, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, sent, tools, model_settings)
+        if on_first_token is not None:
+            node = _first_seen(node, on_first_token)
         it = checked_text(node, checks, failures.filtered_reply, lambda: self._fault_line(deps),
                           getattr(_turns(deps), "output", None)).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
@@ -656,7 +672,7 @@ class SynapseAgent(Agent):
                 if (compactor := getattr(deps, "compactor", None)) is not None and compactor.overflowed(e):
                     if retry and (ctx := await compactor.rescue(self, chat_ctx)) is not None:
                         failures.streak -= 1
-                        async for chunk in self._model_stream(ctx, tools, model_settings, checks, sampling, retry=False):
+                        async for chunk in self._model_stream(ctx, tools, model_settings, checks, sampling, retry=False, on_first_token=on_first_token):
                             yield chunk
                     elif not await compactor.give_up():
                         keep_reply(self.session)

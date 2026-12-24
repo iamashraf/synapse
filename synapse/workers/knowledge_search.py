@@ -125,11 +125,13 @@ class Searching:
         topic, follow, masked = self._topic, None, self._masked(raw)
         past = self._past(raw)   # from the caller's own words: the masked query has lost a year
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, past=past))
+        self._mark("search_sent")
         if topic:
             # the whole query masked: the topic was masked for the record, not for search
             follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags, past=past))
         try:
             body = await first
+            self._mark("ground_returned")
             bodies = [body, await follow] if body["status"] == NOT_IN_CONTEXT and follow else [body]
             return bodies, time.time()
         finally:
@@ -241,7 +243,9 @@ class Searching:
             async with self.checking(context, self._filler):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
+                self._mark("search_sent")
                 body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
+                self._mark("ground_returned")
                 self._observe(body)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)

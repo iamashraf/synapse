@@ -71,6 +71,12 @@ class AnswerRecord(BaseModel):
     dropped: int = Field(0, ge=0)   # unmarked sentences the check dropped, and how many of them carried a figure: counts only
     dropped_figure: int = Field(0, ge=0)
     total_ms: int = Field(ge=0)
+    stage_search_sent_ms: int | None = None   # ms from the turn's start (negative: began on the transcript), None when not reached; counts only
+    stage_ground_returned_ms: int | None = None
+    stage_model_request_ms: int | None = None
+    stage_first_token_ms: int | None = None
+    stage_first_release_ms: int | None = None
+    stage_end_ms: int | None = None
     escalation_eid: str | None = None
     gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
     tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown

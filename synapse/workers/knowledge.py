@@ -295,8 +295,10 @@ class Grounding(Searching, Recording, Offering):
         # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal); the
         # model's own offer, dropped while code owes one, goes before it, so the cap never counts it
         cap = [c for c in made if isinstance(c, (CodeSaysOffer, MaxSentencesCheck))]
-        stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling())
+        stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling(),
+                                    on_first_token=lambda: self._mark("first_token"))
         asked_at, waited = time.monotonic(), False
+        self._mark("model_request")
         try:
             async for chunk in stream:
                 if not waited:

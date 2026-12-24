@@ -1,5 +1,6 @@
 """One grounding provider as the router uses it: its capabilities, its breaker and one search, with the rules for a provider that does not judge."""
 import asyncio
+import contextvars
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ log = logging.getLogger("synapse.knowledge.ground")
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 SHED_FLOOR_S = 1.0   # how long a shed 503 with no usable Retry-After parks its provider (S11 says it sends one: this guards the one that does not)
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
+CALLER_LEFT: contextvars.ContextVar[list | None] = contextvars.ContextVar("caller_left", default=None)   # a request's mark: non-empty once its caller left before its own timeout
 NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
 
 
@@ -184,6 +186,7 @@ class RemoteProvider:
     async def _ask(self, ask: Ask, deadline_s: float, prefix: str) -> tuple[SearchResult, bool]:
         supports = self.caps.get("supports")
         supports = supports if isinstance(supports, dict) else {}
+        probe = self.breaker.failures >= self.breaker.threshold   # allowed while the threshold is met: this ask is the probe
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
         keeps = supports.get("include_superseded") is True   # a provider that keeps history is asked for it, never for a date: as_of would hide an unchanged document dated at upload (E21)
@@ -206,6 +209,10 @@ class RemoteProvider:
                 self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
             else:
                 self.breaker.failure()
+            raise
+        except asyncio.CancelledError:   # a caller that left says nothing of the provider: its probe is free again; any other cancel (a worker's timeout) keeps the cooldown
+            if probe and CALLER_LEFT.get():
+                self.breaker.neutral()
             raise
         except Exception as e:   # anything else is an outage too: the breaker counts it and the next provider is asked
             self.breaker.failure()

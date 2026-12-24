@@ -256,3 +256,87 @@ def test_a_worker_search_task_cancelled_mid_request_cancels_the_provider_request
             return closed
         closed = asyncio.run(go())
     assert [q for q, _ in client.cancelled] == [SLOW] and client.cancelled[0][1] - closed < 0.1
+
+
+# ---- a breaker probe the caller left: freed at once; a timed-out one keeps its cooldown ----
+
+def opened(client, now):
+    """A provider whose breaker opened and whose cooldown has passed: the next ask is the probe."""
+    p = gr.RemoteProvider("p0", client, lambda: now[0], judges=True, breaker_threshold=1, breaker_cooldown_s=10.0)
+    p.breaker.failure()
+    now[0] = 11.0
+    return p
+
+
+async def probe_left(p, client, left: bool):
+    """Starts the probe on SLOW and cancels it, marked as left by its caller or not (the cancel a worker timeout makes)."""
+    from synapse.knowledge.ground.provider import CALLER_LEFT
+    mark = []
+    token = CALLER_LEFT.set(mark)
+    probe = asyncio.create_task(p.search(gr.Ask(SLOW, "unverified", None, "shared", RetrievalSettings()), 3.0))
+    CALLER_LEFT.reset(token)
+    while not client.started:
+        await asyncio.sleep(0.01)
+    if left:
+        mark.append(True)
+    probe.cancel()
+    await asyncio.gather(probe, return_exceptions=True)
+
+
+def test_a_probe_its_caller_left_frees_the_next_probe_at_once():
+    now, client = [0.0], HeldClient(1, {SLOW: 5.0})
+    p = opened(client, now)
+
+    async def go():
+        await probe_left(p, client, True)
+        return await p.search(ASK, 3.0)
+    assert asyncio.run(go())[0].status == "ok" and p.breaker.state() == "closed"
+
+
+def test_a_probe_cancelled_without_its_caller_leaving_keeps_the_cooldown():
+    now, client = [0.0], HeldClient(1, {SLOW: 5.0})
+    p = opened(client, now)
+    asyncio.run(probe_left(p, client, False))
+    assert p.breaker.blocked()
+
+
+def test_a_probe_that_timed_out_counts_and_keeps_the_cooldown():
+    class TimesOut(HeldClient):
+        async def ground(self, *a, **kw):
+            raise Unavailable("timeout")
+    now = [0.0]
+    p = opened(TimesOut(1), now)
+    with pytest.raises(Unavailable):
+        asyncio.run(p.search(ASK, 3.0))
+    assert p.breaker.blocked() and p.breaker.failures == 2
+
+
+def test_after_a_freed_probe_still_one_probe_at_a_time():
+    now, client = [0.0], HeldClient(2, {SLOW: 5.0})
+    p = opened(client, now)
+
+    async def go():
+        await probe_left(p, client, True)
+        second = asyncio.create_task(p.search(gr.Ask(SLOW, "unverified", None, "shared", RetrievalSettings()), 3.0))
+        while len(client.started) < 2:
+            await asyncio.sleep(0.01)
+        with pytest.raises(Unavailable) as e:
+            await p.search(ASK, 3.0)
+        second.cancel()
+        await asyncio.gather(second, return_exceptions=True)
+        return e.value.reason
+    assert asyncio.run(go()) == "breaker_open"
+
+
+@pytest.mark.parametrize("budget_ms,wait,freed", [(None, 0.2, True), (400, 0.4, False)], ids=["left_early", "left_at_its_timeout"])
+def test_over_http_only_a_caller_that_left_before_its_own_timeout_frees_the_probe(tmp_path, budget_ms, wait, freed):
+    """A disconnect at the worker's own wait (budget_ms) is its timeout, not a caller that left."""
+    now, client = [0.0], HeldClient(1, {SLOW: 5.0})
+    p = opened(client, now)
+    ground = gr.GroundRouter({"p0": p}, [Route(primary="p0")], lambda: now[0])
+    extra = {} if budget_ms is None else {"budget_ms": budget_ms}
+    with live(tmp_path, ground) as base:
+        with pytest.raises(httpx.ReadTimeout):
+            post(base, "a", SLOW, timeout=wait, **extra)
+        time.sleep(0.1)
+    assert client.cancelled and p.breaker.blocked() is not freed

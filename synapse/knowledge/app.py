@@ -48,6 +48,7 @@ from synapse.knowledge.gates import (
 from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
+from synapse.knowledge.ground.provider import CALLER_LEFT
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.purge_routes import add_purge_routes
@@ -245,13 +246,19 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
-        search = asyncio.ensure_future(search_grounded(body, state, started))
+        left = []
+        mark = CALLER_LEFT.set(left)
+        search = asyncio.ensure_future(search_grounded(body, state, started))   # the task copies the mark with the context
+        CALLER_LEFT.reset(mark)
         gone = asyncio.ensure_future(disconnected(request))
         try:
             await asyncio.wait((search, gone), return_when=asyncio.FIRST_COMPLETED)
         finally:
             gone.cancel()
             if not search.done():   # the caller left: the provider request ends now and its slot frees (the slot's finally); no breaker hears of it
+                waits = ground_router.SEARCH_BUDGET_S if body.budget_ms is None else body.budget_ms / 1000
+                if time.perf_counter() - started < waits - ground_router.REPLY_S:   # a disconnect at the worker's own wait is its timeout, not a caller that left
+                    left.append(True)
                 search.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await search

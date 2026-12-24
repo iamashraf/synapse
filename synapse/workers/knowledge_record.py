@@ -53,7 +53,10 @@ class Recording:
         self._cfg = RetrievalSettings()
         self._began: float | None = None
         self._first: float | None = None
-        self._at: dict[str, float] = {}  # monotonic time of each STAGES mark of this reply, the first one kept
+        self._at: dict[str, float] = {}  # monotonic time of each STAGES mark of this reply (and "ack"), the first one kept
+        self._eot_ms: int | None = None
+        self._sent = 0  # /search requests since the last record: a search begun early counts toward the turn that takes it
+        self._early_kept = False
         self._tokens = _no_tokens()
         self._open: dict | None = None  # the finished reply's record, posted when the next reply starts or the agent exits
         self._flushing: set[asyncio.Task] = set()
@@ -119,6 +122,11 @@ class Recording:
     def _mark(self, stage: str) -> None:
         self._at.setdefault(stage, time.monotonic())
 
+    def _heard_eot(self, message) -> None:
+        """The wait the library measured between the caller's last speech and the final transcript; a typed line has none."""
+        v = (getattr(message, "metrics", None) or {}).get("end_of_turn_delay")
+        self._eot_ms = int(max(0.0, v) * 1000) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
     def _begin(self) -> None:
         if self._began is None:
             self._began = time.monotonic()
@@ -151,10 +159,13 @@ class Recording:
         now = time.monotonic()
         began = self._began if self._began is not None else now
         total_ms, first_ms = int((now - began) * 1000), int(((self._first or now) - began) * 1000)
-        at = lambda t: None if t is None else int((t - began) * 1000)  # a search the final transcript started is before the turn: negative
+        at = lambda t: None if t is None else max(0, int((t - began) * 1000))  # a search the final transcript started is before the turn: 0
         stages = {f"stage_{k}_ms": at(self._at.get(k)) for k in STAGES} | {"stage_first_release_ms": at(self._first), "stage_end_ms": total_ms}
-        self._began = self._first = None
-        self._at = {}
+        sent, ack = self._at.get("search_sent"), self._at.get("ack")
+        stages |= {"end_of_turn_wait_ms": self._eot_ms, "ack_at_ms": None if sent is None or ack is None else max(0, int((ack - sent) * 1000)),
+                   "searches": self._sent, "early_kept": self._early_kept}
+        self._began = self._first = self._eot_ms = None
+        self._at, self._sent, self._early_kept = {}, 0, False
         aid = uuid.uuid4().hex
         escalation = self._arm_offer(aid, status, passages, shown, spoken) or self._escalation_note
         self._escalation_note = None

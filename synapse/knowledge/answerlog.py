@@ -71,12 +71,16 @@ class AnswerRecord(BaseModel):
     dropped: int = Field(0, ge=0)   # unmarked sentences the check dropped, and how many of them carried a figure: counts only
     dropped_figure: int = Field(0, ge=0)
     total_ms: int = Field(ge=0)
-    stage_search_sent_ms: int | None = None   # ms from the turn's start (negative: began on the transcript), None when not reached; counts only
+    stage_search_sent_ms: int | None = None   # ms from the turn's start (never negative: a search begun on the transcript reads 0), None when not reached; counts only
     stage_ground_returned_ms: int | None = None
     stage_model_request_ms: int | None = None
     stage_first_token_ms: int | None = None
     stage_first_release_ms: int | None = None
     stage_end_ms: int | None = None
+    end_of_turn_wait_ms: int | None = Field(None, ge=0)   # the caller's last speech to the final transcript, the library's end_of_turn_delay
+    ack_at_ms: int | None = Field(None, ge=0)   # the neutral line's release from the first search's start; None when none played
+    searches: int = Field(0, ge=0)   # /search requests of the reply, the early ones included
+    early_kept: bool = False   # the search begun before the turn hook was the one used
     escalation_eid: str | None = None
     gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
     tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown

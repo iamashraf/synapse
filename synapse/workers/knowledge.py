@@ -153,6 +153,7 @@ class Grounding(Searching, Recording, Offering):
     def _say_filler(self) -> None:
         if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):
             self.session.say(line)
+            self._mark("ack")
 
     async def _filler_after_delay(self) -> None:
         await asyncio.sleep(pace.settings().filler_delay)

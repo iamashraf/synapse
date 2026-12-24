@@ -14,7 +14,7 @@ TABLE = {
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "document.withdraw", "sim.run",
+              "document.read", "document.approve", "document.withdraw", "document.purge", "sim.run",
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
               "audit.read", "erasure.run", "prompts.read", "prompts.feedback", "prompts.release"},
     "flow_designer": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "tools.read", "tools.draft",

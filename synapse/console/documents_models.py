@@ -56,7 +56,8 @@ class Item(BaseModel):
     effective_date: safe(r"\d{4}-\d\d-\d\d")
     chars: int = Field(ge=0, le=10**8)
     sha256: safe(r"[0-9a-f]{64}")
-    status: Literal["draft", "approved", "withdrawn"]
+    status: Literal["draft", "approved", "withdrawn", "purged"]
+    purged_at: Stamp = None   # set when status is purged: the file is hollow, the id stays taken
     builtin: bool
     superseded: bool = False   # a withdrawn document a newer edition replaced: the list reads Superseded, not Withdrawn
     tags: list[Tag] = Field([], max_length=len(TAGS))

@@ -7,7 +7,8 @@ from ingest_harness import FM, Harness
 
 from synapse.knowledge.ground.config import Route
 from synapse.knowledge.sync.bank import ingest_bank, main
-from synapse.knowledge.sync.engine import ALLOW_SUPERSEDE, SyncEngine
+from synapse.knowledge.sync.engine import SyncEngine
+from synapse.knowledge.sync.reconcile import ALLOW_SUPERSEDE
 
 
 @pytest.fixture

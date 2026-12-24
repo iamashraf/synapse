@@ -8,14 +8,20 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import httpx
 
 from synapse.knowledge.ground.client import DEFAULT_PEER, MAX_BODY, _is_tls
-from synapse.knowledge.ground.ingest_wire import CODE, Doc, RemoteDoc, WireError, state_of
+from synapse.knowledge.ground.ingest_wire import (
+    CODE,
+    Doc,
+    RemoteDoc,
+    WireError,
+    state_of,
+)
 from synapse.tls.clients import _check, sni_hook_sync, sync_transport
 from synapse.tracing import inject_headers
 
@@ -23,8 +29,8 @@ log = logging.getLogger("synapse.knowledge.ground")
 RETRY_AFTER_CAP_S = 300.0   # a write is not on a caller's clock: a provider's Retry-After is honoured far longer than a search's 30 s
 ERROR_BODY = 1 << 14   # the part of an error reply that is read, to find its code
 KNOWN = frozenset({"invalid", "unsupported_field", "unauthorized", "forbidden", "too_large", "overloaded", "busy", "unavailable", "stale_revision",
-                   "revision_conflict", "withdrawn", "superseded", "sha_mismatch", "label_not_allowed"})   # the contract's list: any other code is only its status
-PER_DOCUMENT = frozenset({400, 409, 413, 422})
+                   "revision_conflict", "withdrawn", "superseded", "sha_mismatch", "label_not_allowed", "purged", "current_edition", "purge_conflict", "unsupported"})   # the contract's list: any other code is only its status
+PER_DOCUMENT = frozenset({400, 409, 410, 413, 422})   # 410: the id was purged
 FIELD = frozenset({"id", "text", "labels", "effective_date", "supersedes", "keep_superseded", "tags", "documents", "reason", "updated_since", "content_sha256"})
 BODY_CODES = frozenset({"json", "schema", "oversize"})   # a reply that broke the wire is a provider fault: try again later
 
@@ -40,6 +46,8 @@ class IngestError(Exception):
             self.kind = "credential"   # a fault for every document: the provider's ingest is marked down once
         elif status in PER_DOCUMENT or code == "label_not_allowed":
             self.kind = "document"
+        elif status == 0 and code == "invalid":
+            self.kind = "config"   # our own request failed its checks before it was sent: sending it again changes nothing
         elif status in (408, 429) or status >= 500 or status == 0 or code in BODY_CODES:
             self.kind = "transient"
         else:
@@ -64,7 +72,7 @@ def _retry_after(r: httpx.Response) -> float:
         return 0.0
     if when.tzinfo is None:
         return 0.0
-    return max(0.0, min((when - datetime.now(timezone.utc)).total_seconds(), RETRY_AFTER_CAP_S))
+    return max(0.0, min((when - datetime.now(UTC)).total_seconds(), RETRY_AFTER_CAP_S))
 
 
 def _refusal(status: int, raw: bytes, retry_after_s: float) -> IngestError:
@@ -81,9 +89,9 @@ def _refusal(status: int, raw: bytes, retry_after_s: float) -> IngestError:
 
 class IngestClient:
     def __init__(self, url: str, token: str, *, timeout_s: float = 5.0, server_name: str | None = None, peer: str = DEFAULT_PEER,
-                 transport: httpx.BaseTransport | None = None, tls_dir: Path | None = None):
+                 transport: httpx.BaseTransport | None = None, tls_dir: Path | None = None, credential: str = "write"):
         if not token.strip():
-            raise ValueError("the write token is blank")
+            raise ValueError(f"the {credential} token is blank")
         if server_name is not None and not server_name.strip():
             raise ValueError("server_name is set but blank")
         self.url, self.timeout_s, self._token = url.rstrip("/"), timeout_s, token
@@ -95,7 +103,7 @@ class IngestClient:
     def close(self) -> None:
         self._http.close()
 
-    def _call(self, method: str, path: str, *, body: dict | None = None, params: dict | None = None, ok=(200,)) -> tuple[int, bytes, float]:
+    def call(self, method: str, path: str, *, body: dict | None = None, params: dict | None = None, ok=(200,)) -> tuple[int, bytes, float]:
         headers = inject_headers({"Authorization": f"Bearer {self._token}", "Accept": "application/json", "Accept-Encoding": "identity"})
         deadline = time.monotonic() + self.timeout_s
         try:
@@ -121,7 +129,7 @@ class IngestClient:
             raise IngestError("config_tls") from None
 
     @staticmethod
-    def _state(raw: bytes, status: int) -> RemoteDoc:
+    def doc_state(raw: bytes, status: int) -> RemoteDoc:
         try:
             obj = json.loads(raw)
         except (ValueError, RecursionError):
@@ -132,7 +140,7 @@ class IngestClient:
             raise IngestError("schema", status) from None
 
     def put(self, doc: Doc, *, revision: int | None = None, dry_run: bool = False) -> PutResult:
-        status, raw, wait = self._call("PUT", f"/v1/documents/{doc.id}", body=doc.put_json(revision), params={"dry_run": "true"} if dry_run else None, ok=(200, 202))
+        status, raw, wait = self.call("PUT", f"/v1/documents/{doc.id}", body=doc.put_json(revision), params={"dry_run": "true"} if dry_run else None, ok=(200, 202))
         if dry_run:
             try:
                 if json.loads(raw).get("valid") is not True:
@@ -140,26 +148,26 @@ class IngestClient:
             except (ValueError, AttributeError, RecursionError):
                 raise IngestError("schema", status) from None
             return PutResult(status, None)
-        return PutResult(status, self._state(raw, status), wait)
+        return PutResult(status, self.doc_state(raw, status), wait)
 
     def delete(self, doc_id: str, reason: str = "withdrawn") -> RemoteDoc:
-        status, raw, _ = self._call("DELETE", f"/v1/documents/{doc_id}", params={"reason": reason})
-        return self._state(raw, status)
+        status, raw, _ = self.call("DELETE", f"/v1/documents/{doc_id}", params={"reason": reason})
+        return self.doc_state(raw, status)
 
     def get(self, doc_id: str) -> RemoteDoc | None:
         try:
-            status, raw, _ = self._call("GET", f"/v1/documents/{doc_id}")
+            status, raw, _ = self.call("GET", f"/v1/documents/{doc_id}")
         except IngestError as e:
             if e.status == 404:
                 return None
             raise
-        return self._state(raw, status)
+        return self.doc_state(raw, status)
 
     def list_documents(self, *, state: str | None = None, max_pages: int = 100) -> list[RemoteDoc]:
         """Every record, ordered by id. A cursor that repeats or runs past max_pages is an error, never an endless loop."""
         out, cursor, seen = [], None, set()
         for _ in range(max_pages):
-            status, raw, _ = self._call("GET", "/v1/documents", params={k: v for k, v in (("cursor", cursor), ("state", state)) if v})
+            status, raw, _ = self.call("GET", "/v1/documents", params={k: v for k, v in (("cursor", cursor), ("state", state)) if v})
             try:
                 page = json.loads(raw)
                 rows, cursor = page["documents"], page.get("next")

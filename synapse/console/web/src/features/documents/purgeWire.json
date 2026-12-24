@@ -1,0 +1,60 @@
+{
+  "dry": {
+    "id": "wire-fees",
+    "ready": true,
+    "manual": [
+      "citesearch"
+    ],
+    "host": {
+      "files": 1,
+      "answers": 2,
+      "scrubbed_answers": false
+    },
+    "providers": [
+      {
+        "provider": "citetrail",
+        "state": "pending",
+        "purge_complete_days": 35,
+        "artifacts": [
+          {
+            "store": "index",
+            "count": 4
+          }
+        ],
+        "editions": [
+          "wire-fees"
+        ],
+        "caches": [
+          {
+            "store": "query_cache",
+            "count": 2
+          }
+        ],
+        "backup_retention_days": 35,
+        "error": null
+      }
+    ]
+  },
+  "done": {
+    "id": "wire-fees",
+    "purged": true,
+    "purge_request_id": "pr-00000001",
+    "reason": "retention",
+    "purged_at": "2026-12-23T10:00:00Z",
+    "replayed": false,
+    "manual": [],
+    "providers": [
+      {
+        "provider": "citetrail",
+        "state": "verified",
+        "code": null,
+        "stores": {
+          "index": "erased",
+          "backups": "hidden"
+        },
+        "backups_expire_on": "2027-01-27",
+        "overdue": false
+      }
+    ]
+  }
+}

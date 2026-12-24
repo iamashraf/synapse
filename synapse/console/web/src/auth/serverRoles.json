@@ -41,6 +41,7 @@
  "admin": [
   "audit.read",
   "document.approve",
+  "document.purge",
   "document.read",
   "document.withdraw",
   "erasure.run",

@@ -10,7 +10,7 @@ import pytest
 from knowledge_fakes import write
 from test_knowledge_documents import OLD, TOKEN, _prod_app, b64, build, fail_sync
 
-from synapse.knowledge import docstore
+from synapse.knowledge import docfiles, docstore
 
 NEW = "# Wire fees\n\nAn outbound wire now costs fifty pounds exactly.\n"
 
@@ -120,13 +120,13 @@ def test_an_old_file_that_cannot_move_undoes_the_edition(env, monkeypatch):
 
 
 def test_a_failed_sidecar_write_moves_nothing(env, monkeypatch):
-    real = docstore._write_synced
+    real = docfiles.write_synced
 
     def fail(path, text, mode):
         if path.parent == env.withdrawn:
             raise OSError("disk full")
         return real(path, text, mode)
-    monkeypatch.setattr(docstore, "_write_synced", fail)
+    monkeypatch.setattr(docfiles, "write_synced", fail)
     assert approve(env).json() == {"detail": "write failed"}
     unchanged(env)
 
@@ -239,9 +239,9 @@ def test_restart_after_an_edition_through_the_real_wiring(tmp_path, monkeypatch)
 
 def test_the_sidecar_is_synced_before_the_edition_is_committed(env, monkeypatch):
     """A power loss after the edition's rename must not lose the sidecar, or recover() could not finish the move."""
-    trace, real_replace, real_sync = [], os.replace, docstore._sync_dirs
+    trace, real_replace, real_sync = [], os.replace, docfiles.sync_dirs
     monkeypatch.setattr(docstore.os, "replace", lambda a, b: (trace.append(("replace", Path(b).name)), real_replace(a, b))[1])
-    monkeypatch.setattr(docstore, "_sync_dirs", lambda *d: (trace.append(("sync", tuple(x.name for x in d))), real_sync(*d))[1])
+    monkeypatch.setattr(docfiles, "sync_dirs", lambda *d: (trace.append(("sync", tuple(x.name for x in d))), real_sync(*d))[1])
     assert approve(env).status_code == 200
     side, edition = trace.index(("replace", "wire-fees.withdrawn.json")), trace.index(("replace", "wire-fees-v2.md"))
     assert ("sync", ("withdrawn",)) in trace[side:edition]

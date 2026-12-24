@@ -20,51 +20,24 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from synapse.guard import mask_display
-from synapse.knowledge import passages
-from synapse.knowledge.ground.ingest_wire import body_of, text_sha256
+from synapse.knowledge import docfiles, passages
+from synapse.knowledge.docfiles import SIDECAR, STEM
+from synapse.knowledge.docrecover import recover
 
 MAX_UPLOAD = 2_000_000   # decoded bytes; docparse.MAX_BYTES (10 MB) is the library's own wider cap
-STEM = r"[a-z][a-z0-9-]{0,40}"
 NAME = re.compile(rf"({STEM})\.(pdf|docx|md|txt)")   # the stem is the document id and the id the passages cite
 PARSE_TIMEOUT = 30.0
-PREVIEW = 600
 MAX_DOCS = 500   # drafts + approved + withdrawn: a full store refuses the next upload
 PENDING = "draft"   # the approved_by of a draft; a draft never leaves drafts/ with it
-SIDECAR = ".withdrawn.json"
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
 log = logging.getLogger("synapse.knowledge")
 
-
-def _write_synced(path: Path, text: str, mode: int) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-
-
-def _sync_dirs(*dirs: Path) -> None:
-    """A rename is durable only once its folder is synced."""
-    for d in dirs:
-        fd = os.open(d, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-
-def _drop_sidecar(side: Path, doc_id: str) -> None:
-    """Rollback cleanup that never raises: a sidecar left beside an approved file is ignored, and recover() drops it at startup."""
-    try:
-        side.unlink(missing_ok=True)
-    except OSError:
-        log.error("document withdraw sidecar left id=%s", doc_id)
 
 
 class DocRefused(ValueError):
@@ -74,53 +47,16 @@ class DocRefused(ValueError):
         self.reason = reason
 
 
-def _tags(meta: dict) -> list[str]:
-    return sorted(set(meta.get("tags", "").replace(",", " ").split()))
-
-
-def _preview(body: str) -> str:
-    """Mask, then cut: a cut first could leave "2025" of a card as a plain year. Only a window 4x the preview is masked, so the cost
-    is bounded; a number straddling the window edge starts past the cut, and a run reaching from before the cut to past the edge
-    still holds 4+ digits inside the window, so it is withheld. A placeholder the cut splits ("[numb") is dropped whole.
-    """
-    text = mask_display(body.strip()[:PREVIEW * 4], years=True)[:PREVIEW]
-    return text[:text.rfind("[")] if text.rfind("[") > text.rfind("]") else text
-
-
-def _meta(path: Path) -> dict:
-    meta, title, sections = passages.parse(path)
-    body = body_of(path.read_text(encoding="utf-8"))
-    return {"id": path.stem, "title": mask_display(title, years=True), "audience": meta["audience"], "effective_date": meta["effective_date"], "tags": _tags(meta),
-            "approved_by": meta["approved_by"], "chars": len(body), "sha256": text_sha256(body),
-            "sections": len(sections), "preview": _preview(body)}
-
-
 class DocStore:
     def __init__(self, bank: Path, drafts: Path, approved: Path, withdrawn: Path):
         self.bank, self.drafts, self.approved, self.withdrawn = Path(bank), Path(drafts), Path(approved), Path(withdrawn)
+        self.is_purged: Callable[[str], bool] = lambda doc_id: False   # the service sets it from the purge ledger: a purged id is never reused, and a purged edition serves no text
+        self.purge_hooks: list[Callable[[str], None]] = []   # called with an id when its file is hollowed: a cache of its text lets go
         self.lock = threading.RLock()   # reentrant: a route holds it across approve() and sync.note(); the first sync attempt runs after it is released
 
     def recover(self) -> None:
-        """At startup, before any document request: a sidecar without its moved file is a withdraw that never reached the move
-        (or was rolled back); drop it. If it names an edition that is already approved, the edition's commit happened: finish the move."""
-        with self.lock:
-            for p in self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else []:
-                doc_id = p.name.removesuffix(SIDECAR)
-                new = self.withdrawal(doc_id)["superseded_by"]
-                edition_live = bool(new) and (self.approved / f"{new}.md").is_file()
-                if (self.withdrawn / f"{doc_id}.md").is_file():
-                    if edition_live:   # a crash after both moves, before the draft's unlink: the edition must not also read as a draft
-                        (self.drafts / f"{new}.md").unlink(missing_ok=True)
-                    continue
-                if edition_live and re.fullmatch(STEM, doc_id) and (self.approved / f"{doc_id}.md").is_file():
-                    os.replace(self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md")
-                    (self.drafts / f"{new}.md").unlink(missing_ok=True)   # the edition's draft, left by the crash
-                    _sync_dirs(self.withdrawn, self.approved)
-                    log.warning("document edition finished at startup id=%s supersedes=%s", new, doc_id)
-                else:
-                    p.unlink(missing_ok=True)
-            for p in self.withdrawn.glob(".*.withdrawn.tmp") if self.withdrawn.is_dir() else []:
-                p.unlink(missing_ok=True)
+        """At startup, before any document request: finish an edition a crash left half done, and drop a withdraw sidecar that never reached its move."""
+        recover(self)
 
     def withdrawal(self, doc_id: str) -> dict:
         """Who and when from the sidecar; null for any field that is missing or not in shape."""
@@ -149,7 +85,13 @@ class DocStore:
     def superseded_file(self, doc_id: str) -> Path | None:
         """The file of an edition a newer one replaced (its withdrawal sidecar names the successor), None for any other id. A plain withdrawal has none."""
         found = self._find(doc_id)
-        return found[1] if found and found[0] == "withdrawn" and self.withdrawal(doc_id)["superseded_by"] else None
+        return found[1] if found and found[0] == "withdrawn" and self.withdrawal(doc_id)["superseded_by"] and not self.is_purged(doc_id) else None
+
+    def _refuse_purged(self, doc_id: str) -> None:
+        """A purged id stays taken even if its hollow file is lost: the ledger is the record."""
+        if self.is_purged(doc_id):
+            log.warning("document refused id=%s: purged", doc_id)
+            raise DocRefused("already exists")
 
     def list(self) -> list[dict]:
         rows = []
@@ -157,7 +99,7 @@ class DocStore:
                                       ("withdrawn", self.withdrawn, False)):
             for p in passages.document_paths(root) if root.is_dir() else []:
                 try:
-                    m = _meta(p)
+                    m = docfiles.file_meta(p)
                 except (ValueError, OSError, UnicodeDecodeError):
                     continue   # an unreadable file is not listed, never echoed
                 rows.append({k: m[k] for k in ("id", "title", "audience", "effective_date", "tags", "chars", "sha256")} | {"status": status, "builtin": builtin}
@@ -169,7 +111,7 @@ class DocStore:
         if found is None:
             raise DocRefused("not found")
         try:
-            m = _meta(found[1])
+            m = docfiles.file_meta(found[1])
         except (ValueError, OSError, UnicodeDecodeError):
             raise DocRefused("not found") from None
         who = self.withdrawal(doc_id) if found[0] == "withdrawn" else {"withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
@@ -191,6 +133,7 @@ class DocStore:
             raise DocRefused("too large")
         stem, ext = m.groups()
         with self.lock:
+            self._refuse_purged(stem)
             if any((r / f"{stem}.md").exists() for r in (self.bank, self.approved, self.drafts, self.withdrawn)):   # a withdrawn name is never reused
                 raise DocRefused("already exists")
             if sum(len(list(r.glob("*.md"))) for r in (self.drafts, self.approved, self.withdrawn)) >= MAX_DOCS:
@@ -211,7 +154,7 @@ class DocStore:
             if r.returncode != 0:
                 raise DocRefused("invalid document")
             out = self.drafts / f"{stem}.md"
-            return {**_meta(out), "status": "draft", "builtin": False, "upload_sha256": hashlib.sha256(data).hexdigest(), "upload_bytes": len(data)}
+            return {**docfiles.file_meta(out), "status": "draft", "builtin": False, "upload_sha256": hashlib.sha256(data).hexdigest(), "upload_bytes": len(data)}
 
     def approve(self, doc_id: str, approver: str, supersedes: str | None = None) -> dict:
         """Move the draft into the approved folder as `approver`; if a step fails the draft stays and nothing is approved.
@@ -228,6 +171,7 @@ class DocStore:
             found = self._find(doc_id)
             if found is None or found[0] != "draft":
                 raise DocRefused("not found")
+            self._refuse_purged(doc_id)
             if any((r / f"{doc_id}.md").exists() for r in (self.bank, self.approved, self.withdrawn)):
                 raise DocRefused("already exists")
             if supersedes is not None:
@@ -245,24 +189,24 @@ class DocStore:
             stale = [p for p in (self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else [])
                      if not (self.withdrawn / f"{p.name.removesuffix(SIDECAR)}.md").is_file()]
             try:
-                _write_synced(tmp, text, 0o644)
+                docfiles.write_synced(tmp, text, 0o644)
                 passages.parse(tmp)
                 for p in stale:
                     p.unlink()
                 if stale:
-                    _sync_dirs(self.withdrawn)
+                    docfiles.sync_dirs(self.withdrawn)
                 if supersedes:
                     self.withdrawn.mkdir(parents=True, exist_ok=True, mode=0o700)
                     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    _write_synced(stmp, json.dumps({"withdrawn_by": approver, "withdrawn_at": at, "superseded_by": doc_id}), 0o600)
+                    docfiles.write_synced(stmp, json.dumps({"withdrawn_by": approver, "withdrawn_at": at, "superseded_by": doc_id}), 0o600)
                     os.replace(stmp, side)
-                    _sync_dirs(self.withdrawn)   # the sidecar is durable before the edition is: recover() needs it to finish the move
+                    docfiles.sync_dirs(self.withdrawn)   # the sidecar is durable before the edition is: recover() needs it to finish the move
                 os.replace(tmp, dest)
                 try:
                     if supersedes:
                         os.replace(old, gone)
                         moved = True
-                    _sync_dirs(self.approved, *([self.withdrawn] if supersedes else []))
+                    docfiles.sync_dirs(self.approved, *([self.withdrawn] if supersedes else []))
                 except BaseException:
                     if moved:   # the old file first: a crash after this and before the unlink below leaves both approved, never neither
                         try:
@@ -277,7 +221,7 @@ class DocStore:
                 raise
             except Exception:
                 if side and not moved:   # nothing moved, or the move back succeeded
-                    _drop_sidecar(side, supersedes)
+                    docfiles.drop_sidecar(side, supersedes)
                 raise DocRefused("write failed") from None
             finally:
                 tmp.unlink(missing_ok=True)
@@ -287,7 +231,7 @@ class DocStore:
                 found[1].unlink(missing_ok=True)
             except OSError:   # approved and live; a draft left behind is listed again and a second approve answers already exists
                 pass
-            return {**_meta(dest), "status": "approved", "builtin": False}
+            return {**docfiles.file_meta(dest), "status": "approved", "builtin": False}
 
     def _check_unused(self, doc_id: str) -> None:
         for p in [*passages.document_paths(self.bank), *passages.document_paths(self.approved), *passages.document_paths(self.drafts)]:
@@ -316,30 +260,30 @@ class DocStore:
             rolled_back = False
             try:
                 self.withdrawn.mkdir(parents=True, exist_ok=True, mode=0o700)
-                _write_synced(tmp, json.dumps({"withdrawn_by": by, "withdrawn_at": at}), 0o600)
+                docfiles.write_synced(tmp, json.dumps({"withdrawn_by": by, "withdrawn_at": at}), 0o600)
                 os.replace(tmp, side)
                 os.replace(src, dest)
                 try:
-                    _sync_dirs(self.withdrawn, self.approved)
+                    docfiles.sync_dirs(self.withdrawn, self.approved)
                 except BaseException:
                     try:
                         os.replace(dest, src)
                     except OSError:   # the file stays withdrawn with its sidecar
                         raise DocRefused("rollback failed") from None
                     rolled_back = True
-                    _drop_sidecar(side, doc_id)
-                    _sync_dirs(self.withdrawn, self.approved)
+                    docfiles.drop_sidecar(side, doc_id)
+                    docfiles.sync_dirs(self.withdrawn, self.approved)
                     raise
             except DocRefused:
                 raise
             except Exception:
                 if not dest.exists() and not rolled_back:   # a failure before the move; the rollback has done its own cleanup
-                    _drop_sidecar(side, doc_id)
+                    docfiles.drop_sidecar(side, doc_id)
                 raise DocRefused("write failed") from None
             finally:
                 tmp.unlink(missing_ok=True)
             try:
-                m = _meta(dest)
+                m = docfiles.file_meta(dest)
             except (ValueError, OSError, UnicodeDecodeError):   # withdrawn already: answer with what is known
                 log.error("document withdrawn but not readable id=%s", doc_id)
                 m = {"id": doc_id}

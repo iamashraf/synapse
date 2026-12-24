@@ -78,7 +78,7 @@ def test_search_returns_numbered_passages(client, fake):
     fake.reply = Reply(payload=body(evidence=[ev(), ev(id="fake:fees@2026-02-01", text="A SEPA payment costs 2 pounds.")]))
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and [p["n"] for p in r["passages"]] == [1, 2]
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "doc_id", "heading_path", "audience", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
     assert r["passages"][0]["passage_id"] == "fake:fees@2026-01-01"
 
 
@@ -306,9 +306,13 @@ def test_main_binds_loopback_by_default(monkeypatch):
     monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     monkeypatch.setattr(main_module, "DocStore", lambda *dirs: "store")
     monkeypatch.setattr(main_module.SyncEngine, "open", lambda store, router: ("sync", store, router))
+    monkeypatch.setattr(main_module.purge_clients, "build", dict)
+    monkeypatch.setattr(main_module, "AnswerLog", lambda path: "answers")
+    monkeypatch.setattr(main_module.PurgeEngine, "open", lambda store, sync, clients, answers: ("purge", sync, clients, answers))
     main_module.main()
     assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802, "args": ("router", count_words),
-                    "kw": {"docstore": "store", "sync": ("sync", "store", "router")}}
+                    "kw": {"docstore": "store", "sync": ("sync", "store", "router"),
+                           "purge": ("purge", ("sync", "store", "router"), {}, "answers")}}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"

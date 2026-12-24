@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from .auth import Subject, audit_off, require
 from .authz import authorize
 from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, UploadIn, Uploaded
+from .documents_purge import add_purge_routes
 from .documents_sync import Drain, audit_sync
 from .errors import ApiError
 from .names import approver_name
@@ -265,4 +266,5 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         await audit_off(ctx, who.user.staff_id, "document.reject", res, "success", "rejected")
         return {"rejected": True}
 
+    add_purge_routes(r, call=call, up=up, done=done, fail_reason=fail_reason, limiter=limiter, check_id=check_id)
     return r

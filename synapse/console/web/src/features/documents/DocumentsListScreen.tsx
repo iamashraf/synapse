@@ -31,7 +31,7 @@ const columns: readonly Column<DocRow>[] = [
   { id: 'title', header: m.list.columns.title, cell: (r) => <span className="tbl-prose"><UntrustedText text={r.title} /></span> },
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },
-  { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} superseded={r.superseded === true} /> },
+  { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} purgedAt={r.purged_at} superseded={r.superseded === true} /> },
   { id: 'sync', header: m.list.columns.sync, cell: (r) => <SyncPill state={r.sync.state} status={r.status} builtin={r.builtin} superseded={r.superseded === true} /> },
   { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
   { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date, { timeZone: 'UTC' })}</span> },

@@ -21,6 +21,12 @@ class ApprovedTexts:
         self.store, self.max_docs = store, max_docs
         self._cache: OrderedDict[str, tuple[tuple[int, int], ApprovedDoc]] = OrderedDict()
         self._lock = threading.Lock()
+        store.purge_hooks.append(self.forget)
+
+    def forget(self, doc_id: str) -> None:
+        """Let go of a document's text: it was purged."""
+        with self._lock:
+            self._cache.pop(doc_id, None)
 
     def __call__(self, doc_id: str) -> ApprovedDoc | None:
         path = self.store.approved_file(doc_id) or self.store.superseded_file(doc_id)   # a replaced edition is still approved text, for a past-period answer

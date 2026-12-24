@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, droppedOf, field, literal, nullable, num, object, request, rowsOf, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, droppedOf, field, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint } from '@/api';
 import { checkKeys } from './messages';
 
 export type ListFilter = 'review' | 'all';
@@ -14,7 +14,7 @@ const parseDetail = object({
   ...item,
   trace_id: nullable(str), spoken: str, failures: arrayOf(str), provider: nullable(str), route: nullable(str), route_why: nullable(str),
   checks: object(Object.fromEntries(checkKeys.map((k) => [k, check])) as Record<(typeof checkKeys)[number], typeof check>),
-  passages: arrayOf(object({ passage_id: str, n: num, document: str, tags: nullable(arrayOf(str)) })),
+  passages: arrayOf(object({ passage_id: str, n: num, document: str, tags: nullable(arrayOf(str)), purged_at: optional(str) })),
 });
 export type AnswerRow = ReturnType<typeof parseList>['answers'][number];
 export type AnswerDetail = ReturnType<typeof parseDetail>;

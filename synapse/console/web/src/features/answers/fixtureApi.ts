@@ -17,7 +17,7 @@ const row = (n: number, over: Record<string, unknown>) => ({
   answer_id: n.toString(16).padStart(32, 'a'), call_id: `call-${String(n)}`, created_at: `${day}T10:${String(60 - n).padStart(2, '0')}:00Z`, agent: 'products_loans',
   question: 'how much is a swift payment', status: 'cited', gate_score: 0.62, cited: ['fees-x#1'], tags: ['fees', 'payments'], review: null as { verdict: 'correct' | 'incorrect'; reviewed_at: string } | null,
   trace_id: 'ab'.repeat(16), spoken: 'A SWIFT payment costs fifteen pounds.', failures: [], checks, provider: 'citetrail', route: 'general', route_why: 'default',
-  passages: [{ passage_id: 'fees-x#1', n: 1, document: 'Fees and charges', tags: ['fees'] }, { passage_id: 'fees-x#2', n: 2, document: 'Fees and charges', tags: null }],
+  passages: [{ passage_id: 'fees-x#1', n: 1, document: 'Fees and charges', tags: ['fees'] }, { passage_id: 'fees-x#2', n: 2, document: 'Fees and charges', tags: null }, { passage_id: 'fees-old#1', n: 3, document: 'Old fees', tags: null, purged_at: '2026-12-20T08:00:00Z' }],
   ...over,
 });
 const seed = () => [

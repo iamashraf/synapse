@@ -49,8 +49,10 @@ from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.pastrange import PastRange
+from synapse.knowledge.purge_routes import add_purge_routes
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.sync.engine import SyncEngine
+from synapse.knowledge.sync.purge import PurgeEngine
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tracing import join_call, make_provider, trace_requests
 
@@ -115,7 +117,7 @@ def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[
         if p.superseded_by:   # the period is part of the text the reply is checked against, and the reply must say it (a sentence that cites an old edition names its period)
             until = f"until {p.valid_until}" if p.valid_until else "end date unknown"
             text = f"[Old edition, in force from {p.effective_date} {until}. Say this period when you use it.] {text}"
-        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path, "audience": p.audience,
+        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "doc_id": p.doc_id, "heading_path": p.heading_path, "audience": p.audience,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
@@ -133,10 +135,13 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str], int], callstate: CallStateClient | None = None,
                answer_log: AnswerLog | None = None, settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None,
-               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None, sync: SyncEngine | None = None) -> FastAPI:
+               write_token: str | None = None, docstore: DocStore | None = None, tracer_provider=None, sync: SyncEngine | None = None,
+               purge: PurgeEngine | None = None) -> FastAPI:
     """`ground`: the grounding providers that answer every search. `count_tokens` measures the evidence PASSAGE_TOKEN_CAP trims."""
     docstore = docstore or DocStore(*store_dirs())
     docstore.recover()   # an edition a crash left half done is finished before any document request
+    if purge:
+        docstore.is_purged = purge.ledger.purged   # a purged id is never reused and a purged edition serves no text; set before the first snapshot
     ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
@@ -165,11 +170,15 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         task = asyncio.create_task(sync.run()) if sync and sync.writers() else None   # the reconciler: at start, then on a timer
+        purge_task = asyncio.create_task(purge.run()) if purge else None   # the purge retries and its proof, and the host copies a crash left (no provider is needed for those)
         yield
-        if task:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for t in (task, purge_task):
+            if t:
+                t.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await t
+        if purge:
+            purge.close()
         if sync:
             sync.close()
         await ground.aclose()
@@ -268,6 +277,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
              served.by, served.primary_error, route, served)
         return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route, "provider": served.provider, "route_why": served.why}
 
-    add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate)
-    add_document_routes(app, docstore, sync)
+    add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate, purge.ledger.purged_at if purge else None)
+    add_document_routes(app, docstore, sync, purge)
+    if purge:
+        add_purge_routes(app, purge)
     return app

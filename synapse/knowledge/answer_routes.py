@@ -1,6 +1,7 @@
 """The answer log routes: POST /answers (a worker's record, checked against call state), the console's reads and the review."""
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -41,8 +42,8 @@ def answer_view(a: dict, full: bool) -> dict:
     return out
 
 
-def add_answer_routes(app: FastAPI, answer_log: AnswerLog, callstate: CallStateClient) -> None:
-    """Purges records past retention now and then at most once every PURGE_EVERY seconds, on a write."""
+def add_answer_routes(app: FastAPI, answer_log: AnswerLog, callstate: CallStateClient, purged_at: Callable[[], dict[str, str]] | None = None) -> None:
+    """Purges records past retention now and then at most once every PURGE_EVERY seconds, on a write. `purged_at`: doc id -> when it was purged; a citation of one carries it."""
     answer_log.purge()
     last_purge = time.monotonic()
 
@@ -105,7 +106,10 @@ def add_answer_routes(app: FastAPI, answer_log: AnswerLog, callstate: CallStateC
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         if row is None:   # a malformed id and a missing one look the same
             return JSONResponse({"detail": "not found"}, status_code=404)
-        return answer_view(row, True)
+        view = answer_view(row, True)
+        gone = purged_at() if purged_at else {}
+        keyed = [(p, gone.get(r.get("doc_id", r.get("document")))) for p, r in zip(view["passages"], row["passages"], strict=True)]   # by id: the title is not one
+        return view | {"passages": [p | {"purged_at": at} if at else p for p, at in keyed]}
 
     @app.post("/answers/{answer_id}/review")
     def review_answer(answer_id: str, body: ReviewBody):

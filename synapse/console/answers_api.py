@@ -84,6 +84,7 @@ class Passage(BaseModel):
     n: int = Field(ge=1, le=99)
     document: Masked
     tags: list[Tag] | None = None
+    purged_at: Stamp = None   # set when the cited document was purged: the citation stays, the source is gone
 
 
 class Detail(Item):

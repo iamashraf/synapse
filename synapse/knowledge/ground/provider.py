@@ -114,7 +114,7 @@ class RemoteProvider:
         if self.caps is None:
             if self.clock() - self._caps_try < CAPS_RETRY_S:
                 raise Unavailable("caps_unknown")
-            await self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2))
+            await asyncio.shield(self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2)))   # a caller that leaves does not leave the capabilities unloaded for CAPS_RETRY_S
             if self.caps is None:
                 self.breaker.failure()
                 raise Unavailable("caps_unknown")

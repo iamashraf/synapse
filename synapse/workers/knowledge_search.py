@@ -178,6 +178,7 @@ class Searching:
                 except KnowledgeUnavailable as e:
                     if not (early and e.reason == "busy"):
                         raise
+                    early = None   # recorded as the turn's own search, which this is
                     bodies, ended = await self._search(deps.knowledge, text)   # the early one was speculative: refused at a taken slot, the turn's own waits its turn
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)

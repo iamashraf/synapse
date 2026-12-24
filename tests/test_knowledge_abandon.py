@@ -204,3 +204,55 @@ def test_the_body_flag_reaches_the_ask_and_only_a_boolean_is_taken(tmp_path, val
                                              headers={"Authorization": "Bearer tok-u"})
     assert r.status_code == status
     assert [a.speculative for a in stub.asks] == ([] if seen is None else [seen])
+
+
+def test_a_search_cancelled_while_the_capabilities_load_leaves_them_loaded():
+    class SlowCaps(HeldClient):
+        async def capabilities(self, budget_s):
+            await asyncio.sleep(0.2)
+            return self.caps
+    client = SlowCaps(1)
+    p = gr.RemoteProvider("p0", client, judges=True)
+
+    async def go():
+        first = asyncio.create_task(p.search(ASK, 3.0))
+        await asyncio.sleep(0.05)
+        first.cancel()
+        await asyncio.sleep(0.3)
+        return await p.search(ASK, 3.0)
+    assert asyncio.run(go())[0].status == "ok" and p.caps is not None
+
+
+def test_a_speculative_busy_never_falls_through_to_a_fallback():
+    primary, second = HeldClient(1, {SLOW: 0.5}), HeldClient(1)
+    r = gr.GroundRouter({"p0": gr.RemoteProvider("p0", primary, judges=True), "p1": gr.RemoteProvider("p1", second, judges=True)},
+                        [Route(primary="p0", fallback=["p1"])])
+
+    async def go():
+        first = asyncio.create_task(r.search(gr.Ask(SLOW, "unverified", None, "shared", RetrievalSettings()), 3.0))
+        while not primary.started:
+            await asyncio.sleep(0.01)
+        with pytest.raises(Unavailable) as e:
+            await r.search(SPEC, 3.0)
+        await first
+        return e.value.reason
+    assert asyncio.run(go()) == "busy" and second.started == []   # the 503 says busy, so the worker makes the turn's own search
+
+
+def test_a_worker_search_task_cancelled_mid_request_cancels_the_provider_request(tmp_path):
+    """What handoff_presearch.drop() and a cancelled early search do: the worker's own client, its task cancelled."""
+    from synapse.workers.knowledge_client import KnowledgeClient
+    client = HeldClient(1, {SLOW: 5.0})
+    with live(tmp_path, router(client)) as base:
+        async def go():
+            k = KnowledgeClient("a", "tok-a", agent="", base_url=base)
+            task = asyncio.create_task(k.search(SLOW))
+            await asyncio.sleep(0.3)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            closed = time.monotonic()
+            await asyncio.sleep(0.2)
+            await k.aclose()
+            return closed
+        closed = asyncio.run(go())
+    assert [q for q, _ in client.cancelled] == [SLOW] and client.cancelled[0][1] - closed < 0.1

@@ -202,6 +202,8 @@ class GroundRouter:
                     telemetry.provider_call(p.name, route.name, "none", "ok", spent)
                     return Served(SearchResult("not_in_context", 0.0, []), p.name, first_error, p.name, why, spent * 1000, p.breaker.state())
                 telemetry.provider_call(p.name, route.name, "unavailable", e.reason, spent)
+                if ask.speculative and e.reason == "busy":   # busy at once, never a fallback's answer or outage: the turn's own search follows
+                    raise
                 if e.reason == "query_too_long":   # no provider's answer to that, and no outage: the question is refused, never truncated
                     log.info("ground provider=%s refused the query as too long", p.name)
                     raise

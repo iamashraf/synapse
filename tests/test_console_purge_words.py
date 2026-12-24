@@ -22,6 +22,7 @@ def words(which: int) -> set[str]:
 
 def ingest_codes() -> set[str]:
     lines = [ln.split("IngestError(", 1)[1] for p in (ROOT / "synapse/knowledge/ground").glob("*.py") for ln in p.read_text().splitlines() if "IngestError(" in ln]
+    assert lines, "no IngestError raise found: the scan listed nothing"
     literal = {c for ln in lines for c in re.findall(r'"([a-z_]+)"', ln)}   # one raise can pick between codes: "tls" if ... else "closed" ...
     return set(KNOWN) | set(BODY_CODES) | literal
 

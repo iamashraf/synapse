@@ -18,6 +18,15 @@ def merge(a, b):
     return b
 
 
+def _defaults(node):
+    """Compose's rule for ${VAR-default} and ${VAR:-default} with VAR unset: the default is the value."""
+    if isinstance(node, dict):
+        return {k: _defaults(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_defaults(v) for v in node]
+    return re.sub(r"\$\{[A-Za-z_]+:?-([^}]*)\}", r"\1", node) if isinstance(node, str) else node
+
+
 def merged(overlay: Path = DEPLOY / "compose.mtls.yaml") -> dict:
     base = yaml.safe_load((DEPLOY / "compose.yaml").read_text())["services"]
     over = yaml.safe_load(overlay.read_text())["services"]
@@ -25,7 +34,7 @@ def merged(overlay: Path = DEPLOY / "compose.mtls.yaml") -> dict:
     for name, d in over.items():
         if "ports" in d:
             out[name]["ports"] = base.get(name, {}).get("ports", []) + d["ports"]
-    return out
+    return _defaults(out)
 
 
 def endpoints(services: dict) -> list[tuple[str, str, str]]:

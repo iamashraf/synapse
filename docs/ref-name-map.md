@@ -32,7 +32,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.egress` | `synapse.egress` | synapse/egress/proxy.py |
 | logger | `synapse.escalation` | `synapse.escalation` | synapse/escalation/engine.py |
 | logger | `synapse.knowledge` | `synapse.knowledge` | 12 files in synapse/knowledge |
-| logger | `synapse.knowledge.ground` | `synapse.knowledge.ground` | synapse/knowledge/ground/client.py, synapse/knowledge/ground/config.py, synapse/knowledge/ground/ingest_client.py, synapse/knowledge/ground/pastview.py, synapse/knowledge/ground/provider.py, synapse/knowledge/ground/router.py |
+| logger | `synapse.knowledge.ground` | `synapse.knowledge.ground` | 7 files in synapse/knowledge/ground |
 | logger | `synapse.knowledge.sync` | `synapse.knowledge.sync` | 8 files in synapse/knowledge/sync |
 | logger | `synapse.loop` | `synapse.loop` | synapse/studio/improve.py |
 | logger | `synapse.memory` | `synapse.memory` | synapse/memory/__main__.py, synapse/memory/app.py |

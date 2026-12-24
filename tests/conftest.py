@@ -195,9 +195,10 @@ def usage_process_scope(monkeypatch):
     except ImportError:   # test_network_guard runs a copy of this file in a bare directory
         return
     monkeypatch.setattr(usage, "_PROCESS", usage.UsageScope(usage.ExecMode.SANDBOX, "unknown"))
-    token = usage._SCOPE.set(None)   # a job under test binds a call id and never resets it: that scope keeps its LIVE mode
+    scope = usage._SCOPE   # a test may reload usage, which makes a new ContextVar: reset the one the token came from
+    token = scope.set(None)   # a job under test binds a call id and never resets it: that scope keeps its LIVE mode
     yield
-    usage._SCOPE.reset(token)
+    scope.reset(token)
 
 
 @pytest.fixture(autouse=True)

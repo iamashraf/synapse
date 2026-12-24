@@ -963,6 +963,8 @@ def _all_compose_services():
 
 def test_health_interval_is_30s_except_the_startup_gates():
     gates = {("compose.yaml", "livekit"), ("compose.yaml", "callstate"), ("compose.yaml", "memory"), ("compose.mtls.yaml", "livekit-tls")}
+    seen = {(f, name) for f, name, _ in _all_compose_services()}
+    assert gates <= seen, "a startup gate was not found among the compose health checks"
     for f, name, h in _all_compose_services():
         if (f, name) in gates:
             assert (h["interval"], h["retries"]) == ("5s", 5), (f, name)  # the first check runs at once; a failed one retries after the interval

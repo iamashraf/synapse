@@ -18,6 +18,7 @@ from synapse.tracing import inject_headers
 log = logging.getLogger("synapse.knowledge.ground")
 MAX_BODY = 1 << 20   # a larger reply is an outage, not an answer
 GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply arrive
+DECLINE_LEAD_S = 0.5   # deadline_ms sits this far under the wait: the provider's own "deadline" decline arrives before our timeout fires
 RETRY_AFTER_CAP_S = 30.0
 OVERLOADED_CAP_S = 300.0   # contract v0.4 S11: a shed reply's Retry-After is trusted this far
 ERROR_BODY = 1 << 14   # the part of a 503 reply read to find its code
@@ -85,7 +86,7 @@ class GroundClient:
     async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
                      prefix: str, include_superseded: bool = False) -> Grounded:
         labels = labels_for(tier, agent)
-        body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(deadline_s * 1000)), "max_items": top_k}
+        body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(max(deadline_s - DECLINE_LEAD_S, deadline_s / 2) * 1000)), "max_items": top_k}   # never under half the wait: a tiny budget is not sent as 1 ms
         if tags:
             body["tags"] = tags
         if as_of:

@@ -152,6 +152,9 @@ class RemoteProvider:
                 self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
                 self.breaker.neutral()
                 raise
+            if e.reason == "deadline":   # the provider declined at its own budget and answered: not a hung provider, so no failure and no rest (a client timeout is "timeout" and counts)
+                self.breaker.neutral()
+                raise
             if e.retry_after_s:
                 self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
             else:

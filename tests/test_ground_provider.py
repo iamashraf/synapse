@@ -137,7 +137,7 @@ def test_request_carries_labels_by_tier_deadline_max_items_and_the_bearer(fake):
     run(p.search(ASK, 1.5))
     run(p.search(gr.Ask("another question", "verified", None, "shared", RetrievalSettings(top_k=5)), 1.5))
     (h1, b1), (h2, b2) = fake.calls
-    assert b1["query"] == ASK.query and b1["labels"] == ["public"] and 1300 < b1["deadline_ms"] <= 1500 and b1["max_items"] == 3
+    assert b1["query"] == ASK.query and b1["labels"] == ["public"] and 900 < b1["deadline_ms"] <= 1000 and b1["max_items"] == 3   # 1.5 s, less the grace, less 0.5 s
     assert h1["Accept-Encoding"] == "identity"
     assert b2["labels"] == ["public", "verified"] and b2["max_items"] == 5
     assert h1["Authorization"] == "Bearer secret-token"
@@ -259,6 +259,43 @@ def test_retry_after_is_capped_and_a_date_is_no_hint(fake):
     with pytest.raises(Unavailable) as e:
         run(p2.search(ASK, 1.0))
     assert e.value.retry_after_s == 0.0
+
+
+def test_a_provider_deadline_decline_is_breaker_neutral(fake):
+    p = provider(fake)
+    fake.reply = Reply(payload=body("none", reason="deadline"))
+    for _ in range(5):
+        with pytest.raises(Unavailable, match="^deadline$"):
+            run(p.search(ASK, 1.0))
+    assert (p.breaker.failures, p.breaker.state(), p.shed_until) == (0, "closed", 0.0) and len(fake.calls) == 5   # every call went through
+
+
+def test_a_client_timeout_counts_one_breaker_failure(fake):
+    p = provider(fake)
+    fake.reply = Reply(delay=5.0)
+    with pytest.raises(Unavailable, match="^timeout$"):
+        run(p.search(ASK, 0.3))
+    assert (p.breaker.failures, p.breaker.state()) == (1, "closed")
+
+
+def test_three_client_timeouts_open_the_breaker(fake):
+    p = provider(fake)
+    fake.reply = Reply(delay=5.0)
+    for _ in range(3):
+        with pytest.raises(Unavailable, match="^timeout$"):
+            run(p.search(ASK, 0.3))
+    assert p.breaker.state() == "open"
+    with pytest.raises(Unavailable, match="breaker_open"):
+        run(p.search(ASK, 0.3))
+    assert len(fake.calls) == 3
+
+
+def test_the_body_deadline_is_half_a_second_under_the_wait_and_never_under_half_of_it(fake):
+    p = provider(fake)
+    run(p.search(ASK, 3.0))
+    run(p.search(gr.Ask("another question", "unverified", None, "shared", RetrievalSettings()), 0.4))
+    first, small = (c[1]["deadline_ms"] for c in fake.calls)   # less the little time the caps fetch took
+    assert 2400 < first <= 2500 and 150 < small <= 200
 
 
 def test_breaker_opens_after_three_failures_and_lets_one_probe_through(fake):
@@ -425,14 +462,14 @@ def test_a_provider_timeout_caps_its_deadline_and_the_next_one_gets_the_rest(fak
     out = run(r.search(ASK, 2.0))
     assert (out.by, out.primary_error) == ("second", "timeout")
     assert fake.calls[0][1]["deadline_ms"] <= 300
-    assert 1300 < second.calls[0][1]["deadline_ms"] < 1600   # 2.0 s, less about 0.4 s spent (0.3 s and the 0.1 s grace), less the grace
+    assert 800 < second.calls[0][1]["deadline_ms"] < 1100   # 2.0 s, less about 0.4 s spent (0.3 s and the 0.1 s grace), less the grace, less 0.5 s
 
 
 def test_a_timeout_larger_than_what_is_left_changes_nothing(fake):
     r = router(fake)
     r.providers["ground"].timeout_s = 60.0
     run(r.search(ASK, 1.0))
-    assert 800 < fake.calls[0][1]["deadline_ms"] <= 900
+    assert 400 < fake.calls[0][1]["deadline_ms"] <= 450   # 0.9 s, less 0.5 s, but never under half
 
 
 def test_no_time_left_asks_no_provider(fake, second):

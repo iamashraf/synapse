@@ -127,9 +127,10 @@ def test_a_slow_call_state_leaves_the_provider_less_time(tmp_path, fake):
     callstate = FakeCallState()
     callstate.slow = 1.0
     post(TestClient(make(tmp_path, fake, callstate=callstate)))
-    from synapse.knowledge.ground.client import GRACE_S
+    from synapse.knowledge.ground.client import DECLINE_LEAD_S, GRACE_S
     from synapse.knowledge.ground.router import SEARCH_BUDGET_S
     left_ms = (SEARCH_BUDGET_S - 1.0 - GRACE_S) * 1000   # the budget, 1.0 s spent, less the client's grace
+    left_ms -= DECLINE_LEAD_S * 1000   # the body deadline sits under the wait
     assert left_ms - 200 < fake.calls[0][1]["deadline_ms"] < left_ms
 
 

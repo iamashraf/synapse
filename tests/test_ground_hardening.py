@@ -248,7 +248,7 @@ def test_a_provider_that_fails_in_the_probe_window_keeps_the_fallback_answering(
 
 def test_with_no_fallback_the_primary_has_the_whole_budget_less_the_grace(fake):
     run(router(fake).search(ASK, 1.0))
-    assert 800 < fake.calls[0][1]["deadline_ms"] <= 900
+    assert 400 < fake.calls[0][1]["deadline_ms"] <= 450   # 0.9 s, less 0.5 s, but never under half
 
 
 def test_closing_the_client_is_safe_twice(fake):

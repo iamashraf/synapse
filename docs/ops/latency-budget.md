@@ -41,9 +41,10 @@ Read from the worker modules by `latency_budget.current()`.
 | `tts_speed` | `1.0` | fixed lines are cached at this speed only |
 | `aec_warmup` | `0.5` | the library default is 3.0; barge-in works sooner after the agent starts speaking |
 | `filler_delay` | `0.6` | idle time before a tool's waiting line; a healthy bank call answers sooner |
+| `knowledge_ack` | `True` | a knowledge search gets one short ack in place of the rotating filler; SPEECH_KNOWLEDGE_ACK=0 brings the filler back |
 | `ack_delay` | `0.8` | idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=0 restores the filler |
 | `filler_interval` | `3.4` | the second waiting line, after the first has played |
-| `filler_worth_s` | `1.5` | only with SPEECH_KNOWLEDGE_ACK=0: a waiting line before a reply this slow; the line is 1.8 s long |
+| `filler_worth_s` | `1.5` | a knowledge answer gets a waiting line only after a reply this slow, and only if none has played yet |
 | `knowledge_placement` | `prefetch` | the search starts on the final transcript and the hook waits for it: the model's first request has the passages |
 | `knowledge_timeout` | `6.5` | a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does |
 | `knowledge_retry_after` | `0.2` | one retry, on a connect error only |
@@ -71,6 +72,7 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `SPEECH_ENDPOINT_MAX` | `2.5` | as endpoint_max |
 | `SPEECH_DIGIT_PACE` | `0` | as digit_pace |
 | `SPEECH_FILLER_DELAY` | `0.6` | as filler_delay |
+| `SPEECH_KNOWLEDGE_ACK` | `1` | as knowledge_ack |
 | `SPEECH_ACK_DELAY` | `0.8` | as ack_delay |
 | `SPEECH_STREAM_TTS` | empty | off: Kokoro returns one batch per sentence, so streaming gains nothing |
 | `SPEECH_MIN_SENTENCE_LEN` | empty | the library's sentence splitter default |
@@ -104,3 +106,8 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 | `min_consecutive_speech_delay` | `0.0` | no gap is added between two agent lines |
 | `first_retry_interval` | `0.1` | the one retry of a failed request goes out at once |
 | `vad_min_silence_default` | `0.55` | the worker sets 0.40 |
+
+## Behaviour changes on deploy
+
+- `SPEECH_KNOWLEDGE_ACK` is on by default: one short ack ("Let me check.") at `SPEECH_ACK_DELAY` replaces the rotating filler for a knowledge search. Set it to 0 to bring the filler back.
+- A decline line is now worded by cause: "That is taking longer than I expected." for a deadline, timeout or busy decline, "I can't reach that information right now." otherwise. Chat uses the same two lines on purpose (they say nothing voice-specific), and `service_alerts` counts both as the knowledge-down signal.

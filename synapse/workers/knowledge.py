@@ -218,7 +218,7 @@ class Grounding(Searching, Recording, Offering):
             raise StopResponse()
         if isinstance(result, Formatted):
             # before the reply is scheduled (a line said later plays after the answer), and only for a model that has been slow
-            if not (self._fillers or advice or pace.settings().knowledge_ack) and (self._reply_wait or 0.0) >= FILLER_WORTH_S:
+            if not (self._fillers or advice) and (self._reply_wait or 0.0) >= FILLER_WORTH_S:
                 self._say_filler()
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
 

@@ -50,11 +50,21 @@ def test_an_answer_ready_before_the_ack_delay_gets_no_ack(tmp_path, monkeypatch)
     assert SPOKEN in h.tts.requests and not lines.FILLERS & set(h.tts.requests)
 
 
-def test_a_slow_model_after_a_fast_search_gets_no_ack_the_result_is_in_hand(tmp_path):
+def test_a_slow_model_after_a_fast_search_still_gets_the_one_ack_before_the_answer(tmp_path):
+    """The ack must not switch the slow-model filler off: a fast search, then a model slow to start, would be silence."""
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER)], audio=0.2)
     h.session.current_agent.grounding._reply_wait = knowledge.FILLER_WORTH_S
     h.run(Q)
-    assert not lines.FILLERS & set(h.tts.requests)
+    heard = h.tts.requests
+    assert _acks(h) == 1 and heard.index(lines.ACK_WAIT) < heard.index(SPOKEN), heard
+    assert not (set(lines.FILLER) | set(lines.FILLER_FIRST)) & set(heard)
+
+
+def test_a_slow_model_after_a_slow_search_does_not_ack_twice(tmp_path):
+    h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.7), responses=[say(Q, ANSWER)], audio=0.2)
+    h.session.current_agent.grounding._reply_wait = knowledge.FILLER_WORTH_S
+    h.run(Q)
+    assert _acks(h) == 1
 
 
 def test_a_prefetch_and_a_tool_search_in_one_turn_ack_once(tmp_path):

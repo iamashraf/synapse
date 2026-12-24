@@ -26,11 +26,11 @@ def test_garbage_env_falls_back_to_defaults(monkeypatch):
 
 
 def test_env_is_read_once_at_construction(monkeypatch):
-    monkeypatch.setenv("SYNAPSE_CUE_LINES", "2")
+    monkeypatch.setenv("SYNAPSE_CUE_LINES", "6")
     s = _CueState()
     monkeypatch.setenv("SYNAPSE_CUE_LINES", "9")
     s.step("c", "say your pin")
-    assert s.d["c"][0] == 2
+    assert s.d["c"][0] == 6
 
 
 def test_the_ttl_runs_on_the_injected_clock_and_defaults_to_monotonic(monkeypatch):

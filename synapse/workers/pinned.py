@@ -76,7 +76,7 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
     takes over; a looser one waits for the next call."""
     if p.policy is None:
         return p.slots, p.vocab, p.policy_version
-    off = ((), p.vocab, p.policy_version)
+    off = ((), p.vocab and p.vocab.without_speak(), p.policy_version)  # nothing is opened, and no issued id is spoken
     if not live or live.get("kill") or p.policy_version in live.get("disabled", ()) or not live.get("active"):
         return off
     act = live["active"]
@@ -91,7 +91,7 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
         return off
     if sensitivity_loosened(p.policy.model_dump(mode="json"), new.model_dump(mode="json")):
         return p.slots, p.vocab, p.policy_version
-    if validate_sensitivity(new) or sha256_of(new) != act.get("sha256"):
+    if validate_sensitivity(new, load=True) or sha256_of(new) != act.get("sha256"):
         return off
     out = slots_for(new, p.tools), compile_vocab(new), str(act.get("version") or "")
     if len(_live) >= 16:
@@ -123,7 +123,7 @@ def build(name: str, rec: dict) -> Pinned:
         raise Refused("body_invalid") from None
     if sens and sens.get("baseline_sha256") != SENSITIVITY_BASELINE_SHA:
         raise Refused("stale_image")
-    if policy and (validate_sensitivity(policy) or sha256_of(policy) != sens.get("sha256")):  # the body is the one that was gated
+    if policy and (validate_sensitivity(policy, load=True) or sha256_of(policy) != sens.get("sha256")):  # the body is the one that was gated
         raise Refused("body_invalid")
     if a.name != name or set(tools) != set(a.grants):
         raise Refused("body_invalid")

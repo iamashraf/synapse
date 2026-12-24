@@ -528,6 +528,14 @@ def _parse(data: dict[str, bytes]) -> tuple[dict, dict[_Key, object], dict[_Key,
     return bodies, models, shas, bad
 
 
+def _sensitivity_issues(s) -> list:
+    """validate_sensitivity, except that a check which raises refuses the policy like one that returns issues: it is never live then."""
+    try:
+        return validate_sensitivity(s, load=True)
+    except Exception as e:
+        return [f"check_failed_{type(e).__name__}"]
+
+
 def _active_set(m: Manifest, models: dict, shas: dict, bad: dict) -> tuple[ActiveSet, ActiveSet, Directory, set]:
     """The active blocks that pass their own checks (the rest go into `bad`): the built set, the built-in base, the directory
     the agents were checked against, and the active keys."""
@@ -543,10 +551,12 @@ def _active_set(m: Manifest, models: dict, shas: dict, bad: dict) -> tuple[Activ
             if (issues := check(body)):
                 bad[(kind, n, lk.version)] = _why(issues)
                 del pick[kind][n]
+                if kind == "sensitivity":  # no policy means the code default, which is the stricter one: never a looser policy
+                    log.error("studio bundle: sensitivity policy %s %s refused (%s): the default policy applies", n, lk.version, bad[(kind, n, lk.version)])
     keep("tool", validate_tool)
     keep("guardrail", validate_guardrail)
     keep("policy", validate_policy_def)
-    keep("sensitivity", validate_sensitivity)
+    keep("sensitivity", _sensitivity_issues)
     # a dropped tool takes its name with it: a tightened override of a built-in never falls back to the looser built-in,
     # so every agent that grants it, and every flow that locks it or that agent, drops too
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}

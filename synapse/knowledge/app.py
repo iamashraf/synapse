@@ -143,6 +143,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     if purge:
         docstore.is_purged = purge.ledger.purged   # a purged id is never reused and a purged edition serves no text; set before the first snapshot
     ground.approved = ApprovedTexts(docstore)   # evidence is checked against the approved text (verify_evidence in the grounding file)
+    docstore.purge_hooks.append(lambda _id: ground.forget())   # a purged text leaves the answer cache with the file, before the purge is acknowledged
     if sync:
         ground.withdrawn = sync.withdrawn_ids   # a search never returns evidence of a withdrawn document, from the first request on
         sync.snapshot()

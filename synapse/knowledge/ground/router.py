@@ -70,6 +70,10 @@ class GroundRouter:
         self.approved: Lookup | None = None   # the host's approved text of a document id (knowledge/approved.py): what evidence is checked against
         self._cache: OrderedDict[tuple, tuple[float, SearchResult]] = OrderedDict()
 
+    def forget(self) -> None:
+        """Drop every cached answer. A purge calls it before it is acknowledged, so a purged text is never served from the cache while index_version catches up."""
+        self._cache.clear()
+
     def route_for(self, scope: str, tags: set[str]) -> Route:
         """The question's route: the first whose scope matches and whose tags hold ALL of the ask's tags. An untyped ask (no tags) and an
         out-of-type one reach the default route."""

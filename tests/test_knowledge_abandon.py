@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 
 from synapse import serving
-from synapse.knowledge.app import create_app
+from synapse.knowledge.app import CALLER_GONE_MARGIN_S, create_app
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground import mapping
 from synapse.knowledge.ground import router as gr
@@ -328,7 +328,7 @@ def test_after_a_freed_probe_still_one_probe_at_a_time():
     assert asyncio.run(go()) == "breaker_open"
 
 
-@pytest.mark.parametrize("budget_ms,wait,freed", [(None, 0.2, True), (400, 0.4, False)], ids=["left_early", "left_at_its_timeout"])
+@pytest.mark.parametrize("budget_ms,wait,freed", [(None, 0.2, True), (400, 0.4 - CALLER_GONE_MARGIN_S / 2, False)], ids=["left_early", "left_within_the_margin_of_its_timeout"])
 def test_over_http_only_a_caller_that_left_before_its_own_timeout_frees_the_probe(tmp_path, budget_ms, wait, freed):
     """A disconnect at the worker's own wait (budget_ms) is its timeout, not a caller that left."""
     now, client = [0.0], HeldClient(1, {SLOW: 5.0})

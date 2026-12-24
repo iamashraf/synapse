@@ -60,6 +60,7 @@ from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger("synapse.knowledge")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
+CALLER_GONE_MARGIN_S = 0.2   # a disconnect this close to the worker's own wait counts as its timeout; a guess at the hop time, to be checked live
 NO_EDITION_DETAIL = "no edition in that period"   # the 404 of a past-period ask the host's editions do not reach back to (mirrored in workers/knowledge_client.py)
 
 
@@ -257,7 +258,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             gone.cancel()
             if not search.done():   # the caller left: the provider request ends now and its slot frees (the slot's finally); no breaker hears of it
                 waits = ground_router.SEARCH_BUDGET_S if body.budget_ms is None else body.budget_ms / 1000
-                if time.perf_counter() - started < waits - ground_router.REPLY_S:   # a disconnect at the worker's own wait is its timeout, not a caller that left
+                if time.perf_counter() - started < waits - CALLER_GONE_MARGIN_S:   # a disconnect at the worker's own wait is its timeout, not a caller that left
                     left.append(True)
                 search.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

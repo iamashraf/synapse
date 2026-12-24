@@ -9,7 +9,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns, vocab as _vocab
-from synapse.guard.masks import mask_all
+from synapse.guard.masks import apply_masks, mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
 
@@ -115,10 +115,21 @@ def mask_output(text: str) -> str:
     return patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
 
 
+# What speech drops outright: an IBAN, a card's expiry or CVV, a date of birth. The model never gets these from the caller, so this is the
+# defence for a tool result or a slip. A "[number withheld]" the model copied from its own masked context is never read aloud.
+_SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b"
+                            r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
+                            r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
+_SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
+_DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
+
+
 def mask_speech(text: str) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
-    a PIN loses its digits, and internal ids are removed."""
+    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
+    text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = patterns.NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
@@ -253,8 +264,8 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     `years` keeps a plain year readable and `durations` keeps a whole-minute timeout in seconds readable, on a line that
     names no secret, no birth and no "card"/"code" run; `durations` also keeps a range of two valid clock times
     ("06:00-22:00", opening hours) on such a line. The cues are per line, so a year stays readable after a PIN cue on
-    the previous line. Only for staff-facing document titles and previews and the console's studio routes, never for what
-    a caller said. Do not pass them for anything else."""
+    the previous line. Only for staff-facing document titles and previews, the console's studio routes, and a caller's
+    line through mask_search and mask_caller (where the call's cue window covers the earlier lines). Do not pass them for anything else."""
     v = vocab or _vocab.DEFAULT  # the call's sensitivity policy; None: the default
     text = _normalise(text)
 
@@ -454,6 +465,13 @@ def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str
     return "".join(out) + line[at:]
 
 
+def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
+    """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
+    amounts: list[str] = []
+    out = run("\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n")))
+    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+
+
 def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False,
                  vocab: _vocab.Vocab | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
@@ -476,6 +494,12 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     return _masked(text, strict, strict, vocab, years=years, durations=durations)
 
 
+def mask_caller(text: str, call_id: str | None = None) -> str:
+    """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
+    call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
+    return mask_display(text, call_id, years=True)
+
+
 def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> bool:
     """Whether a search query is held to the strict mask: a cue window is open for the call, or the query names one. Does not count the line."""
     try:
@@ -488,19 +512,17 @@ def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) ->
 def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> str:
     """A knowledge search query, which leaves the process for the knowledge service and the grounding provider: mask_display's
     chain without counting the line (the turn's own masking counts it once, and a query can be a part of the line), strict
-    while a cue window is open for the call or the query names one, and dates withheld always."""
+    while a cue window is open for the call or the query names one, and dates withheld always. A plain year ("back in 2025")
+    stays: it names the period asked about, and a year beside a secret, a birth or a cue is still withheld (redact_keypad)."""
     strict = search_strict(text, call_id, vocab)
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
-    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab))
+    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab, years=True))
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
-    amounts: list[str] = []
-    if not strict:
-        text = "\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n"))
-    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
-                                    years=years and not strict, durations=durations and not strict, vocab=vocab))
-    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+    run = lambda t: mask_output(redact_keypad(mask_all(redact_secrets(t)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,  # noqa: E731
+                                              years=years and not strict, durations=durations and not strict, vocab=vocab))
+    return run(text) if strict else keeping_amounts(text, run, vocab)
 
 
 _MARK_TEXT = "[number withheld]"
@@ -552,14 +574,36 @@ def public_numbers(texts) -> list[str]:
     return list(dict.fromkeys(m.group() for t in texts for m in _PUBLIC_RUN.finditer(t)))
 
 
-def mask_keeping_numbers(text: str, keep, mask=mask_display) -> str:
-    """`mask`, except a number in `keep` (public_numbers of the public passages a reply cited) that stands whole in the text
-    passes. `mask` runs once on the whole text, so a call's cue state steps once."""
-    keep = sorted({k for k in keep or () if isinstance(k, str) and re.fullmatch(PUBLIC_NUMBER, k)}, key=len, reverse=True)[:KEEP_MAX]
-    if not keep or any(_SLOT <= ord(c) < _SLOT + KEEP_MAX for c in text):
+def _canon(number: str) -> str:
+    """A published number as digits, its +44 form as the leading-0 form: "+44 20 7946 0100" and "020 7946 0100" are one number."""
+    digits = re.sub(r"\D", "", number)
+    return "0" + digits[2:] if number.lstrip().startswith("+44") else digits
+
+
+def said_numbers(numbers, spoken: str) -> list[str]:
+    """The `numbers` the spoken text says, in any written form of the same number."""
+    said, seen = {_canon(n) for n in public_numbers([spoken])}, set()
+    return [n for n in numbers if _canon(n) in said and not (_canon(n) in seen or seen.add(_canon(n)))]  # one entry per number: the keep match is by digits
+
+
+def mask_keeping_numbers(text: str, keep, mask=mask_display, agent_only: str | None = None) -> str:
+    """`mask`, except a number that is one of `keep` (public_numbers of the public passages a reply was shown: an exact allow-list,
+    never a pattern) passes, whatever its spacing, with a +44 or a leading 0. `mask` runs once on the whole text, so a call's
+    cue state steps once. `agent_only`: only a line starting with it may keep a number (a call's text where a caller's lines are
+    mixed in)."""
+    allowed = {_canon(k) for k in keep or () if isinstance(k, str) and re.fullmatch(PUBLIC_NUMBER, k)}
+    if not allowed or any(_SLOT <= ord(c) < _SLOT + KEEP_MAX for c in text):
         return mask(text)
-    held = re.sub(_WHOLE % "|".join(map(re.escape, keep)), lambda m: chr(_SLOT + keep.index(m.group())), text)
-    return re.sub(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]", lambda m: keep[ord(m.group()) - _SLOT], mask(held))
+    forms: list[str] = []
+
+    def hold(m: re.Match) -> str:
+        if _canon(m.group()) not in allowed or (m.group() not in forms and len(forms) >= KEEP_MAX):
+            return m.group()
+        if m.group() not in forms:
+            forms.append(m.group())
+        return chr(_SLOT + forms.index(m.group()))
+    held = "\n".join(line if agent_only and not line.startswith(agent_only) else _PUBLIC_RUN.sub(hold, line) for line in text.split("\n"))
+    return re.sub(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]", lambda m: forms[ord(m.group()) - _SLOT], mask(held))
 
 
 # a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")

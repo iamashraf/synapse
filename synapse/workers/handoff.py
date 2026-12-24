@@ -13,7 +13,7 @@ from livekit.agents import llm
 from synapse.entry_agent import FRONT_DOOR
 from synapse.errlog import task_failed
 from synapse.callmemory import SUMMARY_MAX
-from synapse.guard import mask_display
+from synapse.guard import mask_display, mask_keeping_numbers
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result, scrub_ctx, summarise, without_slot_extra
 
@@ -164,7 +164,8 @@ class RollingSummary:
     def _request(self, spoken: list[str]) -> asyncio.Task:
         self._done = len(spoken)
         prior = mask_display(self._prior) if self._prior else ""
-        window = mask_display("\n".join(spoken[self.covered:]))[-(SUMMARY_WINDOW - len(prior)):]
+        keep = getattr(getattr(self._session, "userdata", None), "published", ())  # the bank's published numbers an agent line may repeat
+        window = mask_keeping_numbers("\n".join(spoken[self.covered:]), keep, agent_only="Agent:")[-(SUMMARY_WINDOW - len(prior)):]
         self._task = asyncio.create_task(self._write(window, len(spoken), prior))
         self._task.add_done_callback(task_failed("call summary"))
         self._background.add(self._task)

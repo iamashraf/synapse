@@ -93,6 +93,7 @@ class CallDeps:
     embedder: "Embedder | None" = None  # None: voice verification is unavailable
     enrol_offered: bool = False  # once only
     grounding: dict | None = None  # the last knowledge reply's grounding, until the agent line it belongs to is posted
+    published: tuple[str, ...] = ()  # the bank's published numbers this call's replies were shown (guard.public_numbers): an agent line may keep them
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None
     filler_fired: int = 0  # a count, never text

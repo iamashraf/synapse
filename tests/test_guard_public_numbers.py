@@ -62,3 +62,30 @@ def test_the_worker_lists_only_numbers_it_said_from_a_cited_public_passage():
     out = g._grounding("cited", ["c#1", "v#1"], [pub, hidden], {}, REPLY + " Premier is 020 7946 0150.")
     assert out["public"] == ["020 7946 0100"]  # not the verified passage's number, not the abroad number it did not say
     assert "public" not in g._grounding("cited", ["v#1"], [hidden], {}, "Premier is 020 7946 0150.")
+
+
+def test_the_record_keeps_a_published_number_from_any_public_passage_the_reply_was_shown():
+    from synapse.workers.knowledge_record import Recording
+    shown = [{"audience": "public", "text": "Call us on 020 7946 0100."}, {"audience": "verified", "text": "Your own line is 020 7946 0199."}]
+    assert Recording._published(shown) == ["020 7946 0100"]  # a verified passage's number is never kept
+    assert Recording._published([]) == []
+
+
+def test_a_published_number_passes_in_any_written_form_of_the_same_number():
+    keep = public_numbers([PASSAGE])
+    for form in ("020 7946 0100", "0207 946 0100", "02079460100", "020-7946-0100", "+44 20 7946 0100", "+442079460100"):
+        assert mask_keeping_numbers(f"Call us on {form}.", keep) == f"Call us on {form}.", form
+
+
+def test_the_allow_list_is_exact_never_a_phone_pattern():
+    keep = public_numbers([PASSAGE])
+    for other in ("020 7946 0199", "0207 946 0199", "+44 20 7946 0199", "07700 900123", "+44 7700 900123"):
+        assert "946" not in mask_keeping_numbers(f"Call {other}.", keep) and "900" not in mask_keeping_numbers(f"Call {other}.", keep), other
+    assert "7946" not in mask_keeping_numbers("Call 020 7946 0100.", [])  # no keep list: nothing passes
+    assert "4821" not in mask_keeping_numbers("Call 020 7946 0100 4821.", keep)  # a digit joined on: not the whole number
+
+
+def test_only_an_agent_line_keeps_a_number_when_the_lines_are_mixed():
+    keep = public_numbers([PASSAGE])
+    out = mask_keeping_numbers("Caller: 020 7946 0100\nAgent: call 0207 946 0100", keep, agent_only="Agent:")
+    assert out.split("\n")[0] == "Caller: [number withheld]" and out.endswith("Agent: call 0207 946 0100")

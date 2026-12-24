@@ -18,7 +18,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, quote_untrusted, screen
+from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
 from synapse.guard.levels import screen_at
 from synapse.guard.slots import decide
 from synapse.errlog import warn_limited
@@ -1193,7 +1193,9 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     spoken = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not spoken:
         return
-    transcript = mask_display("\n".join([prefix, *spoken] if prefix else spoken), vocab=call_vocab(getattr(session, "userdata", None)))
+    deps = getattr(session, "userdata", None)
+    transcript = mask_keeping_numbers("\n".join([prefix, *spoken] if prefix else spoken), getattr(deps, "published", ()),
+                                      lambda t: mask_display(t, vocab=call_vocab(deps)), agent_only="assistant:")  # the bank's published numbers stay in the agent's lines
     try:
         await memory.save("transcript", transcript)
     except Exception as e:

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
-from synapse.guard import KEEP_MAX, mask_display, public_numbers
+from synapse.guard import KEEP_MAX, mask_caller, mask_keeping_numbers, public_numbers, said_numbers
 from synapse.knowledge.answerlog import SERVED_LABEL
 from synapse.knowledge.answers import asks_about_past
 from synapse.knowledge.pastrange import utc_today
@@ -176,7 +176,7 @@ class Recording:
         past = asks_about_past(self._asked, utc_today())
         shown = list(shown)[:6] if modelled else []
         checks = checks_for(status, failures, shown, past)
-        question = mask_display(self._asked)[:300]
+        question = mask_caller(self._asked)[:300]
         if status not in ("ack", UNAVAILABLE) and question.strip() and not (_is_yes(self._asked) or _is_no(self._asked)):
             self._last_q, self._last_status = question, status
             if status in ("cited", "partial"):
@@ -185,13 +185,21 @@ class Recording:
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
             "question": question,
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} | ({"doc_id": p["doc_id"]} if "doc_id" in p else {}) for p in shown],   # the id a purge is keyed on; the title is not one
-            "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
+            "cited": list(passages)[:6], "spoken": mask_keeping_numbers(spoken, self._published(shown))[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, **stages, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), **self._served, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         deps.grounding = self._grounding(status, passages, shown, checks, spoken)  # before the draft's gate score is reset
+        deps.published = tuple(dict.fromkeys((*deps.published, *self._published(shown))))[-KEEP_MAX:]
         self._asked = ""
         self._reset_draft()
+
+    @staticmethod
+    def _published(shown, spoken: str | None = None) -> list[str]:
+        """The bank's published numbers: from every public passage the reply was shown (what MaskCheck keeps), never from the caller.
+        With `spoken`, only those the reply says."""
+        numbers = public_numbers(p.get("text", "") for p in shown if p.get("audience") == "public")
+        return (numbers if spoken is None else said_numbers(numbers, spoken))[:KEEP_MAX]
 
     def _grounding(self, status: str, cited, shown, checks: dict[str, str], spoken: str = "") -> dict | None:
         """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
@@ -199,7 +207,7 @@ class Recording:
         if status in LABEL:
             return {"status": LABEL[status], "gate_score": self._gate, "sources": [], "checks": checks}
         if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
-            public = [n for n in public_numbers(p.get("text", "") for p in src if p.get("audience") == "public") if n in spoken][:KEEP_MAX]
+            public = self._published(shown, spoken)
             return {"status": "answered", "gate_score": self._gate,
                     "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]],
                     "checks": checks, **({"public": public} if public else {})}

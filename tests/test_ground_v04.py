@@ -115,6 +115,102 @@ def test_the_router_falls_through_to_the_fallback_on_a_shed_reply(fake):
         other.close()
 
 
+def busy(retry_after="2") -> Reply:
+    return Reply(429, {"error": "busy"}, headers={"Retry-After": retry_after})
+
+
+def test_a_busy_429_skips_the_provider_until_retry_after_and_never_trips_or_counts_a_failure(fake):
+    now = [100.0]
+    p = provider(fake, lambda: now[0])
+    fake.reply = busy()
+    for i in range(5):
+        with pytest.raises(Unavailable, match="busy" if i == 0 else "overloaded"):   # inside Retry-After it is skipped as a shed is
+            run(p.search(ASK, 1.0))
+        assert p.breaker.failures == 0 and p.breaker.state() == "closed"
+        now[0] += 0.1
+    assert len(fake.calls) == 1   # skipped without a call inside Retry-After
+    now[0] += 3.0
+    fake.reply = Reply()
+    assert run(p.search(ASK, 1.0))[0].status == "ok" and len(fake.calls) == 2
+
+
+@pytest.mark.parametrize("reply", [Reply(429, {"error": "rate_limited"}, headers={"Retry-After": "7"}), Reply(429, {"detail": "x"}, headers={"Retry-After": "7"}),
+                                   Reply(429, headers={"Retry-After": "7"}, raw=b"busy")])
+def test_any_other_429_still_trips_on_its_retry_after(fake, reply):
+    p = provider(fake)
+    fake.reply = reply
+    with pytest.raises(Unavailable, match="http_429"):
+        run(p.search(ASK, 1.0))
+    with pytest.raises(Unavailable, match="breaker_open"):
+        run(p.search(ASK, 1.0))
+
+
+def test_the_router_falls_through_to_the_fallback_on_a_busy_429_without_opening_the_breaker(fake):
+    other = FakeProvider()
+    try:
+        a, b = provider(fake), gr.RemoteProvider("other", GroundClient(other.url, "secret-token"), judges=True)
+        fake.reply = busy()
+        r = gr.GroundRouter({"ground": a, "other": b}, [Route(primary="ground", fallback=["other"])])
+        served = run(r.search(ASK, 3.0))
+        assert served.by == "other" and served.primary_error == "busy" and a.breaker.failures == 0 and a.breaker.state() == "closed"
+    finally:
+        other.close()
+
+
+def _watch(p):
+    """Counts the /ground requests the client has in flight at once; records the deadline each was given."""
+    seen = {"now": 0, "peak": 0, "deadlines": []}
+    inner = p.client.ground
+
+    async def ground(*a, **kw):
+        seen["now"] += 1
+        seen["peak"] = max(seen["peak"], seen["now"])
+        seen["deadlines"].append(a[3])
+        try:
+            return await inner(*a, **kw)
+        finally:
+            seen["now"] -= 1
+    p.client.ground = ground
+    return seen
+
+
+@pytest.mark.parametrize("limits, peak", [({}, 1), ({"max_concurrency": 1}, 1), ({"max_concurrency": 0}, 1), ({"max_concurrency": True}, 1), ({"max_concurrency": 2}, 2)])
+def test_requests_in_flight_never_exceed_max_concurrency(fake, limits, peak):
+    fake.caps = Reply(payload=CAPS | {"limits": CAPS["limits"] | limits})
+    fake.reply = Reply(delay=0.15)
+    p = provider(fake)
+    run(p.refresh_caps())   # capabilities first: a search that finds them still loading is caps_unknown
+    seen = _watch(p)
+
+    async def both():
+        return await asyncio.gather(p.search(ASK, 3.0), p.search(ASK, 3.0), p.search(ASK, 3.0))
+    assert all(r[0].status == "ok" for r in run(both())) and seen["peak"] == peak
+
+
+def test_the_wait_for_a_slot_counts_against_the_deadline(fake):
+    fake.reply = Reply(delay=0.4)
+    p = provider(fake)
+    run(p.refresh_caps())
+    seen = _watch(p)
+
+    async def both():
+        return await asyncio.gather(p.search(ASK, 3.0), p.search(ASK, 3.0))
+    run(both())
+    assert seen["deadlines"][0] > 2.9 and seen["deadlines"][1] < 2.7   # the second waited for the first
+
+
+def test_a_request_that_waits_out_its_deadline_for_a_slot_is_no_time_and_not_a_failure(fake):
+    fake.reply = Reply(delay=0.6)
+    p = provider(fake)
+    run(p.refresh_caps())
+
+    async def both():
+        return await asyncio.gather(p.search(ASK, 3.0), p.search(ASK, 0.3), return_exceptions=True)
+    first, second = run(both())
+    assert first[0].status == "ok" and isinstance(second, Unavailable) and second.reason == "no_time"
+    assert p.breaker.failures == 0 and len(fake.calls) == 1
+
+
 def test_a_date_goes_to_a_provider_that_only_dates_and_never_with_include_superseded(fake):
     supports(fake, as_of=True)
     fake.reply = Reply(payload=body(evidence=[V2]))

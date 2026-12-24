@@ -120,7 +120,7 @@ def test_a_search_of_the_callers_later_words_waits_for_the_presearch_to_end(tmp_
     agent.session = types.SimpleNamespace(userdata=deps)
 
     async def go():
-        task = asyncio.create_task(ground(client, QI, deps, (), "", lambda stage: None))
+        task = asyncio.create_task(ground(client, QI, deps, (), "", lambda stage: None, lambda: None))
         deps.presearch = handoff_presearch.Presearch(handoff_presearch.key(deps, "products_loans", (), QI), task, 0.0)
         await asyncio.sleep(0.01)
         await agent._search(client, QI)

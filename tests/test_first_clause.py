@@ -9,7 +9,7 @@ from livekit.agents import FlushSentinel
 from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.workers.base import SynapseAgent
-from synapse.workers.output import CLAUSE_LOOKAHEAD, CodeSaysOffer, FirstClause, MaskCheck, SentenceBuffer, checked_text
+from synapse.workers.output import CLAUSE_LOOKAHEAD, CodeSaysOffer, FirstClause, MaskCheck, NoProductClaims, SentenceBuffer, checked_text
 from tests.test_output_check import agen, collect, tool_chunk
 
 HEAD = "Thanks for waiting on that,"
@@ -96,7 +96,7 @@ def test_a_blocked_topic_late_in_the_sentence_refuses_all_of_it():
 def test_the_agent_cuts_a_clause_only_when_the_reply_is_heard(monkeypatch, audio, enabled, spoken):
     session = SimpleNamespace(output=SimpleNamespace(audio=audio, audio_enabled=enabled), userdata=None)
     monkeypatch.setattr(SynapseAgent, "session", property(lambda self: session))
-    made = SynapseAgent.make_checks(SimpleNamespace(session=session, label="front_door"))
+    made = SynapseAgent.make_checks(SimpleNamespace(session=session, label="front_door", granted=lambda: ()))
     assert next(c for c in made if isinstance(c, FirstClause)).open() is spoken
 
 
@@ -116,3 +116,15 @@ def test_the_knowledge_check_judges_the_whole_sentence():
 def test_the_sentence_buffer_releases_a_first_clause_with_no_upper_limit():
     buf = SentenceBuffer(clause=True)
     assert buf.feed(HEAD + REST) == [HEAD]
+
+
+def test_a_neutral_head_is_released_early_beside_the_product_claim_check_and_the_rest_is_judged():
+    assert run([HEAD + REST, " to you. "], NoProductClaims()) == [HEAD, "|", REST + " to you. "]
+    out = run([HEAD + REST, " in 30 days. "], NoProductClaims())
+    spoken = "".join(x for x in out if x != "|")
+    assert out[:2] == [HEAD, "|"] and "30 days" not in spoken and "documents" in spoken
+
+
+def test_a_head_that_could_open_a_claim_is_held_with_its_sentence():
+    parts = ["Your overdraft can be lowered, as long as the account has been open", " for more than 30 days. "]
+    assert "|" not in run(parts, NoProductClaims()) and "30 days" not in "".join(run(parts, NoProductClaims()))

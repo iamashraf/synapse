@@ -158,22 +158,28 @@ class CodeSaysOffer:
 class NoProductClaims:
     """For an agent that cannot search the documents: a sentence stating an amount, a percent, a period, a fee, a limit or a right
     is dropped, since only the bank's documents may say it. A reply left with nothing says the refusal and the offer of a person,
-    as a knowledge agent does. A tool call clears the reply so far: the answer after it is judged on its own."""
+    as a knowledge agent does. A tool call clears the reply so far: the answer after it is judged on its own.
+    A first clause that names no caller, no "we" and no claim ("Thanks for waiting on that,") goes on at once, so the voice
+    starts early; any other head is held and judged with the rest of its sentence."""
+    _ADDRESSES = re.compile(r"(?i)\b(?:you|your|you're|we|we'll|our|it|they|the)\b")
 
     def __init__(self) -> None:
-        self._head, self._dropped, self._said = "", False, False
+        self._head, self._sent, self._dropped, self._said = "", "", False, False
 
     def push_clause(self, head: str) -> list[str]:
-        self._head = head  # judged with the rest of its sentence
-        return []
+        self._head = head
+        if product_claim(head) or self._ADDRESSES.search(head):
+            return []
+        self._sent = head  # already on its way: only the rest of the sentence is released by push()
+        return [head]
 
     def push(self, sentence: str) -> list[str]:
-        sentence, self._head = self._head + sentence, ""
-        if product_claim(sentence):
+        whole, sent, self._head, self._sent = self._head + sentence, self._sent, "", ""
+        if product_claim(whole):
             self._dropped = True
             return []
         self._said = self._said or bool(sentence.strip())
-        return [sentence]
+        return [whole[len(sent):]] if sent else [whole]
 
     def tool_call(self) -> list[str]:
         self._dropped = self._said = False

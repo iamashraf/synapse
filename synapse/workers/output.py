@@ -107,14 +107,15 @@ class FirstClause:
 
 class MaskCheck:
     def __init__(self, keep: Callable[[], Iterable[str]] | None = None, report: Callable[[str], None] | None = None,
-                 vocab: Callable[[], Vocab | None] | None = None) -> None:
+                 vocab: Callable[[], Vocab | None] | None = None, issued: Callable[[], frozenset[str]] | None = None) -> None:
+        self._issued = issued  # ids the system gave the model on this call and the caller never said (common.speakable_ids), read at check time
         self._vocab = vocab  # the call's sensitivity policy words, read at check time (None: the default)
         self._keep = keep  # the reply's published numbers (guard.public_numbers), read at check time: a search adds passages
         self.report = report  # a guarded agent's audit hook: the speech mask is the first to act on a value, so it reports like the extra mask
 
     def push(self, sentence: str) -> list[str]:
         v = self._vocab() if self._vocab else None
-        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), lambda t: mask_speech(t, v))
+        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), lambda t: mask_speech(t, v, self._issued() if self._issued else frozenset()))
         if self.report and out != sentence:  # that a mask fired, never what it hid
             self.report("reply_masked")
             self.report = None

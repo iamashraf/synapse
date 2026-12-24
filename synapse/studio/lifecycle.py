@@ -74,13 +74,15 @@ def sensitivity_loosened(p: dict, b: dict) -> bool:
     for c in b.get("classes") or ():
         o = old.get(c.get("id"))
         if o is None:
-            if c.get("model_view") != "mask":
+            if c.get("model_view") != "mask" or c.get("speak_issued"):
                 return True
             continue
         shape, oshape = c.get("shape") or {}, o.get("shape") or {}
         lo, hi = shape.get("digits") or (0, 0)
         olo, ohi = oshape.get("digits") or (0, 0)
         if (c.get("model_view") != o.get("model_view") and c.get("model_view") != "mask") or not set(c.get("labels") or ()) <= set(o.get("labels") or ()):
+            return True
+        if c.get("speak_issued") and not o.get("speak_issued"):  # a class that now lets a system id be spoken
             return True
         if shape.get("prefix") != oshape.get("prefix") or lo < olo or hi > ohi:
             return True

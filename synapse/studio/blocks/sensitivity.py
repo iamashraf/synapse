@@ -6,14 +6,14 @@ import re
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 
 from synapse.flow.model import Name
 from synapse.guard import names_cue
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.patterns import INTERNAL_ID
 from synapse.guard.slots import Slot, decide
-from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, default_policy, compile_vocab as _compile
+from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, NEVER_SPEAK, Vocab, default_policy, compile_vocab as _compile
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
@@ -48,6 +48,14 @@ class ClassDef(Strict):
     model_view: Literal["mask", "pass_when_expected", "pass"]
     stored: Literal["mask", "label"]
     examples: Examples | None = None
+    speak_issued: bool = False  # an id the system gave the model on a call may be spoken under one of the labels (never one the caller said); speech only
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.speak_issued:  # absent when off: the hash of every policy published before this field stays the same
+            out.pop("speak_issued", None)
+        return out
 
 
 class SensitivityDef(Strict):
@@ -84,6 +92,8 @@ _MSG = {
     "param_names_secret": "a param named like a secret cannot declare an identifier class",
     "param_shape_mismatch": "the param needs a pattern and a length that fit the class shape",
     "duplicate_entry": "a list or the classes repeat an entry",
+    "speak_issued_inert": "class {id}: speak_issued needs an identifier class that is pass_when_expected",
+    "speak_issued_label": "class {id}: a label that names an account, card, sort code, PIN, code, security or birth date can never be spoken",
 }
 _LISTS = ("cues", "card_cues", "date_context", "id_words")
 
@@ -220,6 +230,10 @@ def validate_sensitivity(s: SensitivityDef, active=None, *, load: bool = False) 
                 log.warning("sensitivity policy %s class %s: %s at %s; kept because it is live, fix it in the next version", s.name, c.id, code, path)
         else:
             bad += newer
+        if c.speak_issued and (c.kind != "identifier" or c.model_view != "pass_when_expected"):
+            bad.append(("speak_issued_inert", f"{at}.speak_issued"))
+        if c.speak_issued and any(NEVER_SPEAK.search(w) for w in (c.id, c.title, *c.labels)):
+            bad.append(("speak_issued_label", f"{at}.speak_issued"))
         if c.model_view != "mask" and (c.shape is None or not c.labels):
             bad.append(("pass_without_detector", at))
         if any(w in _GENERIC for w in c.labels):

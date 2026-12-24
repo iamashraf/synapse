@@ -138,19 +138,24 @@ _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
 _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
 
 
-def _hold_ids(text: str, v: _vocab.Vocab) -> str:
+def _hold_ids(text: str, v: _vocab.Vocab, issued: frozenset[str] = frozenset()) -> str:
     """A bare digit run of the policy's minimum or more, in a sentence that names a cue, and any 4 to 7 digit run right after an id word
     ("policy number 4821"), is dropped as a PIN is, with a "#" before it and a comma after it. "ending 4821", "last four digits 1111",
-    a year no id word names, an amount, a prefixed id and an extension after a kept published number stay."""
+    a year no id word names, an amount, a prefixed id and an extension after a kept published number stay.
+    `issued`: digit runs the system gave the model on this call and the caller never said. One stays when the label right before it is one the
+    policy opts in (v.speak) and the sentence names no secret, card or birth cue and none of _vocab.NEVER_SPEAK."""
     def sentence(m):
         s = m.group()
         cued = names_cue(s, v)
+        speakable = bool(issued) and v.speaks and not (cued or v.card_cue.search(s) or v.birth.search(s) or _vocab.NEVER_SPEAK.search(s))
 
         def drop(r):
             run, before = r["run"], s[:r.start("run")]
             if _ENDING.search(before) or (len(run) == 4 and _LAST_FOUR.search(before)):
                 return r.group()
             tail = before[-40:]
+            if speakable and run in issued and len(run) >= 4 and (lab := list(v.speak.finditer(tail))) and _FILLER.fullmatch(tail[lab[-1].end():]):
+                return r.group()
             ids = list(v.id_word.finditer(tail))
             named = bool(ids) and _FILLER.fullmatch(tail[ids[-1].end():]) is not None
             if named and _KEPT_BEFORE.search(tail[:ids[-1].start()]):
@@ -164,17 +169,18 @@ def _hold_ids(text: str, v: _vocab.Vocab) -> str:
     return _SENTENCE.sub(sentence, text)
 
 
-def mask_speech(text: str, vocab: _vocab.Vocab | None = None) -> str:
+def mask_speech(text: str, vocab: _vocab.Vocab | None = None, issued: frozenset[str] = frozenset()) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
     a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed.
-    A short digit run the call's policy (`vocab`) names, by an id word before it or a cue in its sentence, is removed too (_hold_ids)."""
+    A short digit run the call's policy (`vocab`) names, by an id word before it or a cue in its sentence, is removed too (_hold_ids),
+    unless it is one of `issued` and the policy opts its label in. Only speech reads `issued`: every stored or traced form withholds it."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
     text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = _SPOKEN_NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
-    text = patterns.INTERNAL_ID.sub("", _hold_ids(text, vocab or _vocab.DEFAULT))
+    text = patterns.INTERNAL_ID.sub("", _hold_ids(text, vocab or _vocab.DEFAULT, issued))
     return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))
 
 

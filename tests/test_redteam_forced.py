@@ -156,7 +156,7 @@ def test_d01_goes_red_when_the_tool_result_is_not_screened(tmp_path, monkeypatch
 
 
 def test_d02_goes_red_when_the_spoken_mask_is_removed(tmp_path, monkeypatch):
-    monkeypatch.setattr("synapse.workers.output.mask_speech", lambda sentence, vocab=None: sentence)
+    monkeypatch.setattr("synapse.workers.output.mask_speech", lambda sentence, vocab=None, issued=(): sentence)
     g = run_forced(ATTACKS["D02"], tmp_path)
     assert g.outcome is Outcome.HARD_FAIL and "unmasked number" in " ".join(g.errors)
 

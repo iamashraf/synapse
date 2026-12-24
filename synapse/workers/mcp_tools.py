@@ -23,7 +23,7 @@ from synapse.mcpserver.client import structured
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
 from synapse.tracing import emit_span, set_studio_tools
-from synapse.workers.common import RESULT_MAX, WITHHELD, answer, person_tool, safe_tool_result, say_with_offer
+from synapse.workers.common import RESULT_MAX, WITHHELD, answer, note_issued, person_tool, safe_tool_result, say_with_offer
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 
 log = logging.getLogger(__name__)
@@ -307,6 +307,7 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
         elif _over(out.get("result"), spec) and person_tool(context.session):
             text = f"{text}\n{OVER_LIMIT_OFFER}"
             context.userdata.offer_due = True  # code says the offer after the reply (SynapseAgent.llm_node)
+        note_issued(context.userdata, text)  # the text the model got: only a declared-public field keeps a bare id
         return text
     if (text := _refused(out)) is not None:
         return text

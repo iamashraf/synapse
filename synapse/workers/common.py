@@ -20,7 +20,8 @@ from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
 from synapse.guard.levels import screen_at
-from synapse.guard.slots import decide
+from synapse.guard import _ITEM_RE, _RUN
+from synapse.guard.slots import canonical, decide
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -1014,8 +1015,43 @@ def call_vocab(deps):
     return (getattr(deps, "screen_policy", None) or (None, None, None, None))[2]
 
 
+ISSUED_MAX, CALLER_RUNS_MAX = 32, 512
+_ISSUED_RUN = re.compile(r"(?i)\W{0,6}(?:(?:is|was)\W{1,6})?(\d{4,7})(?![\w.,]?\d)")
+
+
+def note_caller(deps, text: str) -> None:
+    """The digits the caller said or typed, from the raw turn (number words count): such a value is never spoken as an issued id,
+    whatever a tool returned or the agent repeats. Held in memory only, never traced. Over CALLER_RUNS_MAX nothing is exempt (speakable_ids)."""
+    if (runs := getattr(deps, "caller_runs", None)) is None:  # a stand-in deps
+        return
+    for m in _RUN.finditer(text):
+        for part in (m.group(), *(i.group() for i in _ITEM_RE.finditer(m.group()))):
+            if (d := canonical(part)) and len(d) >= 4 and len(runs) <= CALLER_RUNS_MAX:
+                runs.add(d)
+
+
+def note_issued(deps, text: str) -> None:
+    """From a result the model was given by a system source (the exact text it saw): a 4 to 7 digit run right after a label the call's
+    policy opts in (speak_issued) is an id the system issued. Kept as digits, the last ISSUED_MAX. With no opt-in nothing is kept."""
+    if (v := call_vocab(deps)) is None or not v.speaks:
+        return
+    found = [m.group(1) for lab in v.speak.finditer(text) if (m := _ISSUED_RUN.match(text, lab.end()))]
+    if found:
+        deps.issued = tuple(dict.fromkeys((*deps.issued, *found)))[-ISSUED_MAX:]
+
+
+def speakable_ids(deps) -> frozenset[str]:
+    """The issued ids speech may say: never one the caller supplied, none while a cue window is open on the call, and none once the
+    caller's own numbers outgrow their bound."""
+    runs = getattr(deps, "caller_runs", ())
+    if len(runs) > CALLER_RUNS_MAX or cue_state.live(getattr(deps, "call_id", "")):
+        return frozenset()
+    return frozenset(getattr(deps, "issued", ())) - set(runs)
+
+
 def guard_turn_held(message, deps) -> bool:
     """guard_turn for a turn no policy-owning agent screens (a read-back, a review hold, a holding agent): the remembered policy."""
+    note_caller(deps, message.text_content or "")
     level, slots, vocab, version = getattr(deps, "screen_policy", None) or ("standard", (), None, "")
     return guard_turn(message, deps.call_id, level, slots=slots, vocab=vocab, policy_version=version)
 

@@ -1976,6 +1976,11 @@
         }
        ],
        "default": null
+      },
+      "speak_issued": {
+       "default": false,
+       "title": "Speak Issued",
+       "type": "boolean"
       }
      },
      "required": [

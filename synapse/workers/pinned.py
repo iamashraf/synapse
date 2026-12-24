@@ -76,7 +76,7 @@ def live_view(p: Pinned, live: dict | None) -> tuple[tuple[Slot, ...], Vocab | N
     takes over; a looser one waits for the next call."""
     if p.policy is None:
         return p.slots, p.vocab, p.policy_version
-    off = ((), p.vocab, p.policy_version)
+    off = ((), p.vocab and p.vocab.without_speak(), p.policy_version)  # nothing is opened, and no issued id is spoken
     if not live or live.get("kill") or p.policy_version in live.get("disabled", ()) or not live.get("active"):
         return off
     act = live["active"]

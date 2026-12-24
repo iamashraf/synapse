@@ -21,7 +21,7 @@ from session_harness import harness
 from livekit.agents import StopResponse, llm
 from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
-from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
+from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing, search_query
 from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge, knowledge_offer, knowledge_record
 from synapse.workers.defined_agent import DefinedAgent
@@ -1538,3 +1538,36 @@ def test_a_search_started_early_is_cancelled_when_the_guard_flags(tmp_path, monk
 def test_a_turn_the_gate_drops_sends_no_search(tmp_path):
     log = early_hook(tmp_path, Q, mode="waiting")
     assert "dropped" in log and "search" not in log
+
+
+QPREM, QEVERY = "What does the Premier account cost each month", "and what about for Everyday"
+PREMIER_FEE = ok(psg("current-account-premier#1", text="The Premier account costs £12 a month.", document="Premier account"))
+EVERYDAY_FEE = ok(psg("current-account-everyday#1", text="The Everyday account has no monthly charge.", document="Everyday account"))
+
+
+def test_a_misheard_product_is_searched_by_its_name_while_the_transcript_and_the_answer_log_keep_the_heard_word(tmp_path, placement):
+    heard = "What does the Premiere account cost each month"
+    h = kharness(tmp_path, knowledge={QPREM: PREMIER_FEE}, responses=[say(heard, "The Premier account costs £12 a month [1].")])
+    h.run(heard)
+    assert [c for c, _ in h.knowledge.calls] == [QPREM]
+    h.close()
+    assert user_texts(h.llm.requests[0])[-1] == heard and h.knowledge.records[0]["question"] == heard
+    assert h.knowledge_log()[-1]["status"] == "cited"
+
+
+def test_the_alias_applies_after_the_mask_so_a_masked_number_and_a_withheld_year_stay_withheld():
+    from synapse.guard import mask_search
+    heard = "What did the Premiere account cost in 2025 for account 40118823"
+    sent = search_query(mask_search(heard, "c1"))
+    assert sent == search_query(mask_search(heard.replace("Premiere", "Premier"), "c1"))
+    assert "Premier " in sent and "Premiere" not in sent and "2025" not in sent and "40118823" not in sent
+
+
+def test_a_follow_up_naming_a_new_subject_uses_the_plain_search_passage_when_the_topic_search_finds_none(tmp_path, placement):
+    """M2-8b / M3-A2: "and what about for Everyday" after a Premier answer; the plain words find the Everyday passage."""
+    both = f"{QEVERY} {QPREM}"
+    h = kharness(tmp_path, knowledge={QPREM: PREMIER_FEE, QEVERY: EVERYDAY_FEE, both: NOT_IN_CONTEXT},
+                 responses=[say(QPREM, "The Premier account costs £12 a month [1]."), say(QEVERY, "The Everyday account has no monthly charge [2].")])
+    h.run(QPREM); h.run(QEVERY)
+    assert [c for c, _ in h.knowledge.calls] == [QPREM, both, QEVERY]
+    assert h.knowledge_log()[-1]["passages"] == ["current-account-everyday#1"]

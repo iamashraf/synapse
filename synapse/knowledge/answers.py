@@ -1,11 +1,14 @@
 """Rules for answering from knowledge passages: when to search, which passages count, passage numbering, figures and advice.
 
 Pure functions and one small class: no livekit or worker import, so the evals can use them too."""
+import functools
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from synapse.knowledge.citations import MARKER
 from synapse.knowledge.idtokens import canon, id_tokens, within
@@ -57,8 +60,23 @@ def asks_for_human(text: str) -> bool:
     return len(_WORD.findall(text)) <= MAX_HUMAN_WORDS and bool(_ASK_HUMAN.search(text) or _ASK_HUMAN_BARE.search(text))
 
 
+ALIASES_PATH = Path(__file__).with_name("search_aliases.json")   # {"heard word": "product name"}; plain words, no regex
+
+
+@functools.cache
+def _aliases() -> tuple[re.Pattern, dict[str, str]]:
+    aliases = json.loads(ALIASES_PATH.read_text(encoding="utf-8"))
+    if not all(isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in aliases.items()):
+        raise ValueError(f"{ALIASES_PATH.name} maps a word to a name, both text")
+    heard = sorted(aliases, key=len, reverse=True)   # the longest first, so a phrase wins over a word inside it
+    return re.compile(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, heard)) + r")(?!\w)" if heard else r"(?!)"), {k.lower(): v for k, v in aliases.items()}
+
+
 def search_query(text: str) -> str:
-    q = " ".join(text.split())
+    """The query /search gets: the masked words, spaces tidied, a product name the speech-to-text mishears put right, and cut
+    to the service's limit. The one place the search text is built; the transcript, the answer log and speech keep the heard words."""
+    pattern, names = _aliases()
+    q = pattern.sub(lambda m: names[m.group().lower()], " ".join(text.split()))
     if len(q) <= MAX_QUERY_CHARS:
         return q
     cut = q.rfind(" ", 0, MAX_QUERY_CHARS + 1)

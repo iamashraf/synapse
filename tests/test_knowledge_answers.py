@@ -159,3 +159,27 @@ def test_fixed_lines():
 def test_knowledge_lines_are_in_the_fixed_set():
     fixed = set(lines.fixed_lines())
     assert {lines.KNOWLEDGE_DOWN, lines.ACK_LINE, lines.ADVICE_DISCLOSURE, lines.PARTIAL_LINE, knowledge_refusal()} <= fixed
+
+
+@pytest.mark.parametrize("heard, sent", [
+    ("What does the Premiere account cost", "What does the Premier account cost"),
+    ("premiere", "Premier"), ("PREMIERE account, please", "Premier account, please"),
+    ("Everyday or Premier", "Everyday or Premier"), ("the premiership and a premieres list", "the premiership and a premieres list"),
+    ("pre-premiere party", "pre-Premier party"), ("a [number withheld] Premiere", "a [number withheld] Premier"), ("unknown words", "unknown words"),
+])
+def test_a_misheard_product_name_is_put_right_in_the_search_query_only_as_a_whole_word(heard, sent):
+    assert search_query(heard) == sent
+
+
+def test_the_longest_alias_wins_and_a_bad_file_stops_startup(tmp_path, monkeypatch):
+    from synapse.knowledge import answers
+    path = tmp_path / "a.json"
+    monkeypatch.setattr(answers, "ALIASES_PATH", path)
+    path.write_text('{"premier plus": "Premier Plus", "premier": "Premier", "a.c": "AC"}')
+    answers._aliases.cache_clear()
+    assert search_query("a premier plus account, premier, abc") == "a Premier Plus account, Premier, abc"
+    path.write_text('{"premiere": 1}')
+    answers._aliases.cache_clear()
+    with pytest.raises(ValueError):
+        search_query("x")
+    answers._aliases.cache_clear()

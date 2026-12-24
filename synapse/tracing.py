@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -33,7 +34,8 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, ALWAYS_ON, Decision, Pa
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import patterns
-from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _normalise, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard import identity as _identity
 from synapse.guard.masks import mask_all
 from synapse.guard.vocab import Vocab
 
@@ -152,6 +154,161 @@ def note_call_vocab(call_id: str, vocab: Vocab | None) -> None:
     _CALL_VOCAB[call_id] = vocab
 
 
+# call id -> the caller identity that call holds in this process (note_call_identity): names, phones, emails from its verified
+# record and its tools' results, and names its caller gave after a cue. Refreshed on each note; the least recent call goes past the cap.
+_CALL_IDENT: "OrderedDict[str, _identity.Known]" = OrderedDict()
+CALL_IDENT_MAX = 256
+_ident_lock = threading.Lock()  # a note from the loop and a cue name learned on the export thread never lose each other
+# calls pushed out past the cap: what they knew is gone, so their content is withheld, never exported as a never-noted call's
+_EVICTED: "OrderedDict[str, None]" = OrderedDict()
+EVICTED_MAX = 4096
+_EVICTED_KNOWN = _identity.Known(broken=True)
+# the text being masked is the caller's (a transcript key, or a message whose role is user): only there may a cue teach a name
+_CALLER_TEXT: ContextVar[bool] = ContextVar("synapse_trace_caller_text", default=False)
+CALLER_KEYS = frozenset({"lk.pii.user_input", "lk.pii.user_transcript", "lk.pii.input_text"})
+# call-state's verified identity of a call, on the responses to the worker's own call-state requests (base64 JSON). The worker's
+# export map alone reads it: never the record, the prompt or the chat context
+IDENTITY_HEADER = "X-Synapse-Export-Identity"
+END_GRACE_S = 30.0  # an ended call's identity stays this long, for its spans still in the export queue; then they are withheld
+_ENDING: dict[str, float] = {}
+# the call whose span MaskingExporter._copy is masking; unset (a log line, a span with no call): every call's identity applies
+_IDENT_CALL: ContextVar[str | None] = ContextVar("synapse_trace_ident_call", default=None)
+IDENTITY_FLAG = "SYNAPSE_TRACE_MASK_IDENTITY"
+_ident_off_warned: set[str] = set()
+
+
+def identity_masking(env: Mapping[str, str] = os.environ) -> bool:
+    """On unless the flag is exactly 0: a typo keeps the mask on."""
+    return env.get(IDENTITY_FLAG, "1").strip() != "0"
+
+
+def warn_identity_off(call_id: str = "") -> None:
+    """Loud, at provider start and once per call, while the flag turns the identity mask off."""
+    if identity_masking() or call_id in _ident_off_warned:
+        return
+    if len(_ident_off_warned) >= 1024:
+        _ident_off_warned.clear()
+    _ident_off_warned.add(call_id)
+    log.warning("%s=0: caller names and contact details reach Langfuse unmasked%s", IDENTITY_FLAG, " on this call" if call_id else "")
+
+
+def note_call_identity(call_id: str, items, learned: bool = False) -> None:
+    """Add (kind, value) pairs (kind: name, phone, email, postcode, dob, address, or "" to guess) to what the call's export masks.
+    Never raises: if the items cannot be read (None: the source failed), the call is marked so its caller text is withheld from export."""
+    if not call_id:
+        return
+    with _ident_lock:  # the old entry stays in place until the new one replaces it: no moment with no mask
+        _purge_ended()
+        old = _CALL_IDENT.get(call_id) or (_EVICTED_KNOWN if call_id in _EVICTED else _identity.Known())
+        try:
+            if items is None:
+                raise ValueError("identity source unreadable")
+            known = old.add(list(items), learned)
+        except Exception as e:
+            known = old.marked_broken()  # what the call knew still masks; its content is withheld from now on
+            warn_limited("trace identity note", e)
+        _CALL_IDENT[call_id] = known
+        _CALL_IDENT.move_to_end(call_id)
+        while len(_CALL_IDENT) > CALL_IDENT_MAX:
+            _EVICTED[_CALL_IDENT.popitem(last=False)[0]] = None
+        while len(_EVICTED) > EVICTED_MAX:
+            _EVICTED.popitem(last=False)
+
+
+def _purge_ended() -> None:
+    """Under _ident_lock: an ended call past its grace leaves the map for the evicted set, so its late spans are withheld."""
+    now = time.monotonic()
+    for cid in [c for c, at in _ENDING.items() if at <= now]:
+        del _ENDING[cid]
+        if _CALL_IDENT.pop(cid, None) is not None:
+            _EVICTED[cid] = None
+
+
+def forget_call_identity(call_id: str) -> None:
+    """The call ended: its identity goes after END_GRACE_S."""
+    with _ident_lock:
+        _ENDING[call_id] = time.monotonic() + END_GRACE_S
+        _purge_ended()
+
+
+def identity_header(call_id: str) -> str | None:
+    """The call's identity as IDENTITY_HEADER's value, None when there is none. Never raises: a failure sends nothing."""
+    try:
+        k = _CALL_IDENT.get(call_id)
+        if k is None or not (k.items or k.broken):
+            return None
+        return base64.b64encode(json.dumps({"items": sorted(k.items), "broken": k.broken}).encode()).decode()
+    except Exception as e:
+        warn_limited("trace identity header", e)
+        return None
+
+
+def note_identity_header(call_id: str, value: str | None) -> None:
+    """The worker's side of IDENTITY_HEADER. A value that does not read marks the call broken, so its content is withheld."""
+    if not value or not call_id:
+        return
+    try:
+        doc = json.loads(base64.b64decode(value, validate=True))
+        items = [(k, v) for k, v in doc["items"] if isinstance(k, str) and isinstance(v, str)]
+        broken = doc.get("broken") is True
+    except Exception as e:
+        warn_limited("trace identity header", e)
+        items, broken = None, False
+    note_call_identity(call_id, items)
+    if broken:
+        note_call_identity(call_id, None)
+
+
+def note_result_identity(call_id: str, result) -> None:
+    """A tool result's identity fields (name, email, phone, ...), as the model saw them, join the call's export mask."""
+    try:
+        fields = _identity.identity_fields(result)
+    except Exception as e:
+        warn_limited("trace identity fields", e)
+        fields = None  # unreadable: the call's export withholds its caller text
+    if fields is None or fields:
+        note_call_identity(call_id, fields)  # None marks the call broken
+
+
+def _known() -> list[_identity.Known]:
+    cid = _IDENT_CALL.get()
+    if cid is None:  # a broken call withholds its own spans, not every line of the process
+        with _ident_lock:
+            return [k for k in _CALL_IDENT.values() if not k.broken]
+    with _ident_lock:  # a call still exporting is the most recent: reads refresh, so the cap drops an idle call
+        _purge_ended()
+        if (k := _CALL_IDENT.get(cid)) is not None:
+            _CALL_IDENT.move_to_end(cid)
+            return [k]
+        return [_EVICTED_KNOWN] if cid in _EVICTED else []
+
+
+def _mask_identity(text: str) -> str:
+    """Caller names and contact details: the call's known strings, then the cue and shape patterns. A name a cue caught joins
+    the call's known strings, so its later uncued mentions are masked too. Raises when the call's identity is unreadable."""
+    if not identity_masking():
+        return text
+    # read as the known strings were stored: full-width and zero-width forms of a name are the name
+    text, learned = _identity.mask_identity(_normalise(text), _known())
+    if learned and _CALLER_TEXT.get() and (cid := _IDENT_CALL.get()):
+        note_call_identity(cid, [("name", n) for n in learned], learned=True)
+    return text
+
+
+def known_only(value):
+    """A value exported as written (an id, a label): only the call's own known strings are taken out of it."""
+    if not isinstance(value, str) or not identity_masking():
+        return value
+    try:
+        masked = _normalise(value)
+        for k in _known():
+            masked = k.mask(masked)
+        return value if masked == _normalise(value) else masked
+    except Exception as e:
+        warn_limited("trace identity plain", e)
+        return WITHHELD
+
+
 def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     """The chain, in order: redact_secrets (tokens, keys, ids), the whole guard mask library (mask_all: email, sort code, phone,
     NI number; before redact_keypad, so an email's digits are not cut out of it), redact_keypad (a run of 4 or more digits, number words,
@@ -161,7 +318,8 @@ def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     year or an amount in content text is withheld too: failing safe costs a masked year. A value an agent hides from the caller
     must not reach Langfuse readable, and an agent's own extra masks are a subset of the library, so none needs its profile here."""
     v = _VOCAB.get()  # the span's call policy words (MaskingExporter._copy); None: the default
-    text = mask_all(redact_secrets(text))  # secrets first, so the phone pattern cannot cut into a hex token
+    # secrets first, so the phone pattern cannot cut into a hex token; identity before the library, so an email reads [email]
+    text = mask_all(_mask_identity(redact_secrets(text)))
     text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, v.min_digits if v else 4, bare=bare, dates=dates, vocab=v)))
 
     def mask(m: re.Match) -> str:
@@ -509,8 +667,14 @@ def _mask_leaves(node, cue=False):
             return masked
         return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
-        return {mask_text(k) if isinstance(k, str) else k:
-                _mask_leaves(v, cue or (isinstance(k, str) and bool(_call_cue().search(_key_words(k))))) for k, v in node.items()}
+        # a message's role says whose words are below it: only the caller's (user) may teach the call a name
+        token = _CALLER_TEXT.set(node["role"] == "user") if isinstance(node.get("role"), str) else None
+        try:
+            return {mask_text(k) if isinstance(k, str) else k:
+                    _mask_leaves(v, cue or (isinstance(k, str) and bool(_call_cue().search(_key_words(k))))) for k, v in node.items()}
+        finally:
+            if token is not None:
+                _CALLER_TEXT.reset(token)
     return node
 
 
@@ -554,6 +718,13 @@ def _is_measure(key: str, v) -> bool:
     return isinstance(v, bool | int | float) and (isinstance(v, bool) or math.isfinite(v)) and key in _MEASURE_KEYS
 
 
+# plain keys whose value is an id or a closed label, never caller text: kept even when the call's identity is unreadable, so a
+# broken call keeps its Langfuse session, type and model
+_ID_KEYS = frozenset({"langfuse.session.id", "gen_ai.conversation.id", "langfuse.observation.type", "langfuse.observation.completion_start_time",
+                      "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id", "gen_ai.operation.name", "gen_ai.system",
+                      "gen_ai.provider.name", "gen_ai.token.type", "gen_ai.output.type", "service.name"})
+
+
 def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     out = {}
     for k, v in (attrs or {}).items():
@@ -564,11 +735,15 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
         elif k.startswith("synapse.turn."):
             out[k] = v if _turn_value_ok(k, v) else WITHHELD
         elif _is_content(k):
-            out[k] = _mask_value(v, call_id)
+            token = _CALLER_TEXT.set(k in CALLER_KEYS)
+            try:
+                out[k] = _mask_value(v, call_id)
+            finally:
+                _CALLER_TEXT.reset(token)
         elif k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v):
             out[k] = WITHHELD
         else:
-            out[k] = v
+            out[k] = v if k in _ID_KEYS else known_only(v)
     return out
 
 
@@ -664,14 +839,16 @@ class MaskingExporter(SpanExporter):
 
     def _copy(self, s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
-        token = _VOCAB.set(_CALL_VOCAB.get(call_id))
+        token, ident = _VOCAB.set(_CALL_VOCAB.get(call_id)), _IDENT_CALL.set(call_id or None)  # no call: every call's identity
+        warn_identity_off(call_id)
         try:
             return self._masked_copy(s, call_id)
         finally:
             _VOCAB.reset(token)
+            _IDENT_CALL.reset(ident)
 
     def _masked_copy(self, s: ReadableSpan, call_id: str) -> ReadableSpan:
-        events = tuple(Event(e.name, _mask(_without_results(e.attributes), call_id), e.timestamp) for e in s.events)
+        events = tuple(Event(known_only(e.name), _mask(_without_results(e.attributes), call_id), e.timestamp) for e in s.events)
         attrs = _mask(_without_results(s.attributes), call_id)
         if s.name in _NOT_GENERATIONS:
             attrs = {k: v for k, v in attrs.items() if not k.startswith(_GENERATION_ONLY)}
@@ -762,6 +939,7 @@ def collector_provider(service: str, root: str, env: Mapping[str, str] = os.envi
 
 def _provider(service: str, sampler: Sampler, exporter: SpanExporter, io: bool = True) -> TracerProvider:
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=sampler)
+    warn_identity_off()
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter, io), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider

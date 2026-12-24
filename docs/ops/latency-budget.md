@@ -127,6 +127,7 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 - Any client-side cancel earlier than `budget_ms` minus `CALLER_GONE_MARGIN_S` frees a breaker probe, including the prefetch cancel of an early task (intended).
 - The transcript, the answer record and the trace mask with the call's pinned policy words, plus the default's: a policy cannot drop a default cue or id word.
 - The seed `front_door` prompt and its routing cases changed.
+- Langfuse export masks caller identity by default (`SYNAPSE_TRACE_MASK_IDENTITY=1`): names, phones, emails, postcodes, dates of birth and addresses read `[name]`, `[phone]`, `[email]`, `[postcode]`, `[dob]`, `[address]`, and an email or phone that read `[withheld]` now reads its own token.
 
 ## Deploy note
 

@@ -30,6 +30,7 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `RETENTION_DAYS` | `90` | Days the memory service keeps facts. |
 | `STORE_BACKEND` | `postgres` | Call-state's store: `postgres` or `sqlite` (one file). `postgres` needs the layer `deploy/compose.callstate-pg.yaml` and the `callstate-postgres` service, which `scripts/stack.sh up` adds unless `.env` says `sqlite`. A default stack runs Postgres with the graph engine. |
 | `SYNAPSE_CLOSING_FEEDBACK` | on | `0` turns off the closing feedback question. Ending the call still works. |
+| `SYNAPSE_TRACE_MASK_IDENTITY` | `1` (code and `deploy/compose.yaml`) | Masks caller names and contact details in every span and log line sent to Langfuse or the collector. Only `0` turns it off, for debugging: each service then logs a WARNING at start and once per call. See [tracing](tech/tracing.md#caller-identity). |
 | `TOOLS_AUDIT_FILE` | `/var/lib/synapse/tools-audit/tools-audit.jsonl` | Tool audit file the console and the call story read. |
 | `VOICEPRINT_THRESHOLD` | `0.5` | Match score a voiceprint needs to count as the same voice. |
 | `MANIFEST` | `deploy/manifest.toml` | Manifest `scripts/verify_manifest.py` checks. |

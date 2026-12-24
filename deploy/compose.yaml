@@ -82,6 +82,8 @@ x-secrets: &livekit-secrets
 x-trace-labels: &trace-labels
   SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-unknown}
   SYNAPSE_TRACE_ENV: ${SYNAPSE_TRACE_ENV:-stack}
+  # 0 exports caller names and contact details unmasked, for debugging only: every service logs a WARNING at start and per call
+  SYNAPSE_TRACE_MASK_IDENTITY: ${SYNAPSE_TRACE_MASK_IDENTITY:-1}
 
 x-tracing: &tracing
   <<: *trace-labels

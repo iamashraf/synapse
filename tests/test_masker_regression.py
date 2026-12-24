@@ -94,14 +94,14 @@ def test_a_year_is_kept_only_standing_alone_outside_a_secret_cue(text):
             assert not re.search(r"(?<![\d-])(?:2025|1985)(?![\d-])", out), (path, out)
 
 
-def test_a_year_in_a_question_is_kept_in_the_search_query_only():
+def test_a_year_in_a_question_is_withheld_in_the_search_query_the_store_and_the_display():
     q = "back in 2025 how much did you take for each cash withdrawal abroad on the everyday card"
-    assert mask_search(q, uuid.uuid4().hex) == q
-    assert "2025" not in store_mask(q, call_id=uuid.uuid4().hex) and "2025" not in mask_display(q)
+    assert "2025" not in mask_search(q, uuid.uuid4().hex) and "2025" not in store_mask(q, call_id=uuid.uuid4().hex) and "2025" not in mask_display(q)
 
 
-def test_the_trace_mask_keeps_a_plain_amount_and_withholds_a_card_beside_it():
-    assert mask_text("can I borrow £50,000 or £1,000 to £25,000") == "can I borrow £50,000 or £1,000 to £25,000"
+def test_the_trace_mask_withholds_every_amount_of_four_digits_and_a_card_beside_it():
+    # content text in a trace fails safe: an amount costs a masked amount, a missed code a leaked one
+    assert not re.search(r"50,000|25,000|1,000", mask_text("can I borrow £50,000 or £1,000 to £25,000"))
     assert "4111" not in mask_text("pay £50,000 from 4111111111111111")
     assert mask_text("my pin is 4821 on £50,000").count("4821") == 0
 

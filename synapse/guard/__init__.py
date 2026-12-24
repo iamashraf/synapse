@@ -467,15 +467,6 @@ def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str
     return "".join(out) + line[at:]
 
 
-def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
-    """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
-    amounts: list[str] = []
-    lines = text.split("\n")
-    # a line after a cue line ("my pin is" / "£1999") holds nothing: the cue reaches the next line
-    out = run("\n".join(line if i and names_cue(lines[i - 1], vocab) else _hold_amounts(line, amounts, vocab) for i, line in enumerate(lines)))
-    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
-
-
 def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False,
                  vocab: _vocab.Vocab | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
@@ -517,9 +508,14 @@ def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> s
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
-    run = lambda t: mask_output(redact_keypad(mask_all(redact_secrets(t)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,  # noqa: E731
-                                              years=years and not strict, durations=durations and not strict, vocab=vocab))
-    return run(text) if strict else keeping_amounts(text, run, vocab)
+    amounts: list[str] = []
+    if not strict:
+        lines = text.split("\n")
+        # a line after a cue line ("my pin is" / "£1999") holds nothing: the cue reaches the next line
+        text = "\n".join(line if i and names_cue(lines[i - 1], vocab) else _hold_amounts(line, amounts, vocab) for i, line in enumerate(lines))
+    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
+                                    years=years and not strict, durations=durations and not strict, vocab=vocab))
+    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
 
 
 _MARK_TEXT = "[number withheld]"

@@ -40,7 +40,7 @@ def _unfold(line: str) -> list[str]:
         while m := row.match(part, i):
             out.append(m.group(1))
             i = m.end()
-        out.append(part[i:])
+        out += _unfold(part[i:])   # a second table in the same section
     return out
 
 

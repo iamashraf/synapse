@@ -72,5 +72,7 @@ def test_collapsed_markdown_splits_into_headings_bullets_and_rows():
     assert units == [("sentence", "# Card fees These apply."), ("sentence", "## Limits"), ("thead", "| Limit | Amount |\n|---|---|"),
                      ("row", "| Cash per day | £1,000 |"), ("row", "| Spend per day | £10,000 |"), ("sentence", "The contactless limit is £100."),
                      ("sentence", "- pay £3,000 a month, or"), ("sentence", "- hold £50,000.")]
+    two = split_units(["| A | B | |---|---| | x | 1 | Then. | C | |---| | y |"], count_words, 10**9)
+    assert [(u.kind, u.text) for u in two] == [("thead", "| A | B |\n|---|---|"), ("row", "| x | 1 |"), ("sentence", "Then."), ("thead", "| C |\n|---|"), ("row", "| y |")]
     out = trim_passage(text, "spend per day", 20, count_words).splitlines()
     assert out[:2] == ["| Limit | Amount |", "|---|---|"] and "| Spend per day | £10,000 |" in out   # a row travels with its header

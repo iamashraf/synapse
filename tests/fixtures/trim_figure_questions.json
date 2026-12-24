@@ -1,0 +1,569 @@
+[
+  {
+    "id": "Q-a008",
+    "question": "can you shrink my overdraft without telling me",
+    "expect": [
+      "30 days' notice"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a015",
+    "question": "what do I have to earn to be considered for the rewards card",
+    "expect": [
+      "£20,000"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a018",
+    "question": "how long do I get to move debt over from another card at nought percent",
+    "expect": [
+      "18 months"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a020",
+    "question": "what's the biggest credit limit on the basic credit card",
+    "expect": [
+      "£8,000"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a022",
+    "question": "what's the cut-off for moving a balance onto the standard card after I open it",
+    "expect": [
+      "within 90 days"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a024",
+    "question": "what's the lowest I can pay back on the credit card each month",
+    "expect": [
+      "£25"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a025",
+    "question": "how quickly do you get a decision on a new everyday account",
+    "expect": [
+      "10 minutes"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a033",
+    "question": "once I ask to move my current account across to you, how many days till it's done",
+    "expect": [
+      "7 working days"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a034",
+    "question": "after I switch, how long do payments to my old account keep reaching me",
+    "expect": [
+      "3 years"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a035",
+    "question": "what do I pay each month for the premier account",
+    "expect": [
+      "£12"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a040",
+    "question": "is the premier phone line open at night",
+    "expect": [
+      "24 hours a day"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a041",
+    "question": "how much can I spend on my premier card each day",
+    "expect": [
+      "£10,000"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a045",
+    "question": "do you charge for a banker's draft",
+    "expect": [
+      "Banker's draft",
+      "£10"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a046",
+    "question": "if I need an older paper statement from years back what's the price",
+    "expect": [
+      "£5 per statement"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a049",
+    "question": "by what time do I need to phone to get a CHAPS payment there today",
+    "expect": [
+      "3:30pm"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a053",
+    "question": "what's the extra charge when I use a credit card in another country",
+    "expect": [
+      "2.99%"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a058",
+    "question": "how long does the exchange rate stay fixed on the screen when I send money abroad",
+    "expect": [
+      "30 seconds"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a066",
+    "question": "when I change my email how long is the confirmation link good for",
+    "expect": [
+      "24 hours"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a075",
+    "question": "how much can I send overseas through the app in a day",
+    "expect": [
+      "£25,000 a day"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a076",
+    "question": "how long does a euro payment to Europe take",
+    "expect": [
+      "Within 1 working day"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a081",
+    "question": "I keep getting my passcode wrong, when does the app lock me out",
+    "expect": [
+      "5 wrong passcode attempts"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a082",
+    "question": "does the app sign me out by itself if I leave it",
+    "expect": [
+      "5 minutes of no activity"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a084",
+    "question": "um, what hours is the mortgage line open",
+    "expect": [
+      "Monday to Friday 9am to 6pm"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a090",
+    "question": "what's the rate for a two year fixed mortgage if I've got a big deposit",
+    "expect": [
+      "4.49%"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a092",
+    "question": "what's the longest mortgage term you offer",
+    "expect": [
+      "35 years"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a093",
+    "question": "how many times my salary will you lend me for a house",
+    "expect": [
+      "4.5 times"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a099",
+    "question": "I've signed the loan paperwork and changed my mind, how long do I have to back out",
+    "expect": [
+      "14 days"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a100",
+    "question": "how long is a settlement figure good for on my loan",
+    "expect": [
+      "28 days"
+    ],
+    "kind": "basic"
+  },
+  {
+    "id": "Q-a101",
+    "question": "what's the interest-free part of the overdraft on an everyday account, not premier",
+    "expect": [
+      "Everyday Current Account | £50"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a102",
+    "question": "so if I've borrowed five hundred pounds on my overdraft for a month, roughly what's the interest",
+    "expect": [
+      "£11.92"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a104",
+    "question": "what's the highest limit I could get on the cashback card, not the basic one",
+    "expect": [
+      "£15,000"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a105",
+    "question": "how much is cashback for spending on things other than petrol and groceries",
+    "expect": [
+      "All other eligible purchases",
+      "0.5%"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a107",
+    "question": "what share of my credit limit can I use for moving a balance, on the no-annual-fee card",
+    "expect": [
+      "90%"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a114",
+    "question": "how many extra lounge visits does an upgrade get me over the normal allowance",
+    "expect": [
+      "2 extra visits"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a115",
+    "question": "how long is the premier fee waived for if I upgrade now",
+    "expect": [
+      "first 3 months"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a119",
+    "question": "what do I pay for a payment of fifty pounds coming in by SWIFT from abroad",
+    "expect": [
+      "SWIFT payment of £100 or less",
+      "Free"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a120",
+    "question": "what extra do I pay so the other banks' charges don't come off a swift payment",
+    "expect": [
+      "extra £12"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a124",
+    "question": "what's the early repayment on a personal loan when I've got under a year left",
+    "expect": [
+      "28 days' interest"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a125",
+    "question": "can I use the app to move my phone number if I've got a new sim",
+    "expect": [
+      "Call us on 020 7946 0100"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a127",
+    "question": "what's the new payee limit on a phone I've just registered",
+    "expect": [
+      "£1,000 for the first 24 hours"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a129",
+    "question": "what's the daily cap if I ring to send money overseas instead of using the app",
+    "expect": [
+      "£50,000"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a132",
+    "question": "what's the charge in year three of a five year fixed mortgage",
+    "expect": [
+      "Year 3",
+      "3%"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a133",
+    "question": "what rate would I get on a loan of eight thousand pounds as a long standing customer",
+    "expect": [
+      "5.4%"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a137",
+    "question": "what's the rate for the three year bond if I want the interest each month",
+    "expect": [
+      "3.83%"
+    ],
+    "kind": "constrained"
+  },
+  {
+    "id": "Q-a141",
+    "question": "I'm paying in euros on holiday with my everyday debit card, what extra do I get charged",
+    "expect": [
+      "2.75%"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a143",
+    "question": "what does each cash machine withdrawal cost me abroad on the everyday card",
+    "expect": [
+      "£1.50"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a144",
+    "question": "on top of the flat fee is there a percentage for converting cash I take out overseas",
+    "expect": [
+      "Cash withdrawal abroad, foreign currency conversion",
+      "2.75%"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a146",
+    "question": "how much is a late payment on the credit card at the moment",
+    "expect": [
+      "Late payment fee",
+      "£12"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a152",
+    "question": "how much notice do you give before a card charge goes up",
+    "expect": [
+      "2 months' notice"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a156",
+    "question": "how much is a normal swift transfer to another country",
+    "expect": [
+      "Payment by SWIFT transfer in any currency, standard",
+      "£20"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a158",
+    "question": "what's the deadline in the day for asking for an urgent swift payment",
+    "expect": [
+      "1pm UK time"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a169",
+    "question": "do you charge for a cash machine withdrawal abroad on the standard credit card, I mean the percent",
+    "expect": [
+      "2.99%"
+    ],
+    "kind": "conflicting"
+  },
+  {
+    "id": "Q-a172",
+    "question": "back in 2025 how much did you take for each cash withdrawal abroad on the everyday card",
+    "expect": [
+      "£2"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a174",
+    "question": "I'm checking my old statement, what was the late fee on a credit card last year",
+    "expect": [
+      "Late payment fee",
+      "£15"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a179",
+    "question": "when did the old card fee table stop applying",
+    "expect": [
+      "31 December 2025"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a180",
+    "question": "how much was a sepa payment to Europe in 2025",
+    "expect": [
+      "SEPA",
+      "£3"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a181",
+    "question": "what was the price of a standard swift payment last year",
+    "expect": [
+      "standard",
+      "£25"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a185",
+    "question": "what did it cost to receive a big swift payment last year",
+    "expect": [
+      "SWIFT payment over £100",
+      "£9"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a187",
+    "question": "how much was it to trace an international payment last year",
+    "expect": [
+      "Tracing a payment",
+      "£30"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a188",
+    "question": "last year if I wanted the receiver to get the full amount how much extra was it",
+    "expect": [
+      "extra £15"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a190",
+    "question": "which dates did the old overseas payment fees cover",
+    "expect": [
+      "1 January 2025 to 31 December 2025"
+    ],
+    "kind": "past_period"
+  },
+  {
+    "id": "Q-a194",
+    "question": "I spend loads at the supermarket, would the rewards card suit me better than the standard",
+    "expect": [
+      "Supermarkets",
+      "1%"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a201",
+    "question": "should I go for the two year fix or the five year one on my mortgage",
+    "expect": [
+      "4.49%",
+      "4.29%"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a202",
+    "question": "would I be better overpaying the mortgage a bit every year",
+    "expect": [
+      "10% of the outstanding balance"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a207",
+    "question": "is the one year bond a good place for my savings, what rate would I get",
+    "expect": [
+      "4.20% AER fixed"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a212",
+    "question": "is it better to use my debit card or my credit card when I'm in Spain",
+    "expect": [
+      "2.75% fee",
+      "2.99% fee"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a215",
+    "question": "am I likely to get the loyalty loan rate being with you for just over a year",
+    "expect": [
+      "at least 12 months"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a217",
+    "question": "is a fixed bond better than an easy access saver for fifty thousand pounds",
+    "expect": [
+      "maximum is £250,000"
+    ],
+    "kind": "advice"
+  },
+  {
+    "id": "Q-a239",
+    "question": "someone stole my card this morning and there's been spending, will I have to pay",
+    "expect": [
+      "£35"
+    ],
+    "kind": "regulated"
+  }
+]

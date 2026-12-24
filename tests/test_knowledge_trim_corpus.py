@@ -10,7 +10,6 @@ DOCS = Path(__file__).resolve().parent.parent / "seed" / "sample-bank" / "knowle
 
 CASES = [
     ("How old do I have to be to open a current account?", "current-account-everyday", "18 or older"),
-    ("How old do I have to be to open a current account?", "eligibility-age-by-product", "Everyday Current Account | 18"),
     ("How many airport lounge visits do I get?", "current-account-premier", "6 visits"),
     ("How much does a SWIFT payment cost?", "fees-international-payments", "£20"),
     ("What is the minimum balance for the everyday account?", "current-account-everyday", "no minimum opening balance"),

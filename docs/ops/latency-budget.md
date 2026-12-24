@@ -133,3 +133,7 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 
 The knowledge service's `/search` body refuses unknown fields. A new worker sends `budget_ms` and `past`, so an old knowledge service answers every search with 422. Restart or redeploy `knowledge` before the agent, or together with it.
 - A decline line is now worded by cause: "That is taking longer than I expected." for a deadline, timeout or busy decline, "I can't reach that information right now." otherwise. Chat uses the same two lines on purpose (they say nothing voice-specific), and `service_alerts` counts both as the knowledge-down signal.
+
+## Swap guard for a live window
+
+A live window stops when the host swap in use (`sysctl vm.swapusage`, the used figure) reaches 19.5 GB (19968 MB), or when the page-out count has risen by 2000 since the window began. Read `vm_stat` for the Pageouts figure and record it once at the start of the window. Check both figures before each step and between call batches, not only at the start. A stop ends the step, starts no recreate, and goes to the coordinator.

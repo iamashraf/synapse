@@ -120,6 +120,18 @@ The exported request span's context is left in the ASGI scope under `REQUEST_CON
 - A tool result passes only when its tool is `public`; a studio tool shows only its public fields (`tracing.py:291`, `:310`).
 - A PIN said in pieces across spans of one call is masked piece by piece (`tracing.py:454`).
 
+### Caller identity
+
+`mask_text` also masks caller names and contact details, on export only (`synapse/guard/identity.py`, `tracing.py:218`). Speech and the call-state transcript do not change. Each kind has one fixed token, whatever the length: `[name]`, `[phone]`, `[email]`, `[postcode]`, `[dob]`, `[address]`.
+
+- **Known identity.** Each process keeps the identity strings a call holds (`note_call_identity`, `tracing.py:181`). Call-state adds the verified customer's name and registered contact at keypad, voice and chat verification, and again for live calls at start. The worker adds the identity fields of each tool result the model is given (`screened_result`, `note_result_identity`). A name caught after a cue joins the call's set, so later bare mentions mask too.
+- **Matching.** Case-insensitive, on token edges. A phone matches in any spacing, with `+44`, `0044`, `(0)` or `0` in front. Name parts of 3 letters or more mask alone. A shorter part, or a common word such as `Demo`, masks only next to another part. An initial masks only next to a part. Values exported as written (ids, labels, event names) lose known strings only.
+- **Patterns.** Name cues: `my name is`, `the name's`, `this is`, `it is`, `I am`, `call me`, `calling from`, `X speaking`, `Mr`/`Mrs`/`Dr`. Then email (also spoken), UK and international phones, UK postcodes, dates of birth (after a cue, or a full date in 1900 to 2019), and street addresses.
+- **Fail closed.** If a call's identity cannot be read, its content values are withheld. If the mask raises, the value is withheld (spans) or `[withheld]` (logs).
+- **Off switch.** `SYNAPSE_TRACE_MASK_IDENTITY=0` turns it off. Each service then logs a WARNING at start and once per call.
+
+Residual: there is no name detector. An unknown name said with no cue stays readable, as do names in the knowledge, memory and mcp exporters, which hold no identity of their own. A place or brand after a weak cue ("this is London") is masked as a name. The measurement is `tests/test_trace_identity.py` over `tests/fixtures/identity_lines.json`.
+
 If masking fails on one value, that value becomes `[content withheld]` and the batch still goes (`tracing.py:472`).
 
 Langfuse shows an input and an output for every span. A side with content attributes comes from them. `_with_io` fills the other side with a short JSON summary of masked attributes and the status (`tracing.py:544`). The studio-assistant provider skips this step (`io=False`), and the collector builds both (`transform/span_io` in `deploy/otel/collector.yaml`).

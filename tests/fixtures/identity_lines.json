@@ -1,0 +1,475 @@
+{
+ "about": "Synthetic caller lines for the trace identity mask (tests/test_trace_identity.py). Every name, number and address is invented. known: the call's identity as call-state and its tools hold it. secrets: strings that must not reach the export. keep: strings that must stay readable.",
+ "known": [
+  [
+   "name",
+   "Marta Lindqvist"
+  ],
+  [
+   "phone",
+   "+44 7700 900101"
+  ],
+  [
+   "email",
+   "marta.l@example.org"
+  ],
+  [
+   "postcode",
+   "SW1A 1AA"
+  ],
+  [
+   "address",
+   "12 Acacia Avenue"
+  ]
+ ],
+ "lines": [
+  {
+   "kind": "known",
+   "text": "Hi, Marta here, I lost my card",
+   "secrets": [
+    "Marta"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "yes it's marta lindqvist",
+   "secrets": [
+    "marta",
+    "lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "the account is under LINDQVIST",
+   "secrets": [
+    "LINDQVIST"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "M. Lindqvist is the holder",
+   "secrets": [
+    "M. Lindqvist",
+    "Lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "Lindqvist, M",
+   "secrets": [
+    "Lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "that's L-I-N-D-Q-V-I-S-T",
+   "secrets": [
+    "L-I-N-D-Q-V-I-S-T"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "ring me on 07700 900101",
+   "secrets": [
+    "07700 900101",
+    "900101"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "my mobile is 07700-900-101",
+   "secrets": [
+    "07700-900-101",
+    "900-101"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "or +44 (0)7700 900101 after five",
+   "secrets": [
+    "7700 900101"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "the number 0044 7700 900 101 is mine",
+   "secrets": [
+    "900 101"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "email marta.l@example.org please",
+   "secrets": [
+    "marta.l@example.org",
+    "marta.l"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "send it to marta.l please",
+   "secrets": [
+    "marta.l"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "I still live at 12 Acacia Avenue",
+   "secrets": [
+    "12 Acacia Avenue",
+    "Acacia"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "postcode SW1A 1AA",
+   "secrets": [
+    "SW1A 1AA"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "my name is Daniel Osei and my card is gone",
+   "secrets": [
+    "Daniel",
+    "Osei"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "my name is priya natarajan",
+   "secrets": [
+    "priya",
+    "natarajan"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "this is Tom Becker speaking",
+   "secrets": [
+    "Tom",
+    "Becker"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "Hello, Joanna speaking",
+   "secrets": [
+    "Joanna"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "hi it's Jo O'Neil again",
+   "secrets": [
+    "O'Neil"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "I'm Samir Haddad from flat two",
+   "secrets": [
+    "Samir",
+    "Haddad"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "you can call me Bex",
+   "secrets": [
+    "Bex"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "I am Grace Okafor",
+   "secrets": [
+    "Grace",
+    "Okafor"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "it is Rhodri Evans here",
+   "secrets": [
+    "Rhodri",
+    "Evans"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "the name's Kowalski",
+   "secrets": [
+    "Kowalski"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "can Mrs Fenwick-Hart call back",
+   "secrets": [
+    "Fenwick-Hart"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "my surname is McAllister",
+   "secrets": [
+    "McAllister"
+   ]
+  },
+  {
+   "kind": "cue",
+   "text": "first name is ingrid",
+   "secrets": [
+    "ingrid"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "you can reach me at d.osei@mailbox.example",
+   "secrets": [
+    "d.osei@mailbox.example"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "it's sam dot haddad at example dot net",
+   "secrets": [
+    "sam dot haddad at example dot net"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "call +1 415 555 0134 in the US",
+   "secrets": [
+    "415 555 0134"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "my other phone is 020 7946 0958",
+   "secrets": [
+    "7946 0958"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "the code is M1 4BT",
+   "secrets": [
+    "M1 4BT"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "my postcode is ec1v 9hx",
+   "secrets": [
+    "ec1v 9hx"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "date of birth is 3rd of March 1985",
+   "secrets": [
+    "3rd of March 1985"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "I was born on 14/07/1990",
+   "secrets": [
+    "14/07/1990"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "DOB 1979-11-02",
+   "secrets": [
+    "1979-11-02"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "my birthday is June 5th",
+   "secrets": [
+    "June 5th"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "I live at 4 Orchard Close, Leeds",
+   "secrets": [
+    "4 Orchard Close"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "send it to 221 Baker Street",
+   "secrets": [
+    "221 Baker Street"
+   ]
+  },
+  {
+   "kind": "uncued",
+   "text": "Oliver from the branch said it was fine",
+   "secrets": [
+    "Oliver"
+   ]
+  },
+  {
+   "kind": "uncued",
+   "text": "put it in Hannah Price's name",
+   "secrets": [
+    "Hannah",
+    "Price"
+   ]
+  },
+  {
+   "kind": "uncued",
+   "text": "yes, Wojcik, that's right",
+   "secrets": [
+    "Wojcik"
+   ]
+  },
+  {
+   "kind": "uncued",
+   "text": "ask for chen at the desk",
+   "secrets": [
+    "chen"
+   ]
+  },
+  {
+   "kind": "uncued",
+   "text": "Fatima and I share the account",
+   "secrets": [
+    "Fatima"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "call me back tomorrow please",
+   "keep": [
+    "call me back tomorrow please"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "this is about my debit card",
+   "keep": [
+    "this is about my debit card"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "I am Sorry, I didn't hear",
+   "keep": [
+    "Sorry"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "it is Monday already",
+   "keep": [
+    "Monday"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "Generally speaking the app works",
+   "keep": [
+    "Generally"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "I'm calling about the Premier Saver account",
+   "keep": [
+    "Premier Saver"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "is the Visa Debit card blocked",
+   "keep": [
+    "Visa Debit"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "the payment to Corner Cafe on 2026-11-10",
+   "keep": [
+    "Corner Cafe",
+    "2026-11-10"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "I was in Manchester last week",
+   "keep": [
+    "Manchester"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "this is the right number, yes",
+   "keep": [
+    "this is the right number"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "my name is on the card",
+   "keep": [
+    "my name is on the card"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "I am looking for my statement",
+   "keep": [
+    "I am looking for my statement"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "a demo of the new app",
+   "keep": [
+    "a demo of the new app"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "the marathon is on Sunday",
+   "keep": [
+    "marathon"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "Northwind Electronics charged me twice",
+   "keep": [
+    "Northwind Electronics"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "this is London calling",
+   "keep": [
+    "London"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "it is Visa I think",
+   "keep": [
+    "Visa"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "I'm calling from Leeds",
+   "keep": [
+    "Leeds"
+   ]
+  }
+ ]
+}

@@ -31,7 +31,8 @@ from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, note_call_vocab, use_free_models, use_moments
+from synapse.tracing import (AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, note_call_vocab, note_result_identity,
+                             use_free_models, use_moments)
 from synapse.workers import lines
 from synapse.workers.turn_trace import TurnTrace
 from synapse.knowledge.settings import sampling_offered
@@ -1345,6 +1346,7 @@ def screened_result(deps, raw: str) -> str:
     text = safe_tool_result(raw)
     if deps is not None and text != WITHHELD:
         note_issued(deps, raw)
+        note_result_identity(getattr(deps, "call_id", "") or "", raw)  # a name the model may now repeat is masked on export
     return text
 
 

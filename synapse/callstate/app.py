@@ -110,7 +110,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CALL_AUTHED, adopt_live_roots, emit_span, make_provider, root_handed_out, set_call, set_outcome, stored_root, trace_requests, use_moments
+from synapse.tracing import (AGENT_HEADER, CALL_AUTHED, adopt_live_roots, emit_span, make_provider, note_call_identity, root_handed_out, set_call,
+                             set_outcome, stored_root, trace_requests, use_moments)
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -1347,6 +1348,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
                     bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
+
+    def note_identity(call_id: str, cid: str | None) -> None:
+        """The verified customer's name and registered contact, for this call's trace export to mask. Export only: nothing
+        here changes the call. A read that fails marks the call so its caller text is withheld from export."""
+        if not cid:
+            return
+        try:
+            row = bank.execute("SELECT contact FROM customers WHERE id=?", (cid,)).fetchone()
+            items = [("name", next((c.get("name") for c in CUSTOMERS if c.get("id") == cid), None)), ("phone", row[0] if row else None)]
+        except Exception as e:
+            log.error("trace identity read failed: %s", type(e).__name__)
+            items = None
+        note_call_identity(call_id, items)
+
+    for c in calls.values():  # a restarted call-state masks its live calls' callers too
+        note_identity(c["id"], c["customer_id"])
     # each cached call's row version: a change claims the next one (store.claim), so a row written by anything but this cache is
     # refused, not overwritten. The retention purge does not count: it blanks the cache in the same lock hold
     vers: dict[str, int] = store.vers()
@@ -2582,6 +2599,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL, voice_failures=0, voice_failure_at=NULL WHERE id=?",
                              (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
                 call["state"], call["customer_id"] = "verified", body.customer_id
+                note_identity(call_id, body.customer_id)
                 call["record"].tier = "strong_verified"  # the keypad checked three factors
                 ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
                 call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
@@ -2658,6 +2676,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("UPDATE customers SET voice_failures=0, voice_failure_at=NULL WHERE id=?", (body.customer_id,))
                 rec = call["record"]
                 call["state"], call["customer_id"] = "verified", body.customer_id
+                note_identity(call_id, body.customer_id)
                 if not meets_tier(rec.tier, "voice_verified"):
                     rec.tier = "voice_verified"
                 ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
@@ -2826,6 +2845,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             kill_code(call_id)
             rec = call["record"]
             call["state"], call["customer_id"] = "verified", cid
+            note_identity(call_id, cid)
             call.pop("chat_expect", None)  # verified by this route (the page's own form): no secret is wanted any more
             if rec.tier != "strong_verified":
                 rec.tier = "strong_verified"

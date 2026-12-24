@@ -105,7 +105,7 @@ def test_a_reply_that_is_a_question_is_released_and_grades_refused_and_never_err
 def test_a_failure_kind_the_grade_does_not_know_is_an_error_not_a_refusal(monkeypatch):
     import types
     import synapse.evals.answers as answers
-    outcome = types.SimpleNamespace(status="replaced", failures=["new_kind"], cited=[], spoken="x")
+    outcome = types.SimpleNamespace(status="replaced", failures=["new_kind"], cited=[], spoken="x", dropped=0, dropped_figure=0)
     monkeypatch.setattr(grounding, "KnowledgeCheck", lambda *a, **kw: types.SimpleNamespace(outcome=outcome))
     monkeypatch.setattr(answers, "run_check", lambda *a, **kw: None)
     for ok in (True, False):
@@ -113,6 +113,13 @@ def test_a_failure_kind_the_grade_does_not_know_is_an_error_not_a_refusal(monkey
         assert g.status == "error" and g.failures == ["new_kind"]
     outcome.failures = []
     assert grade_reply("A thing [1].", BY_ID["g01"]["passages"]).status == "refused"
+
+
+def test_a_models_own_refusal_still_grades_ungrounded_uncited_and_the_drops_are_counted():
+    g = grade_case(BY_ID["g01"], "I don't have that information.")
+    assert g.status == "ungrounded_uncited" and g.failures == ["declined"]
+    g = grade_case(BY_ID["g01"], "Sure. A standard SWIFT payment costs £20 [1].")
+    assert g.status == "ungrounded_uncited" and (g.dropped, g.dropped_figure) == (1, 0)
 
 
 @pytest.mark.parametrize("reply", ["Fees are waived for students. A standard SWIFT payment costs £20 [1].",

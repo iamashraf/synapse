@@ -66,6 +66,27 @@ def test_an_uncited_opener_with_a_figure_still_refuses_the_reply():
     assert spoken == "REFUSAL" and o.status == "replaced" and o.failures == ["uncited"]
 
 
+def test_a_dropped_unmarked_sentence_is_counted_without_its_text():
+    spoken, o = run("A SWIFT payment costs £15 [1]. That's a common question.")
+    assert o.status == "cited" and (o.dropped, o.dropped_figure) == (1, 0) and "common" not in repr(o)
+
+
+def test_an_opener_is_counted_as_one_drop():
+    o = run("Sure. A SWIFT payment costs £15 [1].")[1]
+    assert (o.dropped, o.dropped_figure) == (1, 0) and o.status == "cited"
+
+
+def test_an_unmarked_figure_after_a_release_counts_as_a_figure_drop_and_still_ends_partial():
+    spoken, o = run("A SWIFT payment costs £15 [1]. It arrives in 1 to 2 working days.")
+    assert spoken.endswith("PARTIAL") and o.status == "partial" and (o.dropped, o.dropped_figure) == (1, 1)
+
+
+@pytest.mark.parametrize("said", ["I don't have that information.", "I do not have that information.", "Sorry, I do not have that in our documents."])
+def test_the_models_own_refusal_is_declined_not_uncited(said):
+    spoken, o = run(said)
+    assert spoken == "REFUSAL" and o.status == "replaced" and o.failures == ["declined"] and (o.dropped, o.dropped_figure) == (0, 0)
+
+
 def test_a_marker_in_another_style_is_no_citation():
     assert run("A SWIFT payment costs £15 (1).")[0] == "REFUSAL"
 

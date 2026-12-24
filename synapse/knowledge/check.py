@@ -14,6 +14,8 @@ from synapse.knowledge.citations import MARKER, strip_markers
 _PARTIAL_TAIL = re.compile(r"\[[\d,\s]{0,12}$")
 _LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 _FRAGMENT = re.compile(r"\[[\d,\s]*\]?")
+# the model's own "no information" sentence (the cite_passages rule tells it to say so with no marker) and the code line's words
+_DECLINE = re.compile(r"(?:sorry,?\s+)?i\s+(?:do not|don't|dont)\s+have\s+(?:that|this)(?:\s+information|\s+in our documents)?\.?", re.I)
 
 
 @dataclass
@@ -23,6 +25,8 @@ class AnswerOutcome:
     cited: list[str] = field(default_factory=list)
     documents: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    dropped: int = 0  # unmarked sentences dropped without stopping the reply (counts only, never their text)
+    dropped_figure: int = 0  # of those, the ones that carried a figure
 
 
 class KnowledgeCheck:
@@ -35,6 +39,7 @@ class KnowledgeCheck:
         self._released: list[str] = []
         self._passages: list[dict] = []
         self._failures: list[str] = []
+        self._drops: list[bool] = []  # one per silently dropped unmarked sentence: True when it carried a figure
         self._stopped = False
         self._tool_step = False
         self._finished = False
@@ -93,6 +98,9 @@ class KnowledgeCheck:
             return []
         if not passages:
             # dropped, never spoken; only a figure stops the reply. An answer with no cited sentence still ends in the refusal (finish)
+            if _DECLINE.fullmatch(" ".join(text.split())):
+                return self._fail("declined", False)  # the model's own refusal: not an uncited fact, nothing spoken changes
+            self._drops.append(bool(claims))
             return self._fail("uncited", bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):
             return self._fail("figures", True)
@@ -166,4 +174,4 @@ class KnowledgeCheck:
         else:
             status = "partial" if self._stopped else "cited"
         return AnswerOutcome(status, self._spoken, [p["passage_id"] for p in cited], list(dict.fromkeys(p["document"] for p in cited)),
-                             list(self._failures))
+                             list(self._failures), len(self._drops), sum(self._drops))

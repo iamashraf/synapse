@@ -79,10 +79,11 @@ class TurnTrace:
         now = time.time()
         self.stage("output_check", now, now, {P + "output": event, **({"synapse.tool.name": calls[0]} if calls else {})})
 
-    def knowledge(self, status: str, seconds: float) -> None:
+    def knowledge(self, status: str, seconds: float, dropped: int = 0, dropped_figure: int = 0) -> None:
         now = time.time()
         self.turn.knowledge = True
-        self.stage("knowledge", now - seconds, now, {"synapse.knowledge.status": status})
+        self.stage("knowledge", now - seconds, now, {"synapse.knowledge.status": status, "synapse.knowledge.dropped": dropped,
+                                                     "synapse.knowledge.dropped_figure": dropped_figure})
 
     def caller(self, message, agent: str = "") -> None:
         """The turn hook of `agent` starts on a caller line: the last turn closes and this one opens."""

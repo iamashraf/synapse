@@ -139,7 +139,7 @@ class Recording:
         except RuntimeError as e:  # the session is closing
             log.warning("call %s: the lost-answer line was not said: %s", deps.call_id, type(e).__name__)
 
-    def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
+    def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=(), dropped: int = 0, dropped_figure: int = 0) -> None:
         """One log line and one span per finished reply, and the answer record to post. The log and the span carry ids,
         counts and kinds only, never the caller's or the model's text."""
         deps: CallDeps = self.session.userdata
@@ -152,7 +152,7 @@ class Recording:
         self._escalation_note = None
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
-                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
+                "dropped": dropped, "dropped_figure": dropped_figure, "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
                 "top_k": self._cfg.top_k, **self._sampling()}
         if escalation:
@@ -163,7 +163,7 @@ class Recording:
         flat = {k: v for k, v in line.items() if k not in ("event", "tokens") and v is not None} | {f"tokens_{k}": v for k, v in self._tokens.items()}
         tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in flat.items()}).end()
         if (turns := getattr(getattr(deps, "evidence", None), "turns", None)) is not None:
-            turns.knowledge(status, total_ms / 1000)
+            turns.knowledge(status, total_ms / 1000, dropped, dropped_figure)
         modelled = status in ("cited", "replaced", "partial")
         past = asks_about_past(self._asked, utc_today())
         shown = list(shown)[:6] if modelled else []
@@ -177,7 +177,7 @@ class Recording:
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
             "question": question,
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} | ({"doc_id": p["doc_id"]} if "doc_id" in p else {}) for p in shown],   # the id a purge is keyed on; the title is not one
-            "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
+            "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), **self._served, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}

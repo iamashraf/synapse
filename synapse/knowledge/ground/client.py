@@ -28,10 +28,11 @@ DEFAULT_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) a 
 
 class GroundClient:
     def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None, server_name: str | None = None,
-                 peer: str = DEFAULT_PEER):
+                 peer: str = DEFAULT_PEER, ground_path: str = "/v1/ground"):
         if server_name is not None and not (server_name := server_name.strip()):
             raise ValueError("server_name is set but blank")   # silently checking the URL host instead would fail every call
         self.url, self._token, self._transport, self.server_name, self.peer = url.rstrip("/"), token, transport, server_name, peer
+        self.ground_path = ground_path
         if not _check(self.url) and server_name:   # the https-only rule is checked at start, not on the first call
             raise ValueError("a server name needs an https URL")
         self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -97,7 +98,7 @@ class GroundClient:
             body["include_superseded"] = True
         if max_evidence_chars is not None:   # only to a provider that declares supports.evidence_budget: a strict one may refuse an unknown field
             body["max_evidence_chars"] = max_evidence_chars
-        raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
+        raw = await self._send("POST", self.ground_path, deadline_s + GRACE_S, body)
         return parse(raw, frozenset(labels), top_k, allow_old=bool(as_of) or include_superseded, prefix=prefix,
                      budget=max_evidence_chars)
 

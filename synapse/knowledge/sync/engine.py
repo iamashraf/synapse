@@ -75,11 +75,12 @@ class SyncEngine(ReconcilePass):
         return cls(store, router, outbox, event_retention_s=event_retention_s())
 
     def writers(self) -> list[RemoteProvider]:
-        return [p for p in self.router.providers.values() if p.ingest is not None]
+        return [p for p in self.router.providers.values() if p.ingest is not None and p.store == p.name]
 
     def chain(self, want: Want) -> list[RemoteProvider]:
-        """Every provider of every route the document belongs to, default route last: so the default's provider holds the whole corpus."""
-        names = dict.fromkeys(n for r in self.router.routes_for_document(want.scope, want.tags) for n in (r.primary, *r.fallback))
+        """The store of every provider of every route the document belongs to, default route last: so the default's provider holds the whole corpus.
+        Two entries on one store are that store once: it is written once, and a pass over it keeps what either entry serves."""
+        names = dict.fromkeys(self.router.providers[n].store for r in self.router.routes_for_document(want.scope, want.tags) for n in (r.primary, *r.fallback))
         return [self.router.providers[n] for n in names]
 
     def _read(self) -> tuple[int, dict[str, Want]]:
@@ -110,7 +111,7 @@ class SyncEngine(ReconcilePass):
 
     def primaries(self, want: Want) -> set[str]:
         """The names of the primaries of the routes the document belongs to: the providers whose read-only state keeps it from being synced."""
-        return {r.primary for r in self.router.routes_for_document(want.scope, want.tags)}
+        return {self.router.providers[r.primary].store for r in self.router.routes_for_document(want.scope, want.tags)}
 
     def _passes(self, p: RemoteProvider, wants: dict[str, Want], epoch: int, fetch, full: bool = False) -> Plan:
         """Fetch what the provider holds, reconcile, and once more when sending something let a waiting old edition go (its edition's PUT withdrew it)."""

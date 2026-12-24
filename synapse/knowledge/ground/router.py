@@ -113,8 +113,8 @@ class GroundRouter:
         return SearchResult(result.status, result.gate_score, kept), False
 
     def _writers(self, doc: ApprovedDoc) -> set[str]:
-        """The providers the document is routed to: the ones sync writes it to."""
-        return {n for r in self.routes_for_document(doc.scope, tuple(doc.tags)) for n in (r.primary, *r.fallback)}
+        """The stores the document is routed to: the entries sync writes it to."""
+        return {self.providers[n].store for r in self.routes_for_document(doc.scope, tuple(doc.tags)) for n in (r.primary, *r.fallback)}
 
     async def _lookup(self, p: RemoteProvider, route: Route, result: SearchResult) -> Lookup | None:
         """The host's record of each document the result cites, one lookup per document and off the event loop (a lookup reads files). None when
@@ -139,7 +139,7 @@ class GroundRouter:
                     raise Unavailable("document_unavailable" if codes == {"document_unavailable"} else "out_of_scope")
                 items = kept
         if self.verify != "off" and items:
-            kept, bad = verify(items, lookup, lambda d: p.name in self._writers(d), labels_for(ask.tier, ask.agent))
+            kept, bad = verify(items, lookup, lambda d: p.store in self._writers(d), labels_for(ask.tier, ask.agent))
             verdict = "ok"
             if bad:
                 by_code = Counter(why for _, why in bad)
@@ -252,6 +252,7 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
     routes = cfg.route if fallbacks else [r.model_copy(update={"fallback": []}) for r in cfg.route]
     check_route_budgets(routes, cfg.providers, SEARCH_BUDGET_S, path.name)
     used = {n for r in routes for n in (r.primary, *r.fallback)}
+    used |= {cfg.providers[n].store for n in used if cfg.providers[n].store}   # a store's owner is built even when no route names it: sync writes through it
     providers = {}
     for name, e in cfg.providers.items():
         if name not in used:
@@ -265,7 +266,7 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
         # a relative secret_file is read from the repo root (deploy/grounding.host.toml), never from wherever the run started
         token = read_secret_file(str(REPO_ROOT / e.secret_file), entry=f"{path.name} providers.{name}").reveal()
         try:
-            client = GroundClient(e.url, token, server_name=e.server_name, peer=e.peer)
+            client = GroundClient(e.url, token, server_name=e.server_name, peer=e.peer, ground_path=e.ground_path)
         except ValueError as err:
             raise ConfigError(f"{where}: {err}") from None
         reach = SEARCH_BUDGET_S - GRACE_S   # the most a provider's deadline can ever be: its own timeout_s above it would never be honoured
@@ -288,5 +289,6 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
-                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s, evidence_chars=e.max_evidence_chars)
+                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s, evidence_chars=e.max_evidence_chars,
+                                         requires=tuple(e.requires), store=e.store)
     return GroundRouter(providers, routes, mode=cfg.mode, verify=cfg.verify_evidence)

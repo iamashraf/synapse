@@ -1,0 +1,31 @@
+# EXAMPLE grounding file: a second entry on one provider, asked on another ground path (docs/tech/ground-provider.md). Not mounted by compose.
+# citetrail-okf reaches the same URL as citetrail but sends the ground request to /v2/ground, and is used only while the provider's capabilities
+# declare supports.okf_nav = true (else it answers unsupported_flag). Its documents are citetrail's: store = "citetrail" makes sync write them once,
+# through citetrail, so the entry on the shared store carries no write fields. Each entry keeps its own name, breaker and cache.
+
+[providers.citetrail]
+url = "https://ground-relay:8720"
+secret_file = "/run/secrets/knowledge_ground_token"
+write_secret_file = "/run/secrets/knowledge_ground_write_token"
+write_tls_dir = "/run/synapse/tls/ingest"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 5.0
+judges = true
+
+[providers.citetrail-okf]
+url = "https://ground-relay:8720"
+secret_file = "/run/secrets/knowledge_ground_token"
+server_name = "host.containers.internal"
+peer = "ground-provider"
+timeout_s = 5.0
+judges = true
+ground_path = "/v2/ground"   # default /v1/ground; capabilities, documents and purge stay on /v1
+requires = ["okf_nav"]       # supports flags that must be true
+store = "citetrail"          # the entry that owns the documents
+
+# A 404 or a missing flag falls back only to a fallback named here, logged as fallback:<code>. Two 5.0 s timeouts do not fit the search budget,
+# so a fallback needs shorter ones (the start refuses a route that does not fit).
+[[route]]
+primary = "citetrail-okf"
+# fallback = ["citetrail"]

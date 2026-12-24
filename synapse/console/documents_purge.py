@@ -38,6 +38,7 @@ REFUSALS = {
     "not_withdrawn_remote": "A provider does not hold this document as withdrawn or replaced yet. Nothing was changed.",
     "supersede_pending": "A provider still serves the replaced edition as current. Try again when it shows as synced.",
     "no_record_hash": "A provider did not give a record hash. Nothing was changed.",
+    "sync_conflict": "A provider holds this replaced edition because of a sync conflict. A person has to resolve it first. Nothing was changed.",
     "request_id_used": "This request id was already used for a different purge.",
 }
 
@@ -95,7 +96,8 @@ class PurgeOut(BaseModel):
     purged: bool
     purge_request_id: safe(r"[A-Za-z0-9_-]{8,64}") | None = None
     reason: REASONS | None = None
-    purged_at: Stamp = Field(None, validation_alias=AliasChoices("purged_at", "requested_at"))   # the host names it requested_at in a newer knowledge service
+    purged_at: Stamp = Field(None, validation_alias=AliasChoices("purged_at", "requested_at"))   # the knowledge service sends requested_at: the time the purge was asked for, not when a provider finished
+    replayed: bool = False   # the request id was already known: this is the stored answer, not a new purge
     providers: list[PurgeProvider] = Field(max_length=8)
     manual: list[PROVIDER] = Field(max_length=8)
 
@@ -139,6 +141,8 @@ def add_purge_routes(r: APIRouter, *, call, up: Upstream, done, fail_reason, lim
         if refused is not None:
             await audit_off(ctx, who.user.staff_id, "document.purge", what, "failure", refused[1])
             raise refused[0]
+        if not dry and out["replayed"]:   # the first answer already wrote the success row: a retry of one purge is not a second purge
+            return out
         await audit_off(ctx, who.user.staff_id, "document.purge", what if dry else f"{res}:{body.purge_request_id}", "success", "ok" if dry else f"purged_{body.reason}")
         return out
 

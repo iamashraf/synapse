@@ -12,7 +12,7 @@ STORE = re.compile(r"[a-z][a-z_]{0,19}")
 STORE_STATES = frozenset({"hidden", "erased"})
 MAX_STORES = 12
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
-STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,9})?(Z|\+00:00)")   # RFC 3339 UTC: a provider writes Z or +00:00, with or without a fraction
+STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(?:Z|\+00:00)")   # RFC 3339 UTC (upper case): a provider writes Z or +00:00, with or without a fraction
 
 
 def request_body(*, purge_request_id: str, expected_record_sha256: str, reason: str, dry_run: bool, audit_id: str, approved_by: str) -> dict:
@@ -57,15 +57,15 @@ class Receipt:
 
 
 def utc_stamp(v) -> str:
-    """A UTC stamp in either RFC 3339 form, kept as one form: the same time ending in Z."""
-    m = isinstance(v, str) and STAMP.fullmatch(v)
+    """A UTC stamp in either RFC 3339 form, kept as one form: the same time to the microsecond, ending in Z. A leap second and hour 24 are refused (strptime does)."""
+    m = isinstance(v, str) and STAMP.fullmatch(v.upper())
     if not m:
         raise WireError("schema")
     try:
-        datetime.fromisoformat(m[1])   # the digits are a real date and time
+        t = datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%S")
     except ValueError:
         raise WireError("schema") from None
-    return f"{m[1]}{m[2] or ''}Z"
+    return f"{t.isoformat()}{'.' + m[2][:6].ljust(6, '0') if m[2] else ''}Z"
 
 
 def _id(v, limit: int = 200) -> bool:

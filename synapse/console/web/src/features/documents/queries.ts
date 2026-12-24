@@ -21,7 +21,7 @@ const count = object({ store: str, count: num });
 const dryProvider = object({ provider: str, state: str, purge_complete_days: optional(num), artifacts: arrayOf(count), editions: arrayOf(str), caches: arrayOf(count), backup_retention_days: optional(num), error: optional(str) });
 export const parseDryRun = object({ id: str, ready: bool, providers: arrayOf(dryProvider), manual: arrayOf(str), host: object({ files: num, answers: num, scrubbed_answers: bool }) });
 const purgeProvider = object({ provider: str, state: literal('pending', 'verified', 'complete', 'not_held', 'failed'), code: optional(str), stores: recordOf(literal('hidden', 'erased')), backups_expire_on: optional(str), overdue: optional(bool) });
-const parsePurged = object({ id: str, purged: bool, purge_request_id: str, reason: str, purged_at: str, providers: arrayOf(purgeProvider), manual: arrayOf(str) });
+export const parsePurged = object({ id: str, purged: bool, purge_request_id: str, reason: str, purged_at: str, replayed: bool, providers: arrayOf(purgeProvider), manual: arrayOf(str) });
 export type DryRun = ReturnType<typeof parseDryRun>;
 export type Purged = ReturnType<typeof parsePurged>;
 export const PURGE_REASONS = ['retention', 'erasure', 'legal', 'mistake'] as const;
@@ -97,12 +97,15 @@ export const useDryRun = (id: string, reason: PurgeReason, enabled: boolean) =>
   useQuery({ queryKey: ['documents', 'purge', 'dry', id, reason], enabled, gcTime: 0, retry: false, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => request(dryRunPost, { params: { doc_id: id }, body: { reason, dry_run: true }, signal }) });
 /** A new purge request id. The dialog keeps one per confirm, so a retry after a timeout is the same purge to the server, not a second one. */
-export const newRequestId = () => crypto.randomUUID().replaceAll('-', '');
+/** getRandomValues, not randomUUID: the console may be served without a secure context (see desk/queries.ts). */
+export const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 export const useConfirmPurge = (id: string) => useChanging(({ reason, purge_request_id }: { reason: PurgeReason; purge_request_id: string }) =>
   request(purgePost, { params: { doc_id: id }, body: { reason, confirm: true, confirm_id: id, purge_request_id }, timeoutMs: WRITE_TIMEOUT_MS }));
 const REFRESH_MS = 30_000;
-export const isMoving = (p: Purged) => p.providers.some((r) => r.state === 'pending' || r.state === 'verified');
-/** A store that is only hidden, or a provider still working, moves on its own for days: read again until every provider is complete or has nothing to do. */
+const FAILED_REFRESH_MS = 300_000;   // the engine tries a failed row again only hourly
+export const isMoving = (p: Purged) => p.providers.some((r) => r.state === 'pending' || r.state === 'verified' || r.state === 'failed');
+const refreshMs = (p: Purged) => (p.providers.some((r) => r.state === 'pending' || r.state === 'verified') ? REFRESH_MS : FAILED_REFRESH_MS);
+/** A store that is only hidden, a provider still working or a failed row the engine retries moves on its own for days: read again until every provider is complete or has nothing to do. */
 export const usePurgeStatus = (id: string, enabled: boolean) =>
   useQuery({ queryKey: ['documents', 'purge', 'status', id], enabled, retry: false, queryFn: ({ signal }) => request(purgeGet, { params: { doc_id: id }, signal }),
-    refetchInterval: (q) => (q.state.data !== undefined && isMoving(q.state.data) ? REFRESH_MS : false) });
+    refetchInterval: (q) => (q.state.data !== undefined && isMoving(q.state.data) ? refreshMs(q.state.data) : false) });

@@ -5,7 +5,7 @@ import logging
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from synapse.knowledge.ground.ingest_client import IngestError
+from synapse.knowledge.ground.ingest_client import BODY_CODES, IngestError
 from synapse.knowledge.ground.ingest_wire import RemoteDoc
 from synapse.knowledge.ground.purge_client import PurgeClient
 from synapse.knowledge.ground.purge_wire import Receipt
@@ -44,12 +44,22 @@ def limit(p: RemoteProvider, key: str) -> int | None:
     return v if type(v) is int and v >= 0 else None
 
 
+def live_again(held) -> bool:
+    """The provider serves the id as a current record: neither withdrawn nor a replaced edition kept as history."""
+    return isinstance(held, RemoteDoc) and held.state != "withdrawn" and not (held.state == "indexed" and held.superseded_by)
+
+
 def read_sha(held: RemoteDoc | None) -> tuple[str, str]:
-    """(the hash to send, an audit note). A record with a hash is checked against it. No record, or one that shows no hash (a tombstone at citesearch, or an old one at
-    citemind), is sent UNSEEN_SHA: the providers take any 64 hex for that case, and the note says the hash was not checked."""
+    """(the hash to send, an audit note). A record with a hash is checked against it. No record, or a withdrawn one that shows no hash (a tombstone at citesearch, or an old
+    one at citemind), is sent UNSEEN_SHA: the providers take any 64 hex for that case, and the note says the hash was not checked. A kept edition with no hash is
+    checked by the provider, so zeros would be refused for ever: it is an error here."""
     if held is None:
         return UNSEEN_SHA, ""
-    return (held.record_sha256, "") if held.record_sha256 else (UNSEEN_SHA, "sha_unchecked")
+    if held.record_sha256:
+        return held.record_sha256, ""
+    if held.state != "withdrawn":
+        raise IngestError("no_record_hash")
+    return UNSEEN_SHA, "sha_unchecked"
 
 
 def is_overdue(row: Row, p: RemoteProvider | None, now: float) -> bool:
@@ -96,7 +106,12 @@ class PurgeWorker:
                 held = client.state(row.doc_id)
                 if isinstance(held, Receipt):   # the provider already holds the purge
                     return self._record(p, row, held)
+                if live_again(held):   # the reconciler's withdraw goes first: no purge is sent for a live record
+                    self.ledger.update(row, FAILED, "current_edition", next_at=now + RECHECK_S, attempts=True)   # as the provider's refusal would have left it, without the send
+                    return
                 sha, note = read_sha(held)
+                if not self.ledger.update(row, row.state, row.code, sha=sha):   # kept before the POST: a failed send must not read and note it again
+                    return
                 row = replace(row, expected_sha=sha)
                 if note:
                     log.warning("document.purge provider=%s id=%s note=%s: the provider shows no record hash, so none was checked", p.name, row.doc_id, note)
@@ -148,6 +163,9 @@ class PurgeWorker:
             return
         if e.code == "too_large":
             log.error("document.purge provider=%s id=%s result=too_large: the provider cannot take another tombstone", row.provider, row.doc_id)
+        if e.code in BODY_CODES and not self.ledger.has_event(row, "bad_reply"):
+            log.error("document.purge provider=%s id=%s result=bad_reply code=%s: the provider's reply broke the contract; retrying", row.provider, row.doc_id, e.code)
+            self.ledger.note(row, "bad_reply", e.code)
         if e.kind == "document":
             self.ledger.update(row, FAILED, e.code, next_at=now + (RECHECK_S if e.code == "current_edition" else RETRY_FAILED_S), attempts=True, sha=sha)
         else:
@@ -156,7 +174,7 @@ class PurgeWorker:
                 log.error("document.purge provider=%s refused our purge credentials code=%s: purges wait until this is fixed", row.provider, e.code)
             self.ledger.update(row, PENDING if row.state in (PENDING, FAILED) else row.state, e.code, next_at=now + backoff(row.attempts, self.rng, e.retry_after_s),
                                attempts=True, sha=sha)
-        log.info("document.purge provider=%s id=%s result=retry code=%s", row.provider, row.doc_id, e.code)
+        (log.error if e.kind == "config" else log.info)("document.purge provider=%s id=%s result=retry code=%s", row.provider, row.doc_id, e.code)
 
     def _adopt(self, p: RemoteProvider, client: PurgeClient, row: Row, e: IngestError) -> bool:
         """409 purged or purge_conflict: the provider already holds a purge for this id, under another request. Its 410 receipt is the proof, so take it."""

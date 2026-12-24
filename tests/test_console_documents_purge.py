@@ -73,7 +73,7 @@ def test_a_real_purge_returns_each_providers_state_and_audits_attempt_and_result
 
 @pytest.mark.parametrize(("status", "detail", "http", "text"), [(409, "current", 409, "Withdraw it first"), (409, "withdraw_pending", 409, "confirmed the withdrawal"),
                                                               (409, "already_purged", 409, "already purged"), (503, "provider_unreachable", 503, "could not be reached"),
-                                                              (404, "not_found", 404, "Nothing was found")])
+                                                              (404, "not_found", 404, "Nothing was found"), (409, "sync_conflict", 409, "sync conflict")])
 def test_each_refusal_is_a_fixed_sentence_and_an_audit_failure(env, up, status, detail, http, text):
     up.routes[("POST", "/documents/wire-fees/purge")] = (status, {"detail": detail})
     r = post(env.admin, PURGE, REAL)
@@ -90,6 +90,13 @@ def test_the_list_and_detail_carry_purged_and_its_date(env, up):
     assert env.admin.get("/api/documents").json()["documents"][0]["status"] == "purged"
     up.routes[("GET", "/documents/wire-fees/purge")] = (200, DONE)
     assert env.admin.get(PURGE).json()["purge_request_id"] == "pr-00000001"
+
+
+def test_a_replayed_purge_writes_no_second_success_row(env, up):
+    up.routes[("POST", "/documents/wire-fees/purge")] = (200, {**DONE, "replayed": True})
+    r = post(env.admin, PURGE, REAL)
+    assert r.status_code == 200 and r.json()["replayed"] is True
+    assert purge_rows(env) == [("document:wire-fees", "attempt", "ok")]
 
 
 def test_the_wire_file_the_screen_parses_is_exactly_what_the_models_send():

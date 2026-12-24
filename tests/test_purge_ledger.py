@@ -91,14 +91,14 @@ def answer(spoken):
                         tokens={"input": 1, "cache_read": 0, "cache_creation": 0, "output": 1}, total_ms=10, created_at="2026-12-20T10:00:00Z")
 
 
-def test_a_crash_between_the_hollow_and_the_scrub_of_an_erasure_is_finished_by_the_next_pass(tmp_path, fake, monkeypatch):
+def test_a_crash_in_the_scrub_of_an_erasure_is_finished_by_the_next_pass(tmp_path, fake, monkeypatch):
     log = AnswerLog(tmp_path / "answers.db")
     log.add(answer("Restart the queue worker twice."))
     h = PurgeHarness(tmp_path, fake, answers=log)
     h.withdrawn_doc("runbook-v1", body=BODY)
     calls = []
 
-    def boom(answers, doc_id):
+    def boom(answers, doc_id, title=None):
         calls.append(doc_id)
         raise IndexError("row")
     monkeypatch.setattr(purge_module, "scrub_answers", boom)

@@ -5,7 +5,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused' | 'purgeMoving';
+type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused' | 'purgeMoving' | 'purgeDryError' | 'purgeUnknown' | 'purgeAlready';
 /** Every purge POST body the fixtures received, in order. */
 export const purgeCalls: { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string }[] = [];
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
@@ -50,7 +50,7 @@ const find = (id: string | undefined): Doc => {
 };
 
 const purged = (d: Doc, requestId: string, reason: string, manual: string[] = []) => ({
-  id: d.id, purged: true, purge_request_id: requestId, reason, purged_at: d.purged_at, manual,
+  id: d.id, purged: true, purge_request_id: requestId, reason, purged_at: d.purged_at, replayed: false, manual,
   providers: [fixtureControl.scenario === 'purgeMoving'
     ? { provider: 'default', state: 'verified', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27', overdue: true }
     : { provider: 'default', state: 'complete', stores: { documents: 'erased', passages: 'erased', answers: 'hidden' }, backups_expire_on: '2027-01-27', overdue: false }],
@@ -122,11 +122,14 @@ export const documentsLayer = routeLayer([
     const { scenario } = fixtureControl;
     const manual = scenario === 'purgeManual' ? ['citetrail'] : [];
     if (body.dry_run === true) {
+      if (scenario === 'purgeDryError') throw new ApiError('http', 'fixture dry run', 503, 'dependency_down');
       return { id: d.id, ready: scenario !== 'purgeNotReady', manual, host: { files: 1, answers: 2, scrubbed_answers: body.reason === 'erasure' }, providers: [{
         provider: 'default', state: 'pending', purge_complete_days: 35, artifacts: [{ store: 'documents', count: 1 }, { store: 'passages', count: 4 }], editions: ['v1', 'v2'], caches: [{ store: 'answers', count: 3 }], backup_retention_days: 35,
         ...(scenario === 'purgeNotReady' ? { error: 'timeout' } : {}),
       }] };
     }
+    if (scenario === 'purgeUnknown') throw new ApiError('http', 'fixture unknown', 503, 'outcome_unknown');
+    if (scenario === 'purgeAlready') throw new ApiError('http', 'This document is already purged.', 409, 'purge_refused', undefined, undefined, 'This document is already purged.');
     if (scenario === 'purgeRefused' || d.status !== 'withdrawn' || body.confirm_id !== d.id) throw new ApiError('http', 'Purge refused: this document is under legal hold.', 409, 'purge_refused', undefined, undefined, 'Purge refused: this document is under legal hold.');
     fixtureControl.writes += 1;
     d.status = 'purged';

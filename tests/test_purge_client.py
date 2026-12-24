@@ -103,7 +103,7 @@ RECEIPT = {"id": "x", "purge_id": "p", "index_version": "v", "stores": {"index":
 
 
 @pytest.mark.parametrize(("sent", "kept"), [("2026-12-23T10:00:00Z", "2026-12-23T10:00:00Z"), ("2026-12-23T10:00:00+00:00", "2026-12-23T10:00:00Z"),
-                                            ("2026-12-23T10:00:00.123456+00:00", "2026-12-23T10:00:00.123456Z"), ("2026-12-23T10:00:00.123456789Z", "2026-12-23T10:00:00.123456789Z")])
+                                            ("2026-12-23T10:00:00.123456+00:00", "2026-12-23T10:00:00.123456Z"), ("2026-12-23T10:00:00.123456789Z", "2026-12-23T10:00:00.123456Z")])
 def test_a_receipt_stamp_in_either_utc_form_is_kept_as_one_ending_in_z(sent, kept):
     assert receipt_of({**RECEIPT, "purged_at": sent}).purged_at == kept
 

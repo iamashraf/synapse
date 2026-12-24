@@ -4977,6 +4977,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
           }
         },
         "required": [

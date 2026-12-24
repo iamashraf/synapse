@@ -19,7 +19,8 @@ export function PurgeDialog({ id, onClose }: { readonly id: string; readonly onC
   // The ref blocks a second hold or click before the request state renders.
   const sent = useRef(false);
   // One id per confirm: a retry after a timeout is the same purge to the server. A new one starts only after Back or a new reason.
-  const requestId = useRef(newRequestId());
+  const requestId = useRef('');
+  requestId.current ||= newRequestId();   // made once, not on every render
   const plan = dry.data;
   const finished = purge.data?.providers.every((p) => p.state === 'complete' || p.state === 'not_held') === true && purge.data.manual.length === 0;
   const problem = plan?.providers.find((p) => p.error !== undefined)?.error;

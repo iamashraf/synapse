@@ -53,6 +53,11 @@ def test_a_purge_reads_as_purged_in_the_detail_and_the_list_and_keeps_no_text(sv
     assert svc("GET", "/documents/runbook-v1/purge").json()["purge_request_id"] == "pr-00000001"
 
 
+def test_the_same_request_id_again_is_answered_as_replayed(svc):
+    assert svc("POST", "/documents/runbook-v1/purge", BODY).json()["replayed"] is False
+    assert svc("POST", "/documents/runbook-v1/purge", BODY).json()["replayed"] is True
+
+
 def test_refusals_are_fixed_words(svc):
     svc.h.approve("live-doc")
     svc.h.commit(["live-doc"])

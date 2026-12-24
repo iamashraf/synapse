@@ -12,6 +12,7 @@ from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.docfiles import sync_dirs
 from synapse.knowledge.docstore import DocStore
 from synapse.knowledge.ground.ingest_wire import body_of
+from synapse.knowledge.passages import parse
 
 log = logging.getLogger("synapse.knowledge")
 HOLLOW = "# Purged\n"
@@ -46,16 +47,25 @@ def hollow(store: DocStore, doc_id: str) -> None:
         forget(doc_id)
 
 
-def count_answers(answers: AnswerLog | None, doc_id: str) -> int:
-    return len(answers.citing(doc_id)) if answers else 0
+def title_of(store: DocStore, doc_id: str) -> str | None:
+    """The title the withdrawn file still has: an answer logged before doc_id was kept names its document by it. None once the file is hollow or gone."""
+    path = store.withdrawn / f"{doc_id}.md"
+    try:
+        return None if body_of(path.read_text(encoding="utf-8")) == HOLLOW else parse(path)[1]
+    except (FileNotFoundError, ValueError):
+        return None
 
 
-def scrub_answers(answers: AnswerLog | None, doc_id: str) -> int:
+def count_answers(answers: AnswerLog | None, doc_id: str, title: str | None = None) -> int:
+    return len(answers.citing(doc_id, title)) if answers else 0
+
+
+def scrub_answers(answers: AnswerLog | None, doc_id: str, title: str | None = None) -> int:
     """For an erasure: the spoken text, the stored title and the review notes of every answer that showed the document become REMOVED or its id. The log's
     connections zero freed pages (secure_delete) and the WAL is truncated, so the text leaves the files. Returns how many answers changed."""
     if answers is None:
         return 0
-    n = answers.scrub_spoken(doc_id, REMOVED)
+    n = answers.scrub_spoken(doc_id, REMOVED, title)
     if n:
         log.info("document purge scrubbed answers count=%d", n)
     return n

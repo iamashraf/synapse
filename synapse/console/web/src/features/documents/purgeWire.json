@@ -41,6 +41,7 @@
     "purge_request_id": "pr-00000001",
     "reason": "retention",
     "purged_at": "2026-12-23T10:00:00Z",
+    "replayed": false,
     "manual": [],
     "providers": [
       {

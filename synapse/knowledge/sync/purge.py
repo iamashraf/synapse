@@ -18,7 +18,7 @@ from synapse.knowledge.ground.purge_client import PurgeClient
 from synapse.knowledge.ground.purge_wire import REASONS, Receipt
 from synapse.knowledge.ground.router import RemoteProvider
 from synapse.knowledge.sync.engine import SyncEngine
-from synapse.knowledge.sync.outbox import SYNCED
+from synapse.knowledge.sync.outbox import CONFLICT, SYNCED
 from synapse.knowledge.sync.purge_ledger import (
     COMPLETE,
     DOC_PURGED,
@@ -29,11 +29,17 @@ from synapse.knowledge.sync.purge_ledger import (
     PurgeLedger,
     stamp,
 )
-from synapse.knowledge.sync.purge_local import count_answers, hollow, scrub_answers
+from synapse.knowledge.sync.purge_local import (
+    count_answers,
+    hollow,
+    scrub_answers,
+    title_of,
+)
 from synapse.knowledge.sync.purge_run import (
     PurgeWorker,
     is_overdue,
     limit,
+    live_again,
     read_sha,
     supports_purge,
 )
@@ -105,16 +111,23 @@ class PurgeEngine:
 
     def _read(self, p: RemoteProvider, doc_id: str, replaced: bool) -> tuple[str, str, str]:
         """(the record hash to send, the row's first state, an audit note) for one target. The provider must hold it withdrawn, or kept as a replaced edition (indexed, linked to its
-        successor). A replaced edition the provider still serves as current, with no link, is refused as supersede_pending: the edition's own PUT has not landed there yet."""
+        successor). A replaced edition the provider still serves as current, with no link, is refused as supersede_pending: the edition's own PUT has not landed there yet,
+        or as sync_conflict when that PUT is a conflict, which waiting does not clear."""
         try:
             held = self.clients[p.name].state(doc_id)
         except IngestError:
             raise PurgeRefused("provider_unreachable") from None
         if isinstance(held, Receipt):
             return "", COMPLETE if held.complete else VERIFIED, ""
-        if isinstance(held, RemoteDoc) and held.state != "withdrawn" and not (held.state == "indexed" and held.superseded_by):
-            raise PurgeRefused("supersede_pending" if replaced and held.state == "indexed" else "not_withdrawn_remote")
-        sha, note = read_sha(held)   # a provider that never saw the id still takes a tombstone, so a late PUT cannot land
+        if live_again(held):
+            if replaced and held.state == "indexed":
+                row = self.sync.outbox.get(doc_id, p.name)
+                raise PurgeRefused("sync_conflict" if row and row.state == CONFLICT else "supersede_pending")
+            raise PurgeRefused("not_withdrawn_remote")
+        try:
+            sha, note = read_sha(held)   # a provider that never saw the id still takes a tombstone, so a late PUT cannot land
+        except IngestError as e:
+            raise PurgeRefused(e.code) from None   # no_record_hash: a kept edition that shows no hash
         return sha, PENDING, note
 
     def dry_run(self, doc_id: str, reason: str) -> dict:
@@ -141,13 +154,15 @@ class PurgeEngine:
                 entry["error"] = e.code if isinstance(e, IngestError) else "provider_unreachable"
             out.append(entry)
         return {"id": doc_id, "ready": all("error" not in e for e in out), "providers": out, "manual": manual,
-                "host": {"files": 1, "answers": count_answers(self.answers, doc_id), "scrubbed_answers": reason == "erasure"}}
+                "host": {"files": 1, "answers": count_answers(self.answers, doc_id, title_of(self.store, doc_id)), "scrubbed_answers": reason == "erasure"}}
 
     def request(self, doc_id: str, request_id: str, reason: str, approved_by: str, audit_id: str) -> dict:
         """The real purge. The same request again changes nothing and returns the same status; the same id with another body is refused."""
         if reason not in REASONS:
             raise PurgeRefused("invalid")
-        if known := self.ledger.rows(request_id=request_id):
+        known = self.ledger.rows(request_id=request_id)
+        replayed = bool(known)
+        if known:
             host = next(r for r in known if r.provider == HOST)
             if (host.doc_id, host.reason, host.approved_by, host.audit_id) != (doc_id, reason, approved_by, audit_id):
                 raise PurgeRefused("request_id_used")
@@ -168,21 +183,27 @@ class PurgeEngine:
         self.finish_host(doc_id)
         self.kick()
         self.attempt()
-        return self.status(doc_id)
+        return self.status(doc_id) | {"replayed": replayed}
 
     def finish_host(self, doc_id: str | None = None) -> None:
-        """The host's own copies of every purge whose HOST row is not complete: hollow the file, scrub the answers of an erasure, then mark the row. Every step can be repeated."""
+        """The host's own copies of every purge whose HOST row is not complete: scrub the answers of an erasure, hollow the file, then mark the row. The scrub goes first,
+        because it matches an old answer by the title the hollow destroys. Every step can be repeated. Then the sync engine's withdrawn set is read again, since it
+        holds a purged replaced edition."""
+        worked = False
         for row in self.ledger.rows(provider=HOST):
             if row.state == COMPLETE or doc_id not in (None, row.doc_id):
                 continue
+            worked = True
             try:
+                if row.reason == "erasure":
+                    scrub_answers(self.answers, row.doc_id, title_of(self.store, row.doc_id))
                 with self.store.lock:
                     hollow(self.store, row.doc_id)
-                if row.reason == "erasure":
-                    scrub_answers(self.answers, row.doc_id)
                 self.ledger.host_done(row)
             except Exception as e:  # noqa: BLE001 - one document's copies must not stop another's
                 log.error("document.purge host copies failed id=%s type=%s", row.doc_id, type(e).__name__)
+        if worked:
+            self.sync.snapshot()
 
     def status(self, doc_id: str) -> dict:
         """What the console shows: the request, and one entry per provider with its state, its stores and whether it is past its own window."""
@@ -197,6 +218,8 @@ class PurgeEngine:
 
     def attempt(self) -> None:
         """One try at every provider with work, for at most inline_budget_s. A slow provider is left to the timer."""
+        if self._closed:   # a request in flight at shutdown: the pool is shut, and the timer is gone too
+            return
         future = self._pool.submit(self.tick)
         try:
             future.result(timeout=self.inline_budget_s)

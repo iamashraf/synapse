@@ -41,7 +41,7 @@ def in_range(name: str, retains: bool, ask: Ask, editions: EditionTable | None, 
         raise Unavailable("past_unsupported")
     if not kept:
         chain = editions.lineage_of({ps.doc_id for ps, _ in items}) if editions else []
-        if any(overlaps(e.effective, e.valid_until, ask.window) for e in chain):   # on file, and the provider did not return it: a retry, never "no record"
+        if any(overlaps(e.effective, e.valid_until, ask.window) for e in chain if not editions.store.is_purged(e.id)):   # on file, and the provider did not return it: a retry, never "no record". A purged edition is gone for good
             raise Unavailable("past_edition_missing")
         raise Unavailable("no_edition_in_range", note=f"The earliest edition on file is in force from {min([e.effective for e in chain] or [ps.effective_date for ps, _ in items])}.")
     if ask.window == PastRange():   # no period named ("it used to"): every edition, newest first

@@ -12,13 +12,14 @@ STORES = ("index", "text", "vectors", "derived", "cache", "backups")
 PURGE_CAPS = {"supports": {"ingest": True, "ingest_async": False, "purge": True},
               "limits": {"max_query_chars": 300, "max_document_bytes": 2000, "max_documents": 50, "document_id_pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
                          "reserved_ids": ["index", "log"], "purge_complete_days": 35, "backup_retention_days": 35}}
-STAMPS = {"z": "2026-12-23T10:00:00Z", "offset": "2026-12-23T10:00:00+00:00", "fraction": "2026-12-23T10:00:00.123456+00:00"}
+STAMPS = {"z": "2026-12-23T10:00:00Z", "offset": "2026-12-23T10:00:00+00:00", "fraction": "2026-12-23T10:00:00.123456+00:00",
+          "foreign": "2026-12-23T11:00:00+01:00"}
 
 
 class PurgeFake(IngestFake):
     """.purged: id -> the receipt it holds; .slow: the next purges leave the vectors hidden (202) until advance(); .backups: the backups stay hidden (202) until advance(),
     as at citetrail and citesearch; .purge_bodies: every purge body seen. The flavours: .stamp (STAMPS), .omit_caches, .hashless (a withdrawn record shows no hash and any
-    hash is taken), .again (a new request id for a purged id: "conflict" 409 purge_conflict, "purged" 409 purged, "first" the first receipt)."""
+    hash is taken; "all": a retained edition shows none either), .again (a new request id for a purged id: "conflict" 409 purge_conflict, "purged" 409 purged, "first" the first receipt)."""
 
     def __init__(self, caps=None, slow=False, backups=False, stamp="z", omit_caches=False, hashless=False, again="conflict", **kw):
         super().__init__(caps={**PURGE_CAPS, **(caps or {})}, **kw)
@@ -28,7 +29,7 @@ class PurgeFake(IngestFake):
 
     def state(self, id, rec, withdrawn=False) -> dict:
         out = super().state(id, rec, withdrawn)
-        if self.hashless and withdrawn:
+        if self.hashless and (withdrawn or self.hashless == "all"):
             out.pop("record_sha256")
         return out
 

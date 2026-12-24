@@ -114,7 +114,7 @@ describe('answer detail', () => {
   it('a purged passage says its source was purged and keeps the id', async () => {
     mountDetail(1);
     const table = await screen.findByRole('table', { name: 'Passages shown' });
-    expect(within(table).getByText('source purged on 20 Dec 2026')).toBeTruthy();
+    expect(within(table).getByText('source purge requested on 20 Dec 2026')).toBeTruthy();
     expect(within(table).getByText('fees-old#1')).toBeTruthy();
     expect(within(table).queryByText('Old fees')).toBeNull();
   });

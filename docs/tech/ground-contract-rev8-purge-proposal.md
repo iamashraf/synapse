@@ -26,7 +26,7 @@ Request:
 - `purge_request_id`: 8 to 64 characters from `[A-Za-z0-9_-]`. The idempotency key.
 - `expected_record_sha256`: the record hash the host last saw for the id. A different hash is 409 `sha_mismatch`.
 - `reason`: `retention`, `erasure`, `legal` or `mistake`. For `erasure` the provider keeps no text hash in its purge record.
-- `audit_id`: the id the host's records share with the provider. The console sends its `purge_request_id` here, so one id joins the provider record, the knowledge ledger and the console audit row. `approved_by`: one owner approval, inside the request. The provider stores both, never text.
+- `audit_id`: the host's audit row. `approved_by`: one owner approval, inside the request. The provider stores both, never text.
 - The purge token is a third secret per provider (host file `knowledge_<provider>_purge_token`). The client certificate is the existing ingest identity: no new PKI.
 - Only a withdrawn or superseded document may be purged. A current edition is 409 `current_edition`: withdraw it first.
 

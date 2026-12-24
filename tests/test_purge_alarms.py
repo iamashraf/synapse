@@ -147,7 +147,7 @@ def test_the_status_names_the_request_time_per_provider_overdue_and_the_manual_s
     plain, fake = IngestFake(), PurgeFake()
     h = make(tmp_path, plain, fake)
     out = request(h)
-    assert set(out) == {"id", "purged", "purge_request_id", "reason", "requested_at", "providers", "manual"} and out["requested_at"].endswith("Z")
+    assert set(out) == {"id", "purged", "purge_request_id", "reason", "requested_at", "providers", "manual", "replayed"} and out["requested_at"].endswith("Z")
     assert out["manual"] == ["p0"] and [p["provider"] for p in out["providers"]] == ["p1"]
     assert set(out["providers"][0]) == {"provider", "state", "code", "stores", "backups_expire_on", "overdue"}
     assert {r.provider: r.state for r in h.ledger.rows(doc_id="runbook-v1")}["p0"] == "manual"

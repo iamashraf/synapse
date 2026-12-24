@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse import sqlsafe
+from synapse.knowledge.answerlog import truncate_wal
 
 PENDING, VERIFIED, COMPLETE, FAILED, MANUAL = "pending", "verified", "complete", "failed", "manual"   # MANUAL: no purge can be sent there, a person removes the document
 ADDED, KNOWN, DOC_PURGED = "added", "known", "doc_purged"   # what add() did: wrote the rows, saw this request id before, or found the document already purged by another request
@@ -131,8 +132,10 @@ class PurgeLedger:
         Attempts count up with `attempts`, and start again when the state moves. An erasure drops its record hash once the provider has stopped serving: only the POST needs it."""
         def work(db) -> bool:
             args = {"state": state, "code": code, "next_at": next_at, "attempts": row.attempts + 1 if attempts else (0 if state != row.state else row.attempts),
-                    "checked_at": self.clock() if checked else row.checked_at, "expected_sha": row.expected_sha if sha is None else sha}
-            cleared = receipt is not None and sha is None and row.reason == "erasure" and receipt.verified and bool(row.expected_sha)
+                    "checked_at": self.clock() if checked else row.checked_at}
+            if sha is not None:
+                args["expected_sha"] = sha   # never written from a caller's older copy of the row, which may not hold the hash yet
+            cleared = sha is None and row.reason == "erasure" and state in (VERIFIED, COMPLETE) and bool(row.expected_sha)   # also a row the old layout wrote with its hash
             if cleared:
                 args["expected_sha"] = ""
             if receipt is not None:
@@ -148,9 +151,9 @@ class PurgeLedger:
                 self._event(db, key, "sha_cleared")   # the audit shows that the hash of an erased text was dropped, and when
             return True
         done = self._txn(work)
-        if done and row.reason == "erasure" and receipt is not None and receipt.verified:
+        if done and row.reason == "erasure" and state in (VERIFIED, COMPLETE):
             with self._lock:
-                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # the old page images in the WAL still hold the hash until they are folded in and the log is cut
+                truncate_wal(self._db)   # the old page images in the WAL still hold the hash until they are folded in and the log is cut. A reader that blocks it raises, and the next read-back repeats it
         return done
 
     def host_done(self, row: Row) -> None:

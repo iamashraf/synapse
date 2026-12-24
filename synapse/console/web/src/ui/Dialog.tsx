@@ -41,6 +41,9 @@ export function Dialog({ open, onClose, title, tone = 'default', children }: Dia
     }
   }, [open]);
 
+  // A parent that drops a dialog still open (it mounts it only while needed) never sets open to false: give focus back on unmount.
+  useEffect(() => () => { opener.current?.focus(); }, []);
+
   return (
     <dialog
       ref={ref}

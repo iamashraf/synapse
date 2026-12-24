@@ -57,7 +57,7 @@ export const messages = {
     passages: 'Passages shown',
     noPassages: 'No passages were shown for this answer.',
     citedPill: 'Cited',
-    sourcePurged: (date: string) => `source purged on ${date}`,
+    sourcePurged: (date: string) => `source purge requested on ${date}`,
     columns: { n: 'No.', document: 'Document', passage: 'Passage', tags: 'Topics', cited: 'Used' },
     ids: 'Ids',
     call: 'Call',

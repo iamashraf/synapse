@@ -15,7 +15,7 @@ it('the Withdrawn pill has its own icon, not the lock of the Everyone pill', () 
 
 it('the Purged pill shows its date', () => {
   const { container } = render(<StatusPill status="purged" purgedAt="2026-12-23T09:00:00Z" />);
-  expect(container.textContent).toBe('Purged on 23 Dec 2026');
+  expect(container.textContent).toBe('Purge requested on 23 Dec 2026');
 });
 
 it('a withdrawn document a newer edition replaced reads Superseded, and a plain withdrawal reads Withdrawn', () => {

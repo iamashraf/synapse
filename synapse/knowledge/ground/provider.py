@@ -159,7 +159,7 @@ class RemoteProvider:
         try:
             return await self._search(ask, deadline_s)
         except Unavailable as e:
-            if waits is None or e.reason not in BUSY or (park := self._park(end - self.clock())) is None:
+            if waits is None or ask.speculative or e.reason not in BUSY or (park := self._park(end - self.clock())) is None:
                 raise
             reason = e.reason
         outcome, began = "cancelled", self.clock()

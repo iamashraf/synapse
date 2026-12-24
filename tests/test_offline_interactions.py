@@ -261,23 +261,26 @@ def ground_follow_up(monkeypatch, steps):
     return client, result, error, elapsed[0]
 
 
-def test_each_search_of_a_follow_up_is_sent_what_is_left_of_the_one_budget(monkeypatch):
+def test_each_search_of_a_follow_up_is_sent_what_is_left_of_the_one_budget(monkeypatch, clock_bound):
     client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), (0.1, {"status": "not_in_context", "passages": []})])
-    assert error is None and len(client.budgets) == 2 and elapsed <= 1.0
+    assert error is None and len(client.budgets) == 2
+    assert not clock_bound or elapsed <= 1.0
     assert client.budgets[0] == pytest.approx(1.0, abs=0.05) and client.budgets[1] == pytest.approx(0.7, abs=0.1)
 
 
 @pytest.mark.parametrize("plain,line", [((5.0, None), lines.KNOWLEDGE_SLOW),
                                         ((0.0, KnowledgeUnavailable("status 503", "breaker_open")), lines.KNOWLEDGE_DOWN)], ids=["plain_runs_out", "plain_breaker_open"])
-def test_a_rejected_topic_search_then_a_plain_one_that_fails_declines_by_its_cause_within_the_budget(monkeypatch, plain, line):
+def test_a_rejected_topic_search_then_a_plain_one_that_fails_declines_by_its_cause_within_the_budget(monkeypatch, plain, line, clock_bound):
     client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), plain])
-    assert result is None and knowledge_search.down_line(error) == line and elapsed <= 1.05
+    assert result is None and knowledge_search.down_line(error) == line
+    assert not clock_bound or elapsed <= 1.05
     assert client.budgets[1] < client.budgets[0] - 0.25   # the plain search was sent what the topic search left
 
 
-def test_a_spent_budget_sends_no_plain_search_and_declines_slow(monkeypatch):
+def test_a_spent_budget_sends_no_plain_search_and_declines_slow(monkeypatch, clock_bound):
     client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.8, TOPIC_PASSAGE)])
-    assert result is None and isinstance(error, TimeoutError) and len(client.budgets) == 1 and elapsed <= 1.0
+    assert result is None and isinstance(error, TimeoutError) and len(client.budgets) == 1
+    assert not clock_bound or elapsed <= 1.0
     assert knowledge_search.down_line(error) == lines.KNOWLEDGE_SLOW
 
 

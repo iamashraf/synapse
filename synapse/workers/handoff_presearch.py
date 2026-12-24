@@ -11,6 +11,7 @@ The search is the normal one (knowledge_search.ground: the same mask, past rule 
 tags, words, masked query and past range, computed again when the new agent asks, so a policy or cue window that moved in between
 sends nothing the normal path would not send. Any other search is cancelled and awaited before the new agent searches, and any search of the caller's later words waits for it: one search in flight per call, so a provider never gets two."""
 import asyncio
+import logging
 import os
 import time
 
@@ -19,6 +20,8 @@ from synapse.workers.base import CallDeps
 from synapse.workers.common import scrub_ctx
 from synapse.workers.knowledge_search import Searching, earlier_question, ground, last_user, masked_query, past_of
 from synapse.workers.pinned import lookup
+
+log = logging.getLogger(__name__)
 
 ENV = "HANDOFF_PRESEARCH"
 KNOWLEDGE = "search_knowledge"  # the grant of an agent that grounds its replies
@@ -80,7 +83,9 @@ async def drop(deps: CallDeps) -> None:
     p, deps.presearch = deps.presearch, None
     if p is not None:
         p.task.cancel()
-        await asyncio.gather(p.task, return_exceptions=True)
+        for e in await asyncio.gather(p.task, return_exceptions=True):
+            if isinstance(e, Exception):
+                log.debug("a dropped presearch ended with an error", exc_info=e)
 
 
 async def claim(deps: CallDeps, want: tuple) -> Presearch | None:

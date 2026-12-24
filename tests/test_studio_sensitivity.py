@@ -245,7 +245,9 @@ def test_the_shipped_default_and_seed_policies_still_load():
     import json
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "seed" / "platform" / "sensitivity"
-    for f in sorted(root.glob("*.json")):
+    files = sorted(root.glob("*.json"))
+    assert len(files) >= 2, "the default and seed policies must be listed, or the loop below checks nothing"
+    for f in files:
         assert issues(json.loads(f.read_text())) == set(), f.name
 
 

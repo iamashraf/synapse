@@ -4,6 +4,7 @@ own stage on the turn. workers.knowledge.Grounding mixes it in."""
 import asyncio
 import json
 import logging
+import re
 import time
 
 from livekit.agents import RunContext, function_tool, llm
@@ -42,6 +43,7 @@ from synapse.workers.knowledge_spec import Speculation, Started
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 UNAVAILABLE = "unavailable"
+_SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|card|digits?|number|account|sort|code|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said beside any of these may be a secret one: withheld, on doubt
 
 
 def down_line(e: Exception) -> str:
@@ -113,10 +115,10 @@ class Searching:
         return mask_search(raw, deps.call_id, call_vocab(deps))
 
     def _past(self, raw: str) -> PastRange | None:
-        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) the dates stay in the caller's words: only that it is a past question is sent."""
+        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret, the dates stay in the caller's words: only that it is a past question is sent."""
         past = past_range(raw, utc_today())
         deps: CallDeps = self.session.userdata
-        return PastRange() if past and search_strict(raw, deps.call_id, call_vocab(deps)) else past
+        return PastRange() if past and (_SECRET_WORD.search(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names

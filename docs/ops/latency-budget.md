@@ -119,6 +119,14 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 - A follow-up's second search is sent only when at least `MIN_SEARCH_S` (1.5 s) of the prefetch budget is left. Under that a provider has no useful time, so the none already held is used.
 - A tool search (the model's own search_knowledge call) is now sent what is left of the turn's search budget, and none under `MIN_SEARCH_S` is sent. A follow-up's topic search keeps `MIN_SEARCH_S` back for the plain search, so it takes at most 5.5 s of the 7.0 s budget (it took 6.5 s before, which left the plain search no time). A tool search made after a slow prefetch therefore gets less time than before.
 - A `/search` whose client closes the connection is cancelled at once: the provider request ends and its slot frees, logged as `status=client_gone`. The worker marks a search begun before the turn needs it (transcript, commit, hand-off) `speculative`, and the service refuses it as busy when the provider's slot is taken; the turn then makes its own search, which queues as before. Deploy `knowledge` before the agent: an old knowledge service refuses the new field with 422.
+- `busy_wait` is on by default: each wait logs an INFO line and counts once under the metric label `wait_outcome`. The collector yaml has the new label, so restart the collector.
+- The worker always sends `speculative: true` on transcript, commit and hand-off searches. An old knowledge service answers 422, so deploy knowledge before the agent.
+- A tool search sends `budget_ms` and is not sent under 1.5 s left (`MIN_SEARCH_S`).
+- The span attribute `synapse.knowledge.wait_ms` is always set.
+- A client disconnect cancels the search, logs `status=client_gone` and returns 499.
+- Any client-side cancel earlier than `budget_ms` minus `CALLER_GONE_MARGIN_S` frees a breaker probe, including the prefetch cancel of an early task (intended).
+- The transcript, the answer record and the trace mask with the call's pinned policy words, plus the default's: a policy cannot drop a default cue or id word.
+- The seed `front_door` prompt and its routing cases changed.
 
 ## Deploy note
 

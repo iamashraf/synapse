@@ -126,3 +126,39 @@ def test_a_json_key_the_policy_names_withholds_every_number_under_it():
     remember_policy(SimpleNamespace(call_id="tj"), "standard", (), VOCAB, "v9")
     got = _export([("tj", '{"loyalty number": 482}'), ("tk", '{"loyalty number": 482}')])
     assert "482" not in got["tj"] and "482" in got["tk"]
+
+
+# a pinned policy may add words but never drops the default's: the carried sinks mask at least as much as the default
+_D = default_policy()
+DROPPED = {**_D, "cues": [c for c in _D["cues"] if c != "access code"], "id_words": [w for w in _D["id_words"] if w != "ref"]}
+CUED = "ask for the access code. it is 482"
+CUED_MASKED = "ask for the access code. it is [number withheld]"
+
+
+def test_a_policy_that_drops_a_default_word_still_masks_it_in_the_transcript():
+    v = compile_vocab(DROPPED)
+    assert add_line([], "caller", CUED, 0, "t", call_id="f0", vocab=v)["text"] == CUED_MASKED
+    assert call_vocab(pinned_call(DROPPED)).id_word.search("my ref")
+    from synapse.guard import mask_display
+    assert mask_display("my ref 2019 ok", years=True, vocab=v) == mask_display("my ref 2019 ok", years=True)
+
+
+def test_a_policy_that_drops_a_default_word_still_masks_it_in_the_answer_record(tmp_path):
+    from fake_llm import say as llm_say
+    from test_knowledge_agents import SWIFT, kharness
+    from test_knowledge_no_answer import Scripted, record
+    q = f"{CUED}, how much is a SWIFT payment"
+    h = kharness(tmp_path, knowledge={q: SWIFT}, llm=Scripted(["ok"], [llm_say(q, "A SWIFT payment costs fifteen pounds.")]))
+    h.session.current_agent.vocab = compile_vocab(DROPPED)
+    h.run(q)
+    assert "482" not in record(h)["question"]
+
+
+def test_a_policy_that_drops_a_default_word_still_masks_it_in_the_trace_export():
+    remember_policy(SimpleNamespace(call_id="td"), "standard", (), compile_vocab(DROPPED), "v9")
+    assert _export([("td", CUED)]) == {"td": CUED_MASKED}
+
+
+def test_the_default_policy_carries_unchanged():
+    assert compile_vocab(_D).cue.pattern == compile_vocab({**_D}).cue.pattern
+    assert add_line([], "caller", CUED, 0, "t", call_id="f1")["text"] == CUED_MASKED

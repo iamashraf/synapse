@@ -73,6 +73,9 @@ def _issuing(c: Mapping):
 @functools.lru_cache(maxsize=32)
 def _compile(key: str) -> Vocab:
     p = json.loads(key)
+    base = default_policy()
+    for f in ("cues", "card_cues", "id_words"):  # a pinned policy adds words, it never drops the default's: carried text is masked at least as much
+        p[f] = [*p[f], *(x for x in base[f] if x not in p[f])]
     w = p["cue_window"]
     speaking = [{**c, "labels": [lab for lab in c["labels"] if not NEVER_SPEAK.search(lab) and not one_word(lab)]} for c in p["classes"]
                 if c.get("speak_issued") and c["kind"] == "identifier" and c["model_view"] == "pass_when_expected" and c.get("shape")]

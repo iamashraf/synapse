@@ -58,9 +58,9 @@ services:
       livekit: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:9980/", "--server-name", "livekit", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 30s
+      interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 5
       start_period: 10s
 
   tts:  # calls no service; the client folder is only for its own healthcheck, because the server wants a client certificate even on /healthz

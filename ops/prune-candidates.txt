@@ -17,3 +17,5 @@ podman volume rm synapse_observer-state
 
 # rollback-20261214, rollback-20261214-old and rollback-20261214-evals: each shows 815 MB but about 17 kB unique (shared layers), so the gain is tiny.
 #   The report also lists synapse-tts:rollback-20261214 as a keeper: check which repository each tag belongs to before any removal.
+# synapse-tts:rollback-20261214: the report listed the tag name both as keeper (synapse-tts) and removable (synapse-app); verify the repository part per tag: podman images --format ... | grep rollback-20261214 before any removal.
+#   Checked 2026-12-24: synapse-app carries rollback-20261214 (91f7ce26d91f), rollback-20261214-old (054ed03649ee), rollback-20261214-evals (b897c84ff6af), 815 MB each, shared layers. synapse-tts carries only rollback-20261214 (9657314eb109, 749 MB). No other repository has the tag. Remove by full repository:tag, never by tag alone.

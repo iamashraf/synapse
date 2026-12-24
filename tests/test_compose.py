@@ -961,6 +961,15 @@ def _all_compose_services():
                 yield f.name, name, d["healthcheck"]
 
 
+def test_health_interval_is_30s_except_the_startup_gates():
+    gates = {("compose.yaml", "livekit"), ("compose.yaml", "callstate"), ("compose.yaml", "memory"), ("compose.mtls.yaml", "livekit-tls")}
+    for f, name, h in _all_compose_services():
+        if (f, name) in gates:
+            assert (h["interval"], h["retries"]) == ("5s", 5), (f, name)  # the first check runs at once; a failed one retries after the interval
+        elif "interval" in h and not f.startswith("compose.mtls-proof") and f != "compose.promptfoo.yaml":
+            assert h["interval"] == "30s", (f, name)
+
+
 def test_python_health_probes_are_cheap_or_slow():
     seen = 0
     for f, name, h in _all_compose_services():

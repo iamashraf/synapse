@@ -149,9 +149,9 @@ services:
       - "127.0.0.1:9982:9982/udp"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9980/"]
-      interval: 30s
+      interval: 5s
       timeout: 3s
-      retries: 3
+      retries: 5
       start_period: 10s
 
   tts:
@@ -246,9 +246,9 @@ services:
       livekit: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8800),3);s.sendall(b'GET / HTTP/1.1\\r\\nHost: 127.0.0.1:8800\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 30s
+      interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 5
       start_period: 10s
 
   # Call-state's own Postgres, for the durable call store. It sits behind the profile `callstate-pg`, so `up` and redeploys leave it
@@ -363,9 +363,9 @@ services:
       callstate: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8801),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8801\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 30s
+      interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 5
       start_period: 10s
 
   knowledge:

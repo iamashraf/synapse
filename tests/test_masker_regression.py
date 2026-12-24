@@ -121,3 +121,15 @@ def test_speech_never_says_a_withheld_marker():
 def test_speech_still_says_a_number_as_ending_and_leaves_plain_text_alone():
     assert mask_speech("Call 020 7946 0100 today.") == "Call ending zero one zero zero today."
     assert mask_speech("We open at 9am to 5pm, £1,240.50 on 6 Nov.") == "We open at 9am to 5pm, £1,240.50 on 6 Nov."
+
+
+@pytest.mark.parametrize("line", ["My card is 4111 1111 1111 1234, opened in 2025", "my date of birth is 1985", "the account number 2025 4411 is mine", "card number 2025"])
+def test_a_year_beside_a_card_account_or_birth_cue_is_withheld_in_the_model_line(line):
+    from synapse.guard.slots import decide
+    out = decide(line, (), "", None).masked
+    assert "2025" not in out and "1985" not in out and "4111" not in out
+
+
+def test_a_plain_year_in_a_question_stays_in_the_model_line():
+    from synapse.guard.slots import decide
+    assert decide("What did card use abroad cost in 2025", (), "", None).masked == "What did card use abroad cost in 2025"

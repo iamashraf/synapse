@@ -28,7 +28,7 @@ from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.providers.factory import CALLER_SECTION, voice_prefix_sha
 from synapse.guard.levels import screen_at
-from synapse.guard import mask_display
+from synapse.guard import mask_caller
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tools.spec import builtin_specs
 from synapse.tracing import emit_span
@@ -853,7 +853,7 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:
             return
-        new_message.content = [mask_display(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
+        new_message.content = [mask_caller(new_message.text_content or "", deps.call_id, vocab=call_vocab(deps))]
         if deps.mode in ("waiting", "passive"):
             keep_held_turn(self, new_message)
         else:

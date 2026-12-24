@@ -81,12 +81,12 @@ def test_confirm_passes_the_call_id_to_guard_turn(monkeypatch):
     assert seen and seen[0] == "c9"
 
 
-def test_chat_inbound_passes_the_call_id_to_mask_display(monkeypatch):
+def test_chat_inbound_passes_the_call_id_to_mask_caller(monkeypatch):
     import asyncio
 
     from synapse.workers import chat_inbound
     seen = []
-    monkeypatch.setattr(chat_inbound, "mask_display", lambda t, call_id=None, **kw: seen.append(call_id) or t)
+    monkeypatch.setattr(chat_inbound, "mask_caller", lambda t, call_id=None, **kw: seen.append(call_id) or t)
     sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9"), on=lambda *a: None, off=lambda *a: None)
     r = chat_inbound.ChatReader(SimpleNamespace(typed_ids=set()), sess, lambda w, t: True)
     asyncio.run(r.handle({"id": 1, "text": "hi"}))

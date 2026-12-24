@@ -495,10 +495,10 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     return _masked(text, strict, strict, vocab, years=years, durations=durations)
 
 
-def mask_caller(text: str, call_id: str | None = None) -> str:
+def mask_caller(text: str, call_id: str | None = None, vocab: _vocab.Vocab | None = None) -> str:
     """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
     call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
-    return mask_display(text, call_id, years=True)
+    return mask_display(text, call_id, years=True, vocab=vocab)
 
 
 def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> bool:

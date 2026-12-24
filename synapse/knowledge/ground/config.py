@@ -1,6 +1,7 @@
 """The grounding file: which providers exist and which routes pick them. Read once at start; a refusal names the file, the entry and the
 field, never a value (the strict schema and its error text are the providers file's own: providers.config.read_validated)."""
 import logging
+import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -24,6 +25,7 @@ DEFAULT_FILE = REPO_ROOT / "deploy" / "grounding.toml"
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0   # a provider's defaults: consecutive failures that open its breaker, and how long it stays open
 EVIDENCE_CHARS = 1280   # the evidence budget sent to a provider that sizes its evidence: 320 tokens at 4 characters each
 OUTER_QUERY_CHARS = 2000   # /search refuses a longer question before any provider is asked; each provider's own limit is the real ceiling
+GROUND_PATH = re.compile(r"(/[A-Za-z0-9_~.-]+)+")   # no scheme, host, query, escape or empty segment can pass; dot segments are refused apart
 
 
 class GroundProvider(_Strict):
@@ -40,6 +42,16 @@ class GroundProvider(_Strict):
     breaker_threshold: int = Field(BREAKER_THRESHOLD, ge=1, le=100)
     breaker_cooldown_s: float = Field(BREAKER_COOLDOWN_S, gt=0, le=3600)
     max_evidence_chars: int = Field(EVIDENCE_CHARS, ge=1, le=MAX_ITEM_CHARS)   # total over all items; sent only when its capabilities declare supports.evidence_budget
+    ground_path: str = "/v1/ground"   # where the ground request goes; capabilities, documents and purge stay on /v1
+    requires: list[Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]] = []   # supports flags that must be true, else the entry answers unsupported_flag
+    store: str | None = None   # the entry that owns the documents this one serves: sync writes only through it. None: this entry's own
+
+    @field_validator("ground_path")
+    @classmethod
+    def _ground_path(cls, v: str) -> str:
+        if not GROUND_PATH.fullmatch(v) or any(s in (".", "..") for s in v.split("/")):
+            raise ValueError("ground_path is an absolute path such as /v1/ground: no scheme, host, query, empty or dot segment, or trailing slash")
+        return v
 
     @field_validator("url")
     @classmethod
@@ -86,6 +98,13 @@ class GroundingConfig(_Strict):
     def _cross(self) -> Self:
         if not all(ENTRY_NAME.fullmatch(n) for n in self.providers):
             raise ValueError("a provider name is letters, digits, _ and -, 1 to 40 characters")
+        for name, e in self.providers.items():
+            if e.store is None or e.store == name:
+                continue
+            if e.store not in self.providers or self.providers[e.store].store not in (None, e.store):
+                raise ValueError(f"providers.{name}: store names an entry that is not in providers or does not own its store")
+            if e.write_secret_file or e.purge_secret_file or e.write_tls_dir:
+                raise ValueError(f"providers.{name}: an entry on another entry's store has no write fields: documents go through the store's own entry")
         for i, r in enumerate(self.route, 1):
             chain = [r.primary, *r.fallback]
             if any(n not in self.providers for n in chain):

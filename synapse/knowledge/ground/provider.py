@@ -45,8 +45,12 @@ class RemoteProvider:
 
     def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
                  ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
-                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S, evidence_chars: int = EVIDENCE_CHARS):
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S, evidence_chars: int = EVIDENCE_CHARS, requires: tuple[str, ...] = (), store: str | None = None):
         self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
+        self.requires = tuple(requires)   # supports flags that must be true for its evidence to be used
+        self.store = store or name   # the entry that owns its documents: the sync engine writes only through that one
+        if self.store != name and ingest is not None:
+            raise ValueError("an entry on another entry's store has no write client")
         self.timeout_s = timeout_s   # the router caps this provider's deadline at it
         self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
@@ -110,6 +114,9 @@ class RemoteProvider:
         name = (caps.get("provider") or {}).get("name") if isinstance(caps.get("provider"), dict) else None
         if caps.get("provenance") != "quotable" or not str(caps.get("contract", "")).startswith("0.") or not (isinstance(name, str) and PREFIX.fullmatch(name)):
             raise Unavailable("unsupported")   # an ungrounded provider may only be a shadow; another contract major is not ours to read
+        supports = caps.get("supports") if isinstance(caps.get("supports"), dict) else {}
+        if any(supports.get(f) is not True for f in self.requires):
+            raise Unavailable("unsupported_flag")
         return name
 
     async def _ensure_caps(self, deadline_s: float) -> None:

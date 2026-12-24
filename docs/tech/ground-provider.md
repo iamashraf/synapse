@@ -52,6 +52,9 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
 | `max_evidence_chars` | provider | 1280 | Evidence budget in characters, total over all items (320 tokens at 4 characters each). Sent only to a provider whose capabilities declare `supports.evidence_budget = true`. 1 to 50000 |
+| `ground_path` | provider | `/v1/ground` | Path of the ground request. Capabilities, documents and purge stay on `/v1`. A path with a scheme, host, query, dot segment or trailing slash is refused at start |
+| `requires` | provider | `[]` | `supports` flags that must be true. A missing or false flag makes the entry answer `unsupported_flag`, so the route's fallback (if any) is asked |
+| `store` | provider | the entry's own name | The entry that owns the documents this entry serves. Sync writes them once, through that entry. An entry on another entry's store has no write fields. Example: `deploy/grounding.okf.example.toml` |
 
 **Evidence budget (contract v0.5).** A provider whose capabilities say `supports.evidence_budget` is true gets `max_evidence_chars` in each request. It returns evidence already sized around the verified quote, so Synapse does not trim it again: the text goes to the prompt block whole, also when an item says `exceeds_budget`. Only the 50,000-character item bound applies. Any other provider gets no budget field and its passages are trimmed to 320 tokens as before. The per-item `evidence_truncated` and `exceeds_budget` are read only from a budgeted reply; a missing or non-boolean value reads as false. The budget sent is part of the cache key, and the search log line ends `budget=<chars or -> sized=<passages>`. Synapse reads the flag, never the contract number: any `0.` contract is accepted.
 

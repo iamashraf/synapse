@@ -153,6 +153,16 @@ _BIG = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
 _NUMBER_WORD = "|".join([*_SMALL, *_TENS, *_BIG, "half"])
 _WORD_FIGURE = re.compile(rf"\b((?:{_NUMBER_WORD})(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD}))*)\s*(?:{_UNITS})", re.I)
 _DIGIT_FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# what only the bank's documents may state: an amount, a percent, a period, or a fee, limit or right. Never a bare digit (press 1, times, card ends)
+_CLAIM_UNIT = r"(?:pounds?|pence|percent|per cent|days?|weeks?|months?|years?)\b|%"
+_CLAIM = re.compile(
+    rf"[£$€]\s*\d|\d\s*(?:{_CLAIM_UNIT})|\b(?:{_NUMBER_WORD})\b[\s-]*(?:{_CLAIM_UNIT})"
+    r"|\b(?:fees?|charges?|limits?|caps?|interest rates?|you are entitled|you're entitled|we will lower)\b"
+    r"|\bwe can(?! (?:send|pass|put|connect|transfer|hand|take|move)\b)", re.I)
+
+
+def product_claim(sentence: str) -> bool:
+    return bool(_CLAIM.search(sentence.replace("’", "'")))
 
 
 def _normal(d: Decimal) -> str:

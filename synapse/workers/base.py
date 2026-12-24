@@ -42,7 +42,7 @@ from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reaso
 from synapse.workers.knowledge_offer import _reply_speech
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
-from synapse.workers.output import CodeSaysOffer, FirstClause, MaskCheck, SentenceCheck, TeamNames, checked_text
+from synapse.workers.output import CodeSaysOffer, FirstClause, MaskCheck, NoProductClaims, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
@@ -510,7 +510,9 @@ class SynapseAgent(Agent):
         g = getattr(self, "grounding", None)  # a knowledge agent's published numbers stay readable
         due = CodeSaysOffer(lambda: getattr(self.session.userdata, "offer_due", False))  # before the guard's sentence cap: it never counts a dropped offer
         first = FirstClause(lambda: (o := self.session.output).audio is not None and o.audio_enabled)
-        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), first]
+        # lost_card speaks the caller's own balances and card facts from its tools; every other agent without a search says nothing of the product
+        bare = [] if g or self.label == "lost_card" else [NoProductClaims()]
+        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), *bare, first]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle

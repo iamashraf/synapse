@@ -1349,11 +1349,11 @@ def test_a_follow_up_search_carries_the_last_topic(tmp_path):
 
 
 def test_a_follow_up_that_finds_passages_alone_answers_from_them(tmp_path):
-    """The search with the last topic is sent beside it, and its reply is not used."""
+    """A line that names its own subject is no follow-up: the search with the last topic is not sent."""
     h = kharness(tmp_path, knowledge={Q: SWIFT, Q2: CARDS}, responses=[say(Q, "A SWIFT payment costs £15 [1]."),
                                                                      say(Q2, "Card use abroad costs 2.75% [2].")])
     h.run(Q); h.run(Q2)
-    assert [c for c, _ in h.knowledge.calls] == [Q, Q2, f"{Q2} {Q}"]
+    assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
     assert h.knowledge_log()[-1]["passages"] == [CARD_NOW["passage_id"]]
 
 

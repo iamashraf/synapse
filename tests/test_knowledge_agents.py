@@ -511,6 +511,31 @@ def test_the_dropped_counts_reach_the_log_line_and_the_answer_record(tmp_path):
     assert "Sure" not in json.dumps(line)
 
 
+STAGE_KEYS = ["stage_search_sent_ms", "stage_ground_returned_ms", "stage_model_request_ms", "stage_first_token_ms",
+              "stage_first_release_ms", "stage_end_ms"]
+
+
+def test_stage_times_are_in_order_on_the_log_line_and_the_answer_record(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.close()
+    line, rec = h.knowledge_log()[-1], h.knowledge.records[0]
+    times = [line[k] for k in STAGE_KEYS]
+    assert all(isinstance(t, int) for t in times) and times == sorted(times)
+    assert [rec[k] for k in STAGE_KEYS] == times and line["stage_end_ms"] == line["total_ms"] and line["stage_first_release_ms"] == line["first_text_ms"]
+
+
+def test_stages_not_reached_are_none(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: NOT_IN_CONTEXT})
+    h.run(Q)
+    h.close()
+    line, rec = h.knowledge_log()[-1], h.knowledge.records[0]
+    assert line["status"] == "refused_in_code"
+    for out in (line, rec):
+        assert out["stage_ground_returned_ms"] is not None and out["stage_end_ms"] is not None
+        assert out["stage_first_token_ms"] is None and out["stage_first_release_ms"] is None   # the refusal is code's line: no model text
+
+
 def test_the_models_own_refusal_is_recorded_as_declined(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "I don't have that information.")])
     h.run(Q)

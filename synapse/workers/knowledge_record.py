@@ -22,6 +22,7 @@ from synapse.workers.knowledge_offer import _is_no, _is_yes
 from synapse.workers.knowledge_search import UNAVAILABLE
 
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
+STAGES = ("search_sent", "ground_returned", "model_request", "first_token")  # the marks; first release and the end are the existing first_text and total
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
 
 
@@ -52,6 +53,7 @@ class Recording:
         self._cfg = RetrievalSettings()
         self._began: float | None = None
         self._first: float | None = None
+        self._at: dict[str, float] = {}  # monotonic time of each STAGES mark of this reply, the first one kept
         self._tokens = _no_tokens()
         self._open: dict | None = None  # the finished reply's record, posted when the next reply starts or the agent exits
         self._flushing: set[asyncio.Task] = set()
@@ -114,6 +116,9 @@ class Recording:
         # Replaced, not merged: each search of a reply says its own.
         self._served = {k: v for k in ("provider", "route", "route_why") if isinstance(v := body.get(k), str) and SERVED_LABEL.fullmatch(v)} if "provider" in body else {}   # a bad value is left out, never fails the record
 
+    def _mark(self, stage: str) -> None:
+        self._at.setdefault(stage, time.monotonic())
+
     def _begin(self) -> None:
         if self._began is None:
             self._began = time.monotonic()
@@ -146,13 +151,16 @@ class Recording:
         now = time.monotonic()
         began = self._began if self._began is not None else now
         total_ms, first_ms = int((now - began) * 1000), int(((self._first or now) - began) * 1000)
+        at = lambda t: None if t is None else int((t - began) * 1000)  # a search the final transcript started is before the turn: negative
+        stages = {f"stage_{k}_ms": at(self._at.get(k)) for k in STAGES} | {"stage_first_release_ms": at(self._first), "stage_end_ms": total_ms}
         self._began = self._first = None
+        self._at = {}
         aid = uuid.uuid4().hex
         escalation = self._arm_offer(aid, status, passages, shown, spoken) or self._escalation_note
         self._escalation_note = None
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
-                "dropped": dropped, "dropped_figure": dropped_figure, "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
+                "dropped": dropped, "dropped_figure": dropped_figure, "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms, **stages,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
                 "top_k": self._cfg.top_k, **self._sampling()}
         if escalation:
@@ -179,7 +187,7 @@ class Recording:
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} | ({"doc_id": p["doc_id"]} if "doc_id" in p else {}) for p in shown],   # the id a purge is keyed on; the title is not one
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
-            "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
+            "first_text_ms": first_ms, "total_ms": total_ms, **stages, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), **self._served, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         deps.grounding = self._grounding(status, passages, shown, checks, spoken)  # before the draft's gate score is reset
         self._asked = ""

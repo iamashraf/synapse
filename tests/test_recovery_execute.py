@@ -288,7 +288,8 @@ def test_choice_snapshot_of_a_missing_folder_is_empty(tmp_path):
 NOT_PINNED = {"STACK_CONFIRM_DESTROY": "destroys state", "STACK_CHOICE_DIR": "the gate sets its own private copy",
               "RECREATE_PRECHECK": "set by stack.sh precheck itself", "SYNAPSE_REFUSE_RC": "internal exit code",
               "SYNAPSE_REQUIRE_INIT": "only refuses on a missing .venv", "VAR": "shell loop placeholder", "N": "shell loop placeholder",
-              "KNOWLEDGE_SYNC_ALLOW_SUPERSEDE": "a human per-run flag of ingest-bank, off unless set in the caller's shell"}
+              "KNOWLEDGE_SYNC_ALLOW_SUPERSEDE": "a human per-run flag of ingest-bank, off unless set in the caller's shell",
+              "STT_PROMPT_SHIM": "an opt-in flag for the speech-prompt clip check, 0 unless set in the caller's shell"}
 
 
 def test_every_variable_stack_sh_reads_is_pinned_or_explicitly_not():

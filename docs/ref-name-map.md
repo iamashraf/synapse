@@ -40,6 +40,7 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.policy` | `synapse.policy` | synapse/policy/engine.py, synapse/policy/service.py |
 | logger | `synapse.providers` | `synapse.providers` | synapse/providers/factory.py |
 | logger | `synapse.recovery` | `synapse.recovery` | synapse/recovery/server.py |
+| logger | `synapse.stt` | `synapse.stt` | synapse/knowledge/stt_prompt.py |
 | logger | `synapse.studio` | `synapse.studio` | synapse/studio/audit.py, synapse/studio/seed.py |
 | logger | `synapse.studio.assistant` | `synapse.studio.assistant` | synapse/studio/assistant/__main__.py, synapse/studio/assistant/model.py |
 | logger | `synapse.tls` | `synapse.tls` | synapse/tls/asgi.py, synapse/tls/client.py |

@@ -127,8 +127,12 @@ _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]
 _SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud
 # A bare digit run of up to 7 digits: not one joined to a letter or prefix (ORD-4821 stays, as the policy lets it through), a sign, a point, a colon or a slash (a figure).
 _BARE_RUN = re.compile(r"(?<![\w£$€.,:/+%-])\d{1,7}(?![\w:/%-]|[.,]\d)")
-_SENTENCE = re.compile(r"[^\n]*?(?:[.!?]+(?=\s|$)|$)")
+# A full stop after an abbreviation of an id word ("Ref No. 4821", "acct. 4821") does not end the sentence: the id word must still name its run.
+_SENTENCE = re.compile(r"(?i)[^\n]*?(?:(?:[!?]+|(?<!\bno)(?<!\bnr)(?<!\bnum)(?<!\bref)(?<!\bacct)\.+)(?=\s|$)|$)")
 _ENDING = re.compile(r"(?i)\b(?:ending|ends|last)(?:\s+in)?\W{0,3}$")  # "card ending 4821": the last four a caller is told
+_LAST_FOUR = re.compile(r"(?i)\blast\s+(?:four|4)(?:\s+digits)?(?:\s+of\s+[\w' ]{0,30})?(?:\s+(?:are|is))?\W{0,3}$")  # "last four digits 1111": the last four a caller is told
+_PLAIN_YEAR_RUN = re.compile(r"(?:19|20)\d\d")
+_HELD = re.compile(rf"(?P<pre>#[ ]?)?(?P<run>{_BARE_RUN.pattern})(?P<post>,(?=\s|$))?")  # the run, with the "#" and comma that would be left dangling
 _FILLER = re.compile(r"(?i)\W{1,3}(?:(?:is|was|are)\W{1,3})?")
 _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
 _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
@@ -136,19 +140,27 @@ _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card wri
 
 def _hold_ids(text: str, v: _vocab.Vocab) -> str:
     """A bare digit run of the policy's minimum or more, in a sentence that names a cue, and any 4 to 7 digit run right after an id word
-    ("policy number 4821"), is dropped as a PIN is. "ending 4821", a year or amount that no id word names, and a prefixed id stay."""
+    ("policy number 4821"), is dropped as a PIN is, with a "#" before it and a comma after it. "ending 4821", "last four digits 1111",
+    a year no id word names, an amount, a prefixed id and an extension after a kept published number stay."""
     def sentence(m):
         s = m.group()
         cued = names_cue(s, v)
 
         def drop(r):
-            before = s[:r.start()]
-            if _ENDING.search(before):
+            run, before = r["run"], s[:r.start("run")]
+            if _ENDING.search(before) or (len(run) == 4 and _LAST_FOUR.search(before)):
                 return r.group()
-            ids = list(v.id_word.finditer(before[-40:]))
-            named = bool(ids) and _FILLER.fullmatch(before[-40:][ids[-1].end():]) is not None
-            return "" if (cued and len(r.group()) >= v.min_digits) or (named and len(r.group()) >= 4) else r.group()
-        return _BARE_RUN.sub(drop, s)
+            tail = before[-40:]
+            ids = list(v.id_word.finditer(tail))
+            named = bool(ids) and _FILLER.fullmatch(tail[ids[-1].end():]) is not None
+            if named and _KEPT_BEFORE.search(tail[:ids[-1].start()]):
+                return r.group()
+            if cued and len(run) >= v.min_digits:
+                said = list(v.cue.finditer(tail))  # a year is spoken unless an id word or a cue directly names it
+                if not _PLAIN_YEAR_RUN.fullmatch(run) or named or (bool(said) and _FILLER.fullmatch(tail[said[-1].end():]) is not None):
+                    return ""
+            return "" if named and len(run) >= 4 else r.group()
+        return _HELD.sub(drop, s)
     return _SENTENCE.sub(sentence, text)
 
 
@@ -406,9 +418,10 @@ def _env(name: str, default: float) -> float:
     try:
         v = type(default)(raw)
     except ValueError:
-        v = None
-    if v is None or v < default:
-        log.warning("SYNAPSE_CUE_%s=%r is %s: using %s", name, raw, "not a number" if v is None else "below the default floor", default)
+        log.warning("SYNAPSE_CUE_%s is not a number: using %s", name, default)  # the raw value is not printed: it may be a secret pasted in the wrong place
+        return default
+    if v < default:
+        log.warning("SYNAPSE_CUE_%s=%r is below the default floor: using %s", name, raw, default)
         return default
     return v
 
@@ -594,6 +607,7 @@ _WHOLE = r"(?<![\w+-])(?<!\d[ -])(?:%s)(?![\w-]|[ -]\d)"  # the whole run as the
 _PUBLIC_RUN = re.compile(_WHOLE % PUBLIC_NUMBER)
 _SLOT = 0xE000  # private-use characters stand in for kept numbers while the rest of the text is masked
 KEEP_MAX = 8
+_KEPT_BEFORE = re.compile(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]\\W{{0,3}}$")  # a kept published number, right before an id word
 
 
 def public_numbers(texts) -> list[str]:

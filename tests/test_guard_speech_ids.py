@@ -67,3 +67,57 @@ def test_mask_check_reads_the_calls_policy_at_check_time():
     v = compile_vocab({**default_policy(), "id_words": [*default_policy()["id_words"], "policy"]})
     assert MaskCheck(vocab=lambda: v).push("Your policy 4821.") == ["Your policy."]
     assert MaskCheck().push("Your policy 4821.") == ["Your policy 4821."]
+
+
+@pytest.mark.parametrize("text", [
+    "Your debit card with last four digits 1111 is now frozen.",
+    "The card whose last four digits are 1111 is frozen.",
+    "The last four digits of your card are 4821.",
+    "Your card's last 4 digits 4821 are on file.",
+])
+def test_the_last_four_digits_a_caller_is_told_stay_spoken(text):
+    assert mask_speech(text) == text
+
+
+@pytest.mark.parametrize("text, spoken", [
+    ("Your card with last four digits 12345 is frozen.", "Your card with last four digits is frozen."),
+    ("The last four digits are 1234567.", "The last four digits are."),
+])
+def test_only_a_four_digit_run_after_the_last_four_digits_is_kept(text, spoken):
+    assert mask_speech(text) == spoken
+
+
+@pytest.mark.parametrize("text", ["Your PIN was changed in 2024.", "Cards issued before 2019 need a new PIN."])
+def test_a_year_in_a_sentence_with_a_cue_stays_spoken(text):
+    assert mask_speech(text) == text
+
+
+def test_a_year_an_id_word_names_and_a_non_year_run_in_a_cued_sentence_are_dropped():
+    assert mask_speech("Your PIN was changed in 4821.") == "Your PIN was changed in."
+    assert mask_speech("The verification code 2024 expires soon.") == "The verification code expires soon."
+
+
+@pytest.mark.parametrize("text, spoken", [
+    ("Ref No. 4821 is noted.", "Ref No. is noted."),
+    ("Account No. 4821 is open.", "Account No. is open."),
+    ("Your ref. 4821 is noted.", "Your ref. is noted."),
+    ("Your acct. 4821 is open.", "Your acct. is open."),
+])
+def test_an_abbreviation_full_stop_does_not_end_the_sentence(text, spoken):
+    assert mask_speech(text) == spoken
+
+
+@pytest.mark.parametrize("text, spoken", [
+    ("Your policy number 4821, is active.", "Your policy number is active."),
+    ("Your policy number, 4821, is active.", "Your policy number, is active."),
+    ("Your policy number is #4821.", "Your policy number is."),
+    ("Press # to continue.", "Press # to continue."),
+])
+def test_a_dropped_run_leaves_no_stray_comma_or_hash(text, spoken):
+    assert mask_speech(text) == spoken
+
+
+def test_an_extension_after_a_kept_published_number_stays_spoken():
+    keep = ["020 7946 0100"]
+    assert MaskCheck(lambda: keep).push("Call 020 7946 0100 extension 4412.")[0] == "Call 020 7946 0100 extension 4412."
+    assert MaskCheck(lambda: keep).push("Call 020 7946 0100 about policy number 4412.")[0] == "Call 020 7946 0100 about policy number."

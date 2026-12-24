@@ -224,6 +224,23 @@ def test_a_stored_form_the_engine_never_produces_is_refused_naming_the_class_and
     assert "order_ref" in i.message and i.path.endswith(".stored")
 
 
+def test_a_policy_published_before_the_two_rules_loads_with_a_warning_and_a_new_publish_is_refused(caplog):
+    inert = with_class(id="open_hours", kind="public", model_view="pass", examples=None)
+    stale = with_class(id="order_ref", model_view="pass_when_expected", stored="mask", examples=None)
+    for body, code, path in ((inert, "model_view_inert", "model_view"), (stale, "stored_unread", "stored")):
+        policy = s.SensitivityDef.model_validate(body)
+        assert code in {i.code for i in s.validate_sensitivity(policy)}
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            assert code not in {i.code for i in s.validate_sensitivity(policy, load=True)}
+        assert body["classes"][0]["id"] in caplog.text and path in caplog.text
+
+
+def test_a_secret_that_passes_is_refused_at_load_too():
+    body = with_class(id="health_no", kind="secret", model_view="pass", shape=None, labels=[], examples=None)
+    assert "secret_passes" in {i.code for i in s.validate_sensitivity(s.SensitivityDef.model_validate(body), load=True)}
+
+
 def test_the_shipped_default_and_seed_policies_still_load():
     import json
     from pathlib import Path

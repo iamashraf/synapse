@@ -546,7 +546,7 @@ def _active_set(m: Manifest, models: dict, shas: dict, bad: dict) -> tuple[Activ
     keep("tool", validate_tool)
     keep("guardrail", validate_guardrail)
     keep("policy", validate_policy_def)
-    keep("sensitivity", validate_sensitivity)
+    keep("sensitivity", lambda s: validate_sensitivity(s, load=True))
     # a dropped tool takes its name with it: a tightened override of a built-in never falls back to the looser built-in,
     # so every agent that grants it, and every flow that locks it or that agent, drops too
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}

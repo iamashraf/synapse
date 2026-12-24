@@ -1,6 +1,7 @@
 """The sensitivity policy: the caller-data word lists and identifier classes the guard reads. One policy per deployment (the
 name is fixed), versioned and gated like any block. It can add to the code baseline (guard/sensitivity_baseline.py) and
 can never remove from it: a class named like a baseline class is refused, and a number below the baseline's floor does not parse."""
+import logging
 import re
 from collections.abc import Mapping
 from typing import Literal
@@ -16,6 +17,7 @@ from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, 
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
+log = logging.getLogger(__name__)
 _PREFIX = re.compile(r"[A-Z]{2,6}-")  # two letters and a separator at least: a bare digit run or "C" + digits is a baseline value
 _GENERIC = frozenset({"number", "no", "num", "id", "ref", "reference", "code", "identifier"})
 _NAME_WORDS = re.compile(r"(?i)(?<![a-z])(?:" + "|".join(baseline.NAME_WORDS) + r")(?![a-z])")
@@ -183,9 +185,11 @@ def _example_issues(c: ClassDef, vocab: Vocab, version: str) -> bool:
                 and all(run(t) for t in ex.passes) and not any(run(t) for t in ex.masks))
 
 
-def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
+def validate_sensitivity(s: SensitivityDef, active=None, *, load: bool = False) -> list[BlockIssue]:
     """`active` is the active set the gate reads: the active policy (a class cannot be downgraded) and the active tools (a class
-    one of them declares cannot go or change). None: the checks that need no other block (the bundle reader)."""
+    one of them declares cannot go or change). None: the checks that need no other block (the bundle reader).
+    `load`: a policy that is already live. A class the two newer rules (model_view_inert, stored_unread) refuse is logged and kept,
+    so a policy published before them keeps its extra cues; every other rule still refuses it."""
     found: list[tuple[str, str]] = []
     vocab = compile_vocab(s)
     for f in _LISTS:
@@ -200,7 +204,7 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
         found.append(("duplicate_entry", "classes"))
     previous = {c.id: c for c in active.sensitivity[1].classes} if active is not None and active.sensitivity else {}
     for i, c in enumerate(s.classes):
-        at, bad = f"classes[{i}]", []
+        at, bad, newer = f"classes[{i}]", [], []
         if c.id in baseline.CLASSES:
             found.append(("baseline_loosened", at))
             continue
@@ -208,9 +212,14 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
         if c.kind in ("secret", "personal") and c.model_view != "mask":
             bad.append(("secret_passes", f"{at}.model_view"))
         elif c.model_view == "pass":
-            bad.append(("model_view_inert", f"{at}.model_view"))
+            newer.append(("model_view_inert", f"{at}.model_view"))
         if c.stored != ("label" if c.model_view == "pass_when_expected" else "mask"):
-            bad.append(("stored_unread", f"{at}.stored"))
+            newer.append(("stored_unread", f"{at}.stored"))
+        if load:
+            for code, path in newer:
+                log.warning("sensitivity policy %s class %s: %s at %s; kept because it is live, fix it in the next version", s.name, c.id, code, path)
+        else:
+            bad += newer
         if c.model_view != "mask" and (c.shape is None or not c.labels):
             bad.append(("pass_without_detector", at))
         if any(w in _GENERIC for w in c.labels):

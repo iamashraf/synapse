@@ -46,7 +46,7 @@ def test_a_garbage_value_gives_the_default_and_a_warning(monkeypatch, caplog, na
     with caplog.at_level(logging.WARNING, logger="synapse.guard"):
         assert getattr(_CueState(), attr) == floor
     msg = " ".join(r.getMessage() for r in caplog.records)
-    assert f"SYNAPSE_CUE_{name}" in msg and "garbage" in msg
+    assert f"SYNAPSE_CUE_{name}" in msg and "garbage" not in msg  # a value that is not a number may be a secret
 
 
 def test_a_clamped_window_still_holds_the_cue_for_the_default_lines(monkeypatch):

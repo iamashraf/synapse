@@ -1181,12 +1181,10 @@ class SynapseAgent(Agent):
                 self._claim = None
                 route("refused", "route_verify_first")
                 return self._verify_hint(target)
-            handoff_presearch.begin(context.userdata, context.session, target)  # the ground time overlaps the speech and the join
             # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
             await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
         except asyncio.CancelledError:
             record.cancel()
-            handoff_presearch.drop(context.userdata)
             raise
         except Exception as e:  # a failed or late wait never drops the transfer
             log.warning("call %s: wait for speech before handoff to %s: %s", context.userdata.call_id, target, type(e).__name__)
@@ -1199,7 +1197,6 @@ class SynapseAgent(Agent):
                 if r["refused"].startswith("tier too low"):
                     self._claim = None
                     route("refused", "route_verify_first")
-                    handoff_presearch.drop(context.userdata)
                     return self._verify_hint(target)
                 if r["refused"] == "not in this step" and self._step is not None:
                     # this agent's step has the edge and call-state's position has not: the two disagree, so a person
@@ -1221,13 +1218,13 @@ class SynapseAgent(Agent):
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")
+                    await handoff_presearch.begin(context.userdata, context.session, target)  # after the allow: the ground time overlaps the join
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
                                            tier=record["tier"], humans=self._humans, edge_line=edge, **({"step": step} if step else {}))
                 route("error", "route_interrupted")
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
             route("error", "route_failed")
-        handoff_presearch.drop(context.userdata)
         if line:
             context.session.say(line)
         raise StopResponse()

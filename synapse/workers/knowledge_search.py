@@ -177,6 +177,8 @@ class Searching:
         return past_of(raw, self.session.userdata)
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
+        from synapse.workers import handoff_presearch  # it imports this module
+        await handoff_presearch.drop(self.session.userdata)  # a hand-off's search still in flight ends first: one at a time per provider
         return await ground(client, raw, self.session.userdata, self.tags, self._topic, self._mark)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:

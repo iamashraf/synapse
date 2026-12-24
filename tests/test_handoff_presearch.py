@@ -12,6 +12,7 @@ from test_knowledge_agents import ISA, QI, Ordered, _caplog, kharness  # noqa: F
 
 from synapse.guard import cue_state, mask_display
 from synapse.workers import base, handoff_presearch
+from synapse.workers.knowledge_search import Searching, ground
 from synapse.workers.lines import CONTINUE
 
 ANSWER = "The Cash ISA pays 3.10% AER [1]."
@@ -96,9 +97,36 @@ def test_a_mask_that_changed_before_the_new_agent_asked_discards_it_and_searches
     assert len(h.knowledge.bodies()) == 1 and h.deps.presearch is None  # the cancelled one never completed; the new agent's own did
 
 
-def test_a_refused_transfer_cancels_the_search(tmp_path, monkeypatch):
+def test_a_refused_transfer_sends_no_search(tmp_path, monkeypatch):
+    """The search starts only after call-state allows the transfer: the caller's words never go to a provider for one it refuses."""
     h, log = handed_off(tmp_path, monkeypatch, refused=True)
-    assert log[:2] == ["search", "search cancelled"] and "join" not in log and h.deps.presearch is None
+    assert h.knowledge.bodies() == [] and "search" not in log and "join" not in log and h.deps.presearch is None
+
+
+def test_a_search_of_the_callers_later_words_waits_for_the_presearch_to_end(tmp_path):
+    """The caller speaks during the hand-off: the new agent's own search (screened, the transcript search, a source agent's
+    grounding: all _search) starts only after the parked one is cancelled and finished, never two in flight."""
+    log: list = []
+    h = kharness(tmp_path, knowledge=Bodies(log, 0.05, {QI: ISA}))
+    deps, client = h.deps, h.knowledge.client(h.call_id, "products_loans")
+    deps.knowledge = client
+
+    class Agent(Searching):
+        tags, _topic = (), ""
+
+        def _mark(self, stage):
+            pass
+    agent = Agent()
+    agent.session = types.SimpleNamespace(userdata=deps)
+
+    async def go():
+        task = asyncio.create_task(ground(client, QI, deps, (), "", lambda stage: None))
+        deps.presearch = handoff_presearch.Presearch(handoff_presearch.key(deps, "products_loans", (), QI), task, 0.0)
+        await asyncio.sleep(0.01)
+        await agent._search(client, QI)
+        assert task.done() and deps.presearch is None
+    asyncio.run(go())
+    assert log == ["search", "search cancelled", "search"]
 
 
 def test_the_budget_counts_from_the_start_of_the_search(tmp_path, monkeypatch):

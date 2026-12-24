@@ -106,7 +106,7 @@ class Grounding(Searching, Recording, Offering):
     async def on_exit(self) -> None:
         self.stt_closed()
         if (p := self.session.userdata.presearch) is not None and p.key[0] == self.label:  # a hand-off to this agent that did not hold
-            handoff_presearch.drop(self.session.userdata)
+            await handoff_presearch.drop(self.session.userdata)
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None

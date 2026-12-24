@@ -9,8 +9,7 @@ timeout are unchanged.
 
 The search is the normal one (knowledge_search.ground: the same mask, past rule and scope). It is used only for the same target,
 tags, words, masked query and past range, computed again when the new agent asks, so a policy or cue window that moved in between
-sends nothing the normal path would not send. Any other search is cancelled and awaited before the new agent searches, and a
-transfer that does not happen cancels it: one search in flight per call, so a provider never gets two."""
+sends nothing the normal path would not send. Any other search is cancelled and awaited before the new agent searches, and any search of the caller's later words waits for it: one search in flight per call, so a provider never gets two."""
 import asyncio
 import os
 import time
@@ -53,9 +52,10 @@ def asked(items: list) -> str:
     return "" if at is None else earlier_question(items[:at]) if is_routing(items[at].text_content or "") else items[at].text_content or ""
 
 
-def begin(deps: CallDeps, session, target: str) -> None:
-    """The transfer to `target` is going ahead: search for its first reply now, where the normal path would search for it."""
-    drop(deps)
+async def begin(deps: CallDeps, session, target: str) -> None:
+    """The transfer to `target` is allowed by call-state: search for its first reply now, where the normal path would search for it.
+    Called only after that allow, so a transfer call-state refuses never sends the caller's words to a provider."""
+    await drop(deps)
     if not enabled() or deps.knowledge is None or KNOWLEDGE not in (pinned := lookup(target)).grants:  # transfer has checked the target is pinned
         return
     raw = asked(scrub_ctx(session.history, False).items)
@@ -67,20 +67,19 @@ def begin(deps: CallDeps, session, target: str) -> None:
     deps.presearch = p
 
 
-def drop(deps: CallDeps) -> None:
-    """The transfer did not happen, or the agent it was for is gone: the search is of no use."""
+async def drop(deps: CallDeps) -> None:
+    """The search is of no use (the agent it was for is gone, or another search is about to start): cancel it and wait for
+    that, so a provider never has two in flight. The cancel is the client's; the wait is for the task to end."""
     p, deps.presearch = deps.presearch, None
     if p is not None:
         p.task.cancel()
+        await asyncio.gather(p.task, return_exceptions=True)
 
 
 async def claim(deps: CallDeps, want: tuple) -> Presearch | None:
     """The parked search when it is exactly `want`; any other is cancelled, and finished cancelling before the caller searches."""
-    p, deps.presearch = deps.presearch, None
-    if p is None:
-        return None
-    if p.key == want and not p.task.cancelled():
+    if (p := deps.presearch) is not None and p.key == want and not p.task.cancelled():
+        deps.presearch = None
         return p
-    p.task.cancel()
-    await asyncio.gather(p.task, return_exceptions=True)
+    await drop(deps)
     return None

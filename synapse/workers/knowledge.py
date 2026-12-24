@@ -27,7 +27,7 @@ from synapse.knowledge.escalation import (
     KnowledgeAttachment,
     regulated_topic,
 )
-from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.domain_pack import tags as domain_tags
 from synapse.knowledge.quote import Formatted
 from synapse.workers import lines, pace, prefix_warm
 from synapse.workers.closing import can_close, close, say_goodbye
@@ -74,8 +74,9 @@ class Grounding(Searching, Recording, Offering):
 
     def __init__(self, agent):
         self.agent = agent
-        if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
-            raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
+        allowed = domain_tags()
+        if bad := [t for t in self.tags if t not in allowed]:
+            raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(allowed)}")
         self.sources = Sources()
         self._init_search()
         self._init_record()

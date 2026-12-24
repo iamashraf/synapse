@@ -1649,6 +1649,8 @@ def prewarm(proc):
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
+    from synapse.knowledge import domain_pack
+    domain_pack.active()   # logs the pack and its sha256 at start; a bad one is an ERROR and the built-in values
     declare_process(ExecMode.LIVE, "agent")  # a job process is not the main one
     proc.userdata["providers"] = check_providers()
     proc.userdata["sampling"] = sampling_offered()

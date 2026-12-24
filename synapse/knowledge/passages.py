@@ -8,7 +8,7 @@ from synapse.knowledge.idtokens import canon, id_tokens, within
 
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
-# the closed set of domain tags a document or a question may carry; an unknown tag in front matter is refused
+# the built-in closed set of domain tags a document or a question may carry; domain_pack.tags() is the active set, and an unknown tag in front matter is refused
 DOMAIN_TAGS = frozenset({"fees", "cards", "accounts", "lending", "mortgages", "savings", "payments", "international", "service", "offers"})
 SHARED = "shared"   # a document with no scope line is visible to every scope
 SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
@@ -55,9 +55,11 @@ def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[s
         date.fromisoformat(meta.get("effective_date", ""))
     except ValueError:
         raise ValueError(f"{path.name}: effective_date is required, as YYYY-MM-DD") from None
-    bad = [t for t in meta.get("tags", "").replace(",", " ").split() if t not in DOMAIN_TAGS]
+    from synapse.knowledge.domain_pack import tags   # domain_pack reads DOMAIN_TAGS from here
+    allowed = tags()
+    bad = [t for t in meta.get("tags", "").replace(",", " ").split() if t not in allowed]
     if bad:
-        raise ValueError(f"{path.name}: unknown tag {bad}; allowed: {sorted(DOMAIN_TAGS)}")
+        raise ValueError(f"{path.name}: unknown tag {bad}; allowed: {sorted(allowed)}")
     body = lines[end + 1:]
     headings = [(i, _HEADING.match(line)) for i, line in enumerate(body)]
     titles = [i for i, m in headings if m and len(m.group(1)) == 1]

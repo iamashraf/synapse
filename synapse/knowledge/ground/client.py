@@ -97,7 +97,7 @@ class GroundClient:
             body["max_evidence_chars"] = max_evidence_chars
         raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
         return parse(raw, frozenset(labels), top_k, allow_old=bool(as_of) or include_superseded, prefix=prefix,
-                     sized=max_evidence_chars is not None)
+                     budget=max_evidence_chars)
 
     async def capabilities(self, budget_s: float) -> dict:
         try:

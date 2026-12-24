@@ -45,7 +45,7 @@ def search(r, ask=ASK):
 def test_budget_sent_only_to_the_provider_that_declares_it(fakes):
     sized, plain = fakes
     sized.caps = Reply(payload=SIZED_CAPS)
-    sized.reply = plain.reply = Reply(payload=body(evidence=[ev(text=LONG)]))
+    sized.reply = plain.reply = Reply(payload=body(evidence=[ev(text=LONG, exceeds_budget=True)]))
     a, b = search(router(("a", sized))), search(router(("b", plain)))
     assert sized.calls[-1][1]["max_evidence_chars"] == EVIDENCE_CHARS == 1280
     assert "max_evidence_chars" not in plain.calls[-1][1] and "max_evidence_tokens" not in sized.calls[-1][1]
@@ -82,7 +82,7 @@ def test_exceeds_budget_is_never_trimmed_and_flags_are_carried(fakes):
 @pytest.mark.parametrize("junk", [None, "yes", 1, [], {"a": 1}])
 def test_garbage_budget_flags_never_break_the_reply(junk):
     raw = json.dumps(body(evidence=[ev(evidence_truncated=junk, exceeds_budget=junk)])).encode()
-    (p, _), = mapping.parse(raw, frozenset({"public"}), 3, False, "fake", sized=True).result.passages
+    (p, _), = mapping.parse(raw, frozenset({"public"}), 3, False, "fake", budget=1280).result.passages
     assert p.sized and not p.evidence_truncated and not p.exceeds_budget
 
 
@@ -138,8 +138,40 @@ def test_grounding_file_key_default_and_refusal(tmp_path, fakes):
 @pytest.mark.parametrize("fx", DATA["fixtures"], ids=lambda f: f["id"])
 def test_conformance_fixture_sized_evidence_reaches_the_prompt_untouched(fx):
     raw = json.dumps(body(evidence=[ev(text=fx["evidence_text"])])).encode()
-    result = mapping.parse(raw, frozenset({"public"}), 3, False, "fake", sized=True).result
+    result = mapping.parse(raw, frozenset({"public"}), 3, False, "fake", budget=len(fx["evidence_text"])).result   # a budget the text fits: sized
     text = response_body(result, fx["question"], count_words, cap=1)["passages"][0]["text"]   # a cap of 1 would cut anything it touched
     assert text == mapping.normalise(fx["evidence_text"])
     block = format_passages([{"passage_id": fx.get("document_id", fx["id"]), "heading_path": fx["id"], "text": text}]).text
     assert text in block and all(" ".join(e.casefold().split()) in " ".join(block.casefold().split()) for e in fx["expect"])
+
+
+def test_disobeying_provider_is_trimmed_like_an_unsized_one(fakes, caplog):
+    sized, _ = fakes
+    sized.caps = Reply(payload=SIZED_CAPS)
+    five_k = LONG[:5000].rstrip(".").rstrip()[:4999] + "."
+    sized.reply = Reply(payload=body(evidence=[ev(text=five_k)]))
+    with caplog.at_level("WARNING", logger="synapse.knowledge.ground"):
+        served = search(router(("a", sized)))
+    (p, _), = served.result.passages
+    assert not p.sized and len(p.text) == 5000
+    assert len(response_body(served.result, ASK.query, count_words)["passages"][0]["text"].split()) <= PASSAGE_TOKEN_CAP
+    (rec,) = [r for r in caplog.records if "ignored evidence budget" in r.message]
+    assert "1280" in rec.message and "5000" in rec.message and "Sentence" not in rec.message
+
+
+def test_exceeds_budget_flag_keeps_long_text_sized_and_whole(fakes):
+    sized, _ = fakes
+    sized.caps = Reply(payload=SIZED_CAPS)
+    text = LONG[:4999] + "."
+    sized.reply = Reply(payload=body(evidence=[ev(text=text, exceeds_budget=True)]))
+    served = search(router(("a", sized)))
+    (p, _), = served.result.passages
+    assert p.sized and response_body(served.result, ASK.query, count_words)["passages"][0]["text"] == mapping.normalise(text)
+
+
+def test_text_within_budget_is_sized(fakes):
+    sized, _ = fakes
+    sized.caps = Reply(payload=SIZED_CAPS)
+    sized.reply = Reply(payload=body(evidence=[ev(text="x" * 1280)]))
+    (p, _), = search(router(("a", sized))).result.passages
+    assert p.sized

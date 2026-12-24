@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
+import logging
 from dataclasses import dataclass
 from datetime import date
 
@@ -63,7 +64,10 @@ def _str(v) -> bool:
     return isinstance(v, str) and bool(v)
 
 
-def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, sized: bool = False) -> Passage:
+log = logging.getLogger("synapse.knowledge.ground")
+
+
+def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, budget: int | None = None) -> Passage:
     if not isinstance(item, dict) or not all(_str(item.get(k)) for k in ("id", "text", "sha256", "document_id")):
         raise Unavailable("schema")
     if not EVIDENCE_ID.fullmatch(item["id"]):
@@ -93,6 +97,10 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, sized: 
             raise Unavailable("date") from None
     if old and not allow_old:
         raise Unavailable("currency")
+    sized = budget is not None
+    if sized and len(text) > budget and item.get("exceeds_budget") is not True:   # the provider did not obey its budget: trim it as an unsized one
+        log.warning("ground provider %s ignored evidence budget %d: item of %d chars, trimmed locally", prefix, budget, len(text))
+        sized = False
     title, heading, tags = item.get("title", ""), item.get("heading_path", ""), item.get("tags", [])
     if not (isinstance(title, str) and isinstance(heading, str) and isinstance(tags, list) and all(isinstance(t, str) for t in tags)):
         raise Unavailable("schema")
@@ -104,18 +112,18 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, sized: 
                    evidence_truncated=sized and item.get("evidence_truncated") is True, exceeds_budget=sized and item.get("exceeds_budget") is True)
 
 
-def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, sized: bool = False) -> Grounded:
+def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, budget: int | None = None) -> Grounded:
     """The one boundary: whatever shape the provider sends, the outcome is a Grounded or an Unavailable, never another exception.
-    sized: the request carried an evidence budget, so every item is the provider's sized text."""
+    budget: the evidence budget the request carried; an item within it, or flagged exceeds_budget, is the provider's sized text."""
     try:
-        return _parse(raw, labels, top_k, allow_old, prefix, sized)
+        return _parse(raw, labels, top_k, allow_old, prefix, budget)
     except Unavailable:
         raise
     except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
         raise Unavailable("schema") from None
 
 
-def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, sized: bool = False) -> Grounded:
+def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, budget: int | None = None) -> Grounded:
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):
@@ -137,7 +145,7 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
         return Grounded(SearchResult("not_in_context", 0.0, []), body["index_version"], not degraded)
     if not body["evidence"]:
         raise Unavailable("empty")
-    passages = [_passage(e, labels, allow_old, prefix, sized) for e in body["evidence"]]
+    passages = [_passage(e, labels, allow_old, prefix, budget) for e in body["evidence"]]
     if len({p.passage_id for p in passages}) != len(passages):
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human

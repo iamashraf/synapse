@@ -116,6 +116,9 @@ def test_a_search_of_the_callers_later_words_waits_for_the_presearch_to_end(tmp_
 
         def _mark(self, stage):
             pass
+
+        def _count_sent(self):
+            pass
     agent = Agent()
     agent.session = types.SimpleNamespace(userdata=deps)
 

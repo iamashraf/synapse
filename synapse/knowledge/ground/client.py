@@ -21,7 +21,7 @@ GRACE_S = 0.1   # a provider declines "deadline" at deadline_ms: let that reply 
 DECLINE_LEAD_S = 0.5   # deadline_ms sits this far under the wait: the provider's own "deadline" decline arrives before our timeout fires
 RETRY_AFTER_CAP_S = 30.0
 OVERLOADED_CAP_S = 300.0   # contract v0.4 S11: a shed reply's Retry-After is trusted this far
-ERROR_BODY = 1 << 14   # the part of a 503 reply read to find its code
+ERROR_BODY = 1 << 14   # the part of a 503 or 429 reply read to find its code
 NOT_AN_OUTAGE = frozenset({408, 429})   # any other 4xx is our own request refused
 DEFAULT_PEER = "ground-provider"   # the stack identity (synapse/pki/spec.py) a provider must hold unless its entry names another: a server with the same host name is refused
 
@@ -65,8 +65,10 @@ class GroundClient:
                     if r.status_code != 200:
                         if 400 <= r.status_code < 500 and r.status_code not in NOT_AN_OUTAGE:
                             raise Unavailable(f"config_http_{r.status_code}")
-                        if r.status_code == 503 and await _is_overloaded(r):   # shed before work started: not an outage, breaker-neutral (v0.4 S11)
+                        if r.status_code == 503 and await _error_code(r) == "overloaded":   # shed before work started: not an outage, breaker-neutral (v0.4 S11)
                             raise Unavailable("overloaded", _retry_after(r, OVERLOADED_CAP_S))
+                        if r.status_code == 429 and await _error_code(r) == "busy":   # at its max_concurrency: nothing was started, breaker-neutral like a shed
+                            raise Unavailable("busy", _retry_after(r))
                         raise Unavailable(f"http_{r.status_code}", _retry_after(r) if r.status_code == 429 else 0.0)
                     if r.headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
                         raise Unavailable("encoding")
@@ -124,15 +126,15 @@ def _retry_after(r: httpx.Response, cap: float = RETRY_AFTER_CAP_S) -> float:
     return min(float(value), cap) if value.isascii() and value.isdigit() else 0.0
 
 
-async def _is_overloaded(r: httpx.Response) -> bool:
-    """Whether a 503's body says error = overloaded. Any other body, or none, is an ordinary outage. The body is never logged."""
+async def _error_code(r: httpx.Response) -> str | None:
+    """The error code of a 503 or 429 reply's JSON body; any other body, or none, has none and is an ordinary outage or refusal. The body is never logged."""
     data = bytearray()
     async for chunk in r.aiter_bytes():
         data += chunk
         if len(data) > ERROR_BODY:
-            return False
+            return None
     try:
         body = json.loads(data)
     except (ValueError, RecursionError):
-        return False
-    return isinstance(body, dict) and body.get("error") == "overloaded"
+        return None
+    return body.get("error") if isinstance(body, dict) else None

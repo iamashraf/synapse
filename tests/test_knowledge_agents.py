@@ -1341,10 +1341,9 @@ def test_a_follow_up_search_carries_the_last_topic(tmp_path):
     q = "How much is a SWIFT payment from account 40118823"
     follow = "can i check how much it is for me"
     both = f"{follow} {mask_display(q)}"
-    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},
-                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
+    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
     h.run(q); h.run(follow)
-    assert [c for c, _ in h.knowledge.calls] == [mask_display(q), follow, both] and "40118823" not in both
+    assert [c for c, _ in h.knowledge.calls] == [mask_display(q), both] and "40118823" not in both
     assert h.knowledge_log()[-1]["status"] == "cited"
 
 

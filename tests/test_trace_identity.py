@@ -158,6 +158,7 @@ def test_an_unreadable_identity_source_withholds_the_calls_caller_text(monkeypat
     (span,) = export(("llm_request", {"lk.pii.user_input": "this is Marta", "lk.participant_id": "caller-marta"}, [], "Marta failed"))
     assert span.attributes["lk.pii.user_input"] == WITHHELD
     assert span.attributes["lk.participant_id"] == WITHHELD
+    assert span.attributes["langfuse.session.id"] == CID  # the call keeps its session in Langfuse
     assert "Marta" not in dump([span])
 
 
@@ -180,6 +181,26 @@ def test_a_mask_that_raises_never_exports_the_raw_value(monkeypatch):
 def test_a_span_with_no_call_uses_every_calls_identity_and_the_patterns():
     note_call_identity(CID, KNOWN[:1])
     assert mask_text("Lindqvist, my name is Daniel Osei") == "[name], my name is [name]"
+
+
+def test_an_exported_span_with_no_call_uses_every_calls_identity():
+    note_call_identity(CID, KNOWN[:1])
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with p.get_tracer("t").start_as_current_span("x", attributes={"lk.pii.user_input": "Lindqvist called"}):
+        pass
+    assert inner.get_finished_spans()[0].attributes["lk.pii.user_input"] == "[name] called"
+
+
+@pytest.mark.parametrize("text", ["M. " * 30 + "q", "Lindqvist " + "M. " * 30 + "q", "my name is " + "a " * 2000, "1 " * 2000,
+                                  "Mr " * 500, "this is " + "Ab " * 1000, "born on " + "3rd of March " * 200, "+" + "4 " * 1000])
+def test_hostile_text_is_masked_in_linear_time(text):
+    import time
+    note_call_identity(CID, [("name", "Marta Lindqvist"), ("name", "J. Smith")] + KNOWN[1:])
+    start = time.perf_counter()
+    in_call(text)
+    assert time.perf_counter() - start < 0.2  # the export thread holds the GIL beside live audio
 
 
 def test_the_log_masker_masks_identity():

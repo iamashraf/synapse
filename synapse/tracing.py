@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -155,8 +156,9 @@ def note_call_vocab(call_id: str, vocab: Vocab | None) -> None:
 
 # call id -> the caller identity that call holds in this process (note_call_identity): names, phones, emails from its verified
 # record and its tools' results, and names its caller gave after a cue. Refreshed on each note; the least recent call goes past the cap.
-_CALL_IDENT: dict[str, _identity.Known] = {}
+_CALL_IDENT: "OrderedDict[str, _identity.Known]" = OrderedDict()
 CALL_IDENT_MAX = 256
+_ident_lock = threading.Lock()  # a note from the loop and a cue name learned on the export thread never lose each other
 # the call whose span MaskingExporter._copy is masking; unset (a log line, a span with no call): every call's identity applies
 _IDENT_CALL: ContextVar[str | None] = ContextVar("synapse_trace_ident_call", default=None)
 IDENTITY_FLAG = "SYNAPSE_TRACE_MASK_IDENTITY"
@@ -183,16 +185,18 @@ def note_call_identity(call_id: str, items) -> None:
     Never raises: if the items cannot be read (None: the source failed), the call is marked so its caller text is withheld from export."""
     if not call_id:
         return
-    try:
-        if items is None:
-            raise ValueError("identity source unreadable")
-        known = (_CALL_IDENT.pop(call_id, None) or _identity.Known()).add(list(items))
-    except Exception as e:
-        known = _identity.Known(broken=True)
-        warn_limited("trace identity note", e)
-    while len(_CALL_IDENT) >= CALL_IDENT_MAX:
-        _CALL_IDENT.pop(next(iter(_CALL_IDENT)), None)
-    _CALL_IDENT[call_id] = known
+    with _ident_lock:  # the old entry stays in place until the new one replaces it: no moment with no mask
+        try:
+            if items is None:
+                raise ValueError("identity source unreadable")
+            known = (_CALL_IDENT.get(call_id) or _identity.Known()).add(list(items))
+        except Exception as e:
+            known = _identity.Known(broken=True)
+            warn_limited("trace identity note", e)
+        _CALL_IDENT[call_id] = known
+        _CALL_IDENT.move_to_end(call_id)
+        while len(_CALL_IDENT) > CALL_IDENT_MAX:
+            _CALL_IDENT.popitem(last=False)
 
 
 def note_result_identity(call_id: str, result) -> None:
@@ -202,16 +206,15 @@ def note_result_identity(call_id: str, result) -> None:
     except Exception as e:
         warn_limited("trace identity fields", e)
         fields = None  # unreadable: the call's export withholds its caller text
-    if fields is None and call_id:
-        _CALL_IDENT[call_id] = _identity.Known(broken=True)
-    elif fields:
-        note_call_identity(call_id, fields)
+    if fields is None or fields:
+        note_call_identity(call_id, fields)  # None marks the call broken
 
 
 def _known() -> list[_identity.Known]:
     cid = _IDENT_CALL.get()
     if cid is None:  # a broken call withholds its own spans, not every line of the process
-        return [k for k in list(_CALL_IDENT.values()) if not k.broken]
+        with _ident_lock:
+            return [k for k in _CALL_IDENT.values() if not k.broken]
     return [k] if (k := _CALL_IDENT.get(cid)) is not None else []
 
 
@@ -642,6 +645,13 @@ def _is_measure(key: str, v) -> bool:
     return isinstance(v, bool | int | float) and (isinstance(v, bool) or math.isfinite(v)) and key in _MEASURE_KEYS
 
 
+# plain keys whose value is an id or a closed label, never caller text: kept even when the call's identity is unreadable, so a
+# broken call keeps its Langfuse session, type and model
+_ID_KEYS = frozenset({"langfuse.session.id", "gen_ai.conversation.id", "langfuse.observation.type", "langfuse.observation.completion_start_time",
+                      "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id", "gen_ai.operation.name", "gen_ai.system",
+                      "gen_ai.provider.name", "gen_ai.token.type", "gen_ai.output.type", "service.name"})
+
+
 def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     out = {}
     for k, v in (attrs or {}).items():
@@ -656,7 +666,7 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
         elif k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v):
             out[k] = WITHHELD
         else:
-            out[k] = known_only(v)
+            out[k] = v if k in _ID_KEYS else known_only(v)
     return out
 
 
@@ -752,7 +762,7 @@ class MaskingExporter(SpanExporter):
 
     def _copy(self, s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
-        token, ident = _VOCAB.set(_CALL_VOCAB.get(call_id)), _IDENT_CALL.set(call_id)
+        token, ident = _VOCAB.set(_CALL_VOCAB.get(call_id)), _IDENT_CALL.set(call_id or None)  # no call: every call's identity
         warn_identity_off(call_id)
         try:
             return self._masked_copy(s, call_id)

@@ -81,7 +81,8 @@ def _name_patterns(name: str) -> list[str]:
     tok = "|".join(re.escape(p) for p in sorted(set(parts), key=len, reverse=True))
     init = rf"(?-i:[{''.join(sorted({p[0].upper() for p in parts}))}])\.?"  # an initial is a capital: "a demo" is no "Ana Demo"
     either = rf"(?:{tok}|{init})"
-    out = [rf"{_B}(?:{either}{_PART_SEP})+(?:{tok}){_E}", rf"{_B}(?:{tok})(?:{_PART_SEP}{either})+{_E}"]  # two or more tokens
+    # two or more tokens; each step atomic and bounded, so "M. M. M. ..." cannot backtrack exponentially (the export thread holds the GIL)
+    out = [rf"{_B}(?>{either}{_PART_SEP}){{1,4}}(?:{tok}){_E}", rf"{_B}(?:{tok})(?>{_PART_SEP}{either}){{1,4}}{_E}"]
     for p in set(parts):
         if len(p) >= MIN_PART:
             out.append(_B + r"[\s.\-]{1,2}".join(map(re.escape, p)) + _E)  # spelled out: L-I-N-D-Q-V-I-S-T

@@ -96,7 +96,7 @@ def test_a_blocked_topic_late_in_the_sentence_refuses_all_of_it():
 def test_the_agent_cuts_a_clause_only_when_the_reply_is_heard(monkeypatch, audio, enabled, spoken):
     session = SimpleNamespace(output=SimpleNamespace(audio=audio, audio_enabled=enabled), userdata=None)
     monkeypatch.setattr(SynapseAgent, "session", property(lambda self: session))
-    made = SynapseAgent.make_checks(SimpleNamespace(session=session, label="front_door", granted=lambda: ()))
+    made = SynapseAgent.make_checks(SimpleNamespace(session=session, label="front_door", has_data_tool=lambda: False))
     assert next(c for c in made if isinstance(c, FirstClause)).open() is spoken
 
 

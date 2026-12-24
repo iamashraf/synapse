@@ -50,11 +50,11 @@ describe('knowledge providers, an OKF v2 entry', () => {
     expect(uploadCalls[1]).toHaveProperty('format', 'okf_v2');
   });
 
-  it('says plainly that OKF v2 changes nothing in the document yet', async () => {
+  it('says exactly what OKF v2 means: the navigation path, not a change to what is stored', async () => {
     fixtureControl.providers = 'okf';
     mountList();
     await screen.findByRole('group', { name: 'Ingest format' });
-    expect(screen.getByText(/changes nothing in the document/)).toBeTruthy();
+    expect(screen.getByText('OKF v2 marks the knowledge source as served over the OKF v2 navigation path. It does not change what is stored.')).toBeTruthy();
   });
 
   it('when OKF v2 goes away while chosen, the form says so and goes back to Standard', async () => {

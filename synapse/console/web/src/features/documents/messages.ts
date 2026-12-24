@@ -28,7 +28,7 @@ export const messages = {
     steps: ['Reading the file', 'Uploading', 'Stored as a draft'],
     format: 'Ingest format',
     formats: { plain: 'Standard', okf_v2: 'OKF v2' },
-    formatHint: 'OKF v2 only confirms that a provider supports OKF navigation now. It changes nothing in the document yet: it is stored and sent like any other.',
+    formatHint: 'OKF v2 marks the knowledge source as served over the OKF v2 navigation path. It does not change what is stored.',
     formatGone: 'OKF v2 is no longer offered, so the format is back to Standard.',
     pickFirst: 'Choose a file first.',
     doneTitle: 'Uploaded as a draft.',

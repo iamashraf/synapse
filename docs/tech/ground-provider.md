@@ -268,13 +268,21 @@ Synapse does not search these files. A provider that takes documents holds them,
 
 ### Providers view and the OKF v2 option
 
-The Documents page ends with a read-only Knowledge providers table, from `GET /documents/_providers` (console only, the documents bearer).
+The Documents page ends with a read-only Knowledge providers table. It reads `GET /documents/_providers` on the knowledge service.
 
-- Each entry the service built shows its `ground_path`, `store`, health and each `requires` flag.
-- A flag reads met or not met from the provider's last capabilities fetch. When that fetch failed it reads unknown, never met. Health is then Not reachable.
-- The view fetches capabilities again where they are over 5 s old (10 s while none have loaded), once for all callers. It shows no URL, token, peer or raw capabilities.
+| Item | Value |
+|---|---|
+| Knowledge route | `GET /documents/_providers`. Console identity only, with the documents bearer (`KNOWLEDGE_WRITE_TOKEN_FILE`) |
+| Console route | `GET /api/documents/_providers`, permission `document.read`. Masked; an unknown key is dropped, a bad value is one fixed 503 |
+| `providers[]` | `name`, `ground_path`, `store`, `requires[]` (`flag`, `state`), `health`, `breaker` for each entry the service built |
+| `requires[].state` | `met` or `unmet` from the last capabilities fetch. `unknown` when that fetch failed: never `met` |
+| `health` | `ok`, `unusable` (loaded, but a required flag, the contract or provenance rules it out) or `unreachable` (the last fetch failed) |
+| `ingest_formats` | `["okf_v2"]` when the upload gate below would pass, else `[]` |
+| Refresh | A fetch older than 5 s is made again, once for all callers, and runs on if the caller leaves. While none has loaded, a retry waits 10 s, the search path's own pace |
 
-The upload form offers the ingest format OKF v2 only when an entry that requires `okf_nav` is usable on live capabilities. Names and contract numbers play no part. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. An upload with `format = "okf_v2"` is refused (`okf unavailable`) unless a fetch from the last 5 s confirms the option. The upload fetches again where due. The option only confirms OKF navigation support. It changes nothing in the document yet: it is stored and sent like any other. OKF upload checks come in phase 4.
+No URL, token, peer, secret path or raw capabilities leave the service.
+
+**The OKF v2 upload gate.** The upload form offers OKF v2 only when an entry that requires `okf_nav` is usable on capabilities fetched in the last 5 s. Names and contract numbers play no part. The upload fetches again where due. Otherwise `format = "okf_v2"` is refused with 422 `okf unavailable`. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. The option marks the knowledge source as served over the OKF v2 navigation path. It does not change what is stored. OKF upload checks come in phase 4.
 
 ## Document sync
 

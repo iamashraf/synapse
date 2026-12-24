@@ -51,13 +51,15 @@ GOODBYE = "Thanks for calling Synapse. Goodbye."
 # Waiting lines: never promise an outcome, no number words (they would be masked in the transcript).
 FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
 FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")
-FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
+ACK_WAIT = "Let me check."  # the one line a knowledge search gets (pace.knowledge_ack); no claim, no figure
+FILLERS = frozenset((*FILLER, *FILLER_FIRST, ACK_WAIT))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace
 FILLER_INTERVAL = 3.4
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
-KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
+KNOWLEDGE_DOWN = "I can't reach that information right now."   # not transient (breaker open, unavailable): no "try again"
+KNOWLEDGE_SLOW = "That is taking longer than I expected."   # transient (deadline, timeout, busy): the person offer follows
 PAST_DOWN = "Sorry, I couldn't retrieve that earlier information right now. Please try again in a moment."
 PAST_NONE = "Sorry, I have no record from that period."   # no edition reaches back that far: said plainly, never as an outage; the service's note of where the record starts may follow
 TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."
@@ -323,6 +325,16 @@ def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
 
+def ack_source(deps, delay: float = 0.0):
+    """The callable for a knowledge search: ACK_WAIT at step 0, nothing after, so a turn hears it once."""
+    def source(step: int) -> str | None:
+        if step:
+            return None
+        emit_span("filler", {"synapse.filler.line": "ack", "synapse.filler.step": 0, "synapse.filler.delay_s": delay}, getattr(deps, "call_id", ""))
+        return ACK_WAIT
+    return source
+
+
 def filler_offset(call_id: str) -> int:
     """Where the call's first-filler rotation starts, from its id alone, so a replacement worker starts at the same line.
     sha256 byte 1, not byte 0: call_voice uses byte 0. No id: 0."""
@@ -353,8 +365,8 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             CHANGE_DONE, CHANGE_NOT_CONFIRMED, CHANGE_FAILED, CHANGE_ASK_AGAIN, CHANGE_UNKNOWN, FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, LOOP_STUCK, LOOP_END, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, MODEL_FAULT, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
-            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, PAST_DOWN, PAST_NONE, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE, UNCLEAR_LINE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, NO_COLLEAGUE, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
+            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, KNOWLEDGE_SLOW, PAST_DOWN, PAST_NONE, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE, UNCLEAR_LINE,
+            ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, NO_COLLEAGUE, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, ACK_WAIT, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so `deps.lines.X` gives the voice or chat wording.

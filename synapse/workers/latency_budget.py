@@ -37,8 +37,9 @@ CODE: dict[str, tuple[object, str]] = {
     "aec_warmup": (0.5, "the library default is 3.0; barge-in works sooner after the agent starts speaking"),
     # fillers
     "filler_delay": (0.6, "idle time before a tool's waiting line; a healthy bank call answers sooner"),
+    "ack_delay": (0.8, "idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=0 restores the filler"),
     "filler_interval": (3.4, "the second waiting line, after the first has played"),
-    "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long"),
+    "filler_worth_s": (1.5, "only with SPEECH_KNOWLEDGE_ACK=0: a waiting line before a reply this slow; the line is 1.8 s long"),
     # knowledge
     "knowledge_placement": ("prefetch", "the search starts on the final transcript and the hook waits for it: the model's first request has the passages"),
     "knowledge_timeout": (6.5, "a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does"),
@@ -66,6 +67,7 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "SPEECH_ENDPOINT_MAX": ("2.5", "as endpoint_max"),
     "SPEECH_DIGIT_PACE": ("0", "as digit_pace"),
     "SPEECH_FILLER_DELAY": ("0.6", "as filler_delay"),
+    "SPEECH_ACK_DELAY": ("0.8", "as ack_delay"),
     "SPEECH_STREAM_TTS": ("", "off: Kokoro returns one batch per sentence, so streaming gains nothing"),
     "SPEECH_MIN_SENTENCE_LEN": ("", "the library's sentence splitter default"),
     "SPEECH_FIRST_CHUNK_CHARS": ("40", "TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off"),
@@ -113,7 +115,7 @@ def current() -> dict[str, object]:
         "speech_conn_timeout": agent.SPEECH_CONN.timeout, "speech_max_retry": agent.SPEECH_CONN.max_retry,
         "min_clause_chars": output.MIN_CLAUSE_CHARS, "clause_lookahead": output.CLAUSE_LOOKAHEAD, "max_hold_chars": output.MAX_HOLD_CHARS,
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,
-        "filler_delay": s.filler_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
+        "filler_delay": s.filler_delay, "ack_delay": s.ack_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
         "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge_client.TIMEOUT,
         "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge_search.PREFETCH_BUDGET,
         "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,

@@ -33,6 +33,7 @@ from synapse.workers.common import audit_rows, call_vocab
 from synapse.workers.knowledge_client import (
     NOT_IN_CONTEXT,
     TIMEOUT,
+    TRANSIENT_REASONS,
     KnowledgeClient,
     KnowledgeUnavailable,
     NoPastEdition,
@@ -59,7 +60,10 @@ def down_line(e: Exception) -> str:
     """The fixed line for a search that gave no answer: no edition reaches back to the period (a plain answer), the past could not be read, or the service is down."""
     if isinstance(e, NoPastEdition):
         return f"{lines.PAST_NONE} {e.note}".strip()
-    return lines.PAST_DOWN if isinstance(e, PastUnavailable) else lines.KNOWLEDGE_DOWN
+    if isinstance(e, PastUnavailable):
+        return lines.PAST_DOWN
+    transient = isinstance(e, TimeoutError) or getattr(e, "reason", "") in TRANSIENT_REASONS   # our own budget ran out, or the service said so
+    return lines.KNOWLEDGE_SLOW if transient else lines.KNOWLEDGE_DOWN
 
 
 class Searching:
@@ -82,7 +86,7 @@ class Searching:
         if deps.knowledge is None:
             return UNAVAILABLE
         began = early[1] if early else asyncio.get_running_loop().time()
-        filler = asyncio.create_task(self._filler_after_delay()) if filler else None
+        filler = asyncio.create_task(self._filler_after_delay(began)) if filler else None
         if filler:
             filler.add_done_callback(task_failed("knowledge filler"))
         ended = None
@@ -254,7 +258,7 @@ class Searching:
         self._searches += 1
         body = None
         try:
-            async with self.checking(context, self._filler):
+            async with self.checking(context, self._filler, self._wait_s()):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
                 self._mark("search_sent")

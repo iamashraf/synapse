@@ -16,9 +16,10 @@ _NUM = {
     "digit_max": ("SPEECH_DIGIT_MAX", 2.0, 6.0),
     "digit_window": ("SPEECH_DIGIT_WINDOW", 5.0, 60.0),
     "filler_delay": ("SPEECH_FILLER_DELAY", 0.3, 3.0),
+    "ack_delay": ("SPEECH_ACK_DELAY", 0.3, 3.0),
     "away_timeout": ("SPEECH_AWAY_TIMEOUT", 5.0, 120.0),
 }
-_FLAGS = {"digit_pace": "SPEECH_DIGIT_PACE", "filler_variants": "SPEECH_FILLER_VARIANTS"}
+_FLAGS = {"digit_pace": "SPEECH_DIGIT_PACE", "filler_variants": "SPEECH_FILLER_VARIANTS", "knowledge_ack": "SPEECH_KNOWLEDGE_ACK"}
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class Settings:
     digit_window: float = 20.0
     filler_variants: bool = True
     filler_delay: float = 0.6
+    knowledge_ack: bool = True  # a knowledge search gets one short ack at ack_delay; 0 restores the rotating filler at filler_delay
+    ack_delay: float = 0.8
     away_timeout: float = 15.0
 
 

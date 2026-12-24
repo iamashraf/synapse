@@ -270,7 +270,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
                 return JSONResponse({"detail": NO_EDITION_DETAIL, "note": e.note}, status_code=404)
             if ask.as_of or ask.include_superseded:   # the past could not be read: said so, never "there is no such edition"
                 return JSONResponse({"detail": "past edition could not be retrieved"}, status_code=503)
-            return JSONResponse({"detail": "search unavailable"}, status_code=503)
+            return JSONResponse({"detail": "search unavailable", "reason": e.reason} if isinstance(e, Unavailable) else {"detail": "search unavailable"}, status_code=503)   # the fixed code lets the worker word a transient cause apart
         return await run_in_threadpool(answer_body, body, started, scope, cfg, served, route)   # trimming tokenizes the evidence
 
     def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served, route: str):

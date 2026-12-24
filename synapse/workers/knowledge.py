@@ -146,7 +146,8 @@ class Grounding(Searching, Recording, Offering):
     def _filler(self, _step: int = 0) -> str | None:
         """The turn's next filler line (with_filler's step is ignored), so the lookup and the tool never both say the first."""
         s = pace.settings()
-        line = lines.filler_source(self.session.userdata, s.filler_variants, s.filler_delay)(self._fillers)
+        source = lines.ack_source(self.session.userdata, s.ack_delay) if s.knowledge_ack else lines.filler_source(self.session.userdata, s.filler_variants, s.filler_delay)
+        line = source(self._fillers)
         self._fillers += line is not None
         return line
 
@@ -154,8 +155,15 @@ class Grounding(Searching, Recording, Offering):
         if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):
             self.session.say(line)
 
-    async def _filler_after_delay(self) -> None:
-        await asyncio.sleep(pace.settings().filler_delay)
+    def _wait_s(self) -> float:
+        """Idle seconds after a search starts before the caller hears the ack (or the legacy filler)."""
+        s = pace.settings()
+        return s.ack_delay if s.knowledge_ack else s.filler_delay
+
+    async def _filler_after_delay(self, began: float | None = None) -> None:
+        """`began`: loop time the search started, so an early one is not waited for twice."""
+        elapsed = 0.0 if began is None else asyncio.get_running_loop().time() - began
+        await asyncio.sleep(max(0.0, self._wait_s() - elapsed))
         self._say_filler()
 
     def _say_fixed(self, result: str) -> str:
@@ -202,7 +210,7 @@ class Grounding(Searching, Recording, Offering):
             self.session.say(lines.ADVICE_DISCLOSURE)
         if PLACEMENT != "prefetch":
             return
-        result = await self._look_up(new_message.id, {raw, new_message.text_content or ""}, raw)
+        result = await self._look_up(new_message.id, {raw, new_message.text_content or ""}, raw, filler=not advice)  # the disclosure is speech released
         if result in (NOT_IN_CONTEXT, UNAVAILABLE) and not self._model_decides(result):
             line = self._say_fixed(result)
             self._speech = self.session.say(line)
@@ -210,7 +218,7 @@ class Grounding(Searching, Recording, Offering):
             raise StopResponse()
         if isinstance(result, Formatted):
             # before the reply is scheduled (a line said later plays after the answer), and only for a model that has been slow
-            if not (self._fillers or advice) and (self._reply_wait or 0.0) >= FILLER_WORTH_S:
+            if not (self._fillers or advice or pace.settings().knowledge_ack) and (self._reply_wait or 0.0) >= FILLER_WORTH_S:
                 self._say_filler()
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
 

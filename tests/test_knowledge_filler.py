@@ -22,6 +22,7 @@ SPOKEN = "A SWIFT payment costs £15."
 @pytest.fixture(autouse=True)
 def _delay(monkeypatch):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
+    monkeypatch.setenv("SPEECH_KNOWLEDGE_ACK", "0")  # these test the legacy rotation; test_knowledge_ack.py the default
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
 
 
@@ -124,7 +125,7 @@ def test_a_prefetch_past_its_budget_says_the_fixed_down_line(tmp_path, monkeypat
     monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.2)
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.8), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
-    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_DOWN + " " + lines.HUMAN_OFFER and h.llm.requests == []
+    assert h.assistant_texts()[-1] == lines.KNOWLEDGE_SLOW + " " + lines.HUMAN_OFFER and h.llm.requests == []   # our own budget ran out: transient
 
 
 class PastRefusedKnowledge(FakeKnowledge):

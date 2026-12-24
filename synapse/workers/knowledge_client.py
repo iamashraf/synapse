@@ -29,8 +29,14 @@ NO_EDITION_DETAIL = "no edition in that period"   # the service's 404 for a peri
 NOTE_SHAPE = re.compile(r"The earliest edition on file is in force from \d{4}-\d{2}-\d{2}\.")   # the only note the service sends: built from a date, so it is safe to say
 
 
+TRANSIENT_REASONS = frozenset({"deadline", "timeout", "no_time", "busy", "overloaded"})   # a later ask may work; any other cause (breaker open, no capabilities, an error) says nothing of the next one
+REASON_SHAPE = re.compile(r"[a-z_]{1,30}")   # the service's fixed code: nothing else is read from a 503 body
+
+
 class KnowledgeUnavailable(Exception):
-    pass
+    def __init__(self, message: str = "", reason: str = ""):
+        super().__init__(message)
+        self.reason = reason   # a fixed code, or empty when the cause is not known
 
 
 class PastUnavailable(KnowledgeUnavailable):
@@ -105,7 +111,7 @@ class KnowledgeClient:
                 break
             except httpx.TransportError as e:
                 if attempt or not isinstance(e, httpx.ConnectError):
-                    raise KnowledgeUnavailable("transport error") from None
+                    raise KnowledgeUnavailable("transport error", "timeout" if isinstance(e, httpx.TimeoutException) else "") from None
                 await asyncio.sleep(RETRY_AFTER)
         if r.status_code == 422:
             raise ValueError("the knowledge service refused the request")
@@ -116,7 +122,8 @@ class KnowledgeClient:
             if r.status_code == 404 and refusal.get("detail") == NO_EDITION_DETAIL:
                 note = refusal.get("note")
                 raise NoPastEdition(note if isinstance(note, str) and NOTE_SHAPE.fullmatch(note) else "")
-            raise KnowledgeUnavailable(f"status {r.status_code}")
+            reason = refusal.get("reason")
+            raise KnowledgeUnavailable(f"status {r.status_code}", reason if isinstance(reason, str) and REASON_SHAPE.fullmatch(reason) else "")
         try:
             data = r.json()
             if data["status"] not in ("ok", NOT_IN_CONTEXT):

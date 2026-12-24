@@ -8,6 +8,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -31,8 +32,8 @@ from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
-from synapse.tracing import (AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, note_call_vocab, note_result_identity,
-                             use_free_models, use_moments)
+from synapse.tracing import (AGENT_HEADER, IDENTITY_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, note_call_vocab,
+                             note_identity_header, note_result_identity, use_free_models, use_moments)
 from synapse.workers import lines
 from synapse.workers.turn_trace import TurnTrace
 from synapse.knowledge.settings import sampling_offered
@@ -405,6 +406,15 @@ def _relayed(transport):
     return BankRelay(transport or httpx.AsyncHTTPTransport(), url)
 
 
+def _export_identity(call_id: str):
+    """call-state's verified identity of the call, for this process's trace export only: read off the response header, never
+    into the body the worker uses. Never raises and never waits."""
+    async def hook(response: httpx.Response) -> None:
+        with suppress(Exception):
+            note_identity_header(call_id, response.headers.get(IDENTITY_HEADER))
+    return hook
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
@@ -427,7 +437,8 @@ class CallStateClient:
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, _timer_start, _spend(evidence)], "response": [_timer(evidence), _fence(self)]},
+            event_hooks={"request": [_trace_headers, _timer_start, _spend(evidence)],
+                         "response": [_timer(evidence), _fence(self), _export_identity(call_id)]},
             transport=_relayed(transport or async_transport(base_url)),
             timeout=5.0,
         )

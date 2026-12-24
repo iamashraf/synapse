@@ -166,6 +166,11 @@ _EVICTED_KNOWN = _identity.Known(broken=True)
 # the text being masked is the caller's (a transcript key, or a message whose role is user): only there may a cue teach a name
 _CALLER_TEXT: ContextVar[bool] = ContextVar("synapse_trace_caller_text", default=False)
 CALLER_KEYS = frozenset({"lk.pii.user_input", "lk.pii.user_transcript", "lk.pii.input_text"})
+# call-state's verified identity of a call, on the responses to the worker's own call-state requests (base64 JSON). The worker's
+# export map alone reads it: never the record, the prompt or the chat context
+IDENTITY_HEADER = "X-Synapse-Export-Identity"
+END_GRACE_S = 30.0  # an ended call's identity stays this long, for its spans still in the export queue; then they are withheld
+_ENDING: dict[str, float] = {}
 # the call whose span MaskingExporter._copy is masking; unset (a log line, a span with no call): every call's identity applies
 _IDENT_CALL: ContextVar[str | None] = ContextVar("synapse_trace_ident_call", default=None)
 IDENTITY_FLAG = "SYNAPSE_TRACE_MASK_IDENTITY"
@@ -193,6 +198,7 @@ def note_call_identity(call_id: str, items, learned: bool = False) -> None:
     if not call_id:
         return
     with _ident_lock:  # the old entry stays in place until the new one replaces it: no moment with no mask
+        _purge_ended()
         old = _CALL_IDENT.get(call_id) or (_EVICTED_KNOWN if call_id in _EVICTED else _identity.Known())
         try:
             if items is None:
@@ -207,6 +213,50 @@ def note_call_identity(call_id: str, items, learned: bool = False) -> None:
             _EVICTED[_CALL_IDENT.popitem(last=False)[0]] = None
         while len(_EVICTED) > EVICTED_MAX:
             _EVICTED.popitem(last=False)
+
+
+def _purge_ended() -> None:
+    """Under _ident_lock: an ended call past its grace leaves the map for the evicted set, so its late spans are withheld."""
+    now = time.monotonic()
+    for cid in [c for c, at in _ENDING.items() if at <= now]:
+        del _ENDING[cid]
+        if _CALL_IDENT.pop(cid, None) is not None:
+            _EVICTED[cid] = None
+
+
+def forget_call_identity(call_id: str) -> None:
+    """The call ended: its identity goes after END_GRACE_S."""
+    with _ident_lock:
+        _ENDING[call_id] = time.monotonic() + END_GRACE_S
+        _purge_ended()
+
+
+def identity_header(call_id: str) -> str | None:
+    """The call's identity as IDENTITY_HEADER's value, None when there is none. Never raises: a failure sends nothing."""
+    try:
+        k = _CALL_IDENT.get(call_id)
+        if k is None or not (k.items or k.broken):
+            return None
+        return base64.b64encode(json.dumps({"items": sorted(k.items), "broken": k.broken}).encode()).decode()
+    except Exception as e:
+        warn_limited("trace identity header", e)
+        return None
+
+
+def note_identity_header(call_id: str, value: str | None) -> None:
+    """The worker's side of IDENTITY_HEADER. A value that does not read marks the call broken, so its content is withheld."""
+    if not value or not call_id:
+        return
+    try:
+        doc = json.loads(base64.b64decode(value, validate=True))
+        items = [(k, v) for k, v in doc["items"] if isinstance(k, str) and isinstance(v, str)]
+        broken = doc.get("broken") is True
+    except Exception as e:
+        warn_limited("trace identity header", e)
+        items, broken = None, False
+    note_call_identity(call_id, items)
+    if broken:
+        note_call_identity(call_id, None)
 
 
 def note_result_identity(call_id: str, result) -> None:
@@ -226,6 +276,7 @@ def _known() -> list[_identity.Known]:
         with _ident_lock:
             return [k for k in _CALL_IDENT.values() if not k.broken]
     with _ident_lock:  # a call still exporting is the most recent: reads refresh, so the cap drops an idle call
+        _purge_ended()
         if (k := _CALL_IDENT.get(cid)) is not None:
             _CALL_IDENT.move_to_end(cid)
             return [k]

@@ -30,6 +30,7 @@ def clean(monkeypatch):
     monkeypatch.delenv(tracing.IDENTITY_FLAG, raising=False)
     tracing._CALL_IDENT.clear()
     tracing._EVICTED.clear()
+    tracing._ENDING.clear()
     tracing._ident_off_warned.clear()
     yield
     tracing._CALL_IDENT.clear()

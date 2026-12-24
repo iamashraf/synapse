@@ -110,8 +110,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 from synapse.entry_agent import FRONT_DOOR
 from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
 from synapse import otel
-from synapse.tracing import (AGENT_HEADER, CALL_AUTHED, adopt_live_roots, emit_span, make_provider, note_call_identity, root_handed_out, set_call,
-                             set_outcome, stored_root, trace_requests, use_moments)
+from synapse.tracing import (AGENT_HEADER, CALL_AUTHED, IDENTITY_HEADER, adopt_live_roots, emit_span, forget_call_identity, identity_header,
+                             make_provider, note_call_identity, root_handed_out, set_call, set_outcome, stored_root, trace_requests, use_moments)
 
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
@@ -3394,8 +3394,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 
     @app.get("/calls/{call_id}/record")
-    def record(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
-        """Read-only under the app lock while nothing is due (no transaction, no copy of the call); a change otherwise."""
+    def record(call_id: str, response: Response, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
+        """Read-only under the app lock while nothing is due (no transaction, no copy of the call); a change otherwise. The
+        verified identity rides a header for the worker's trace export only (tracing.IDENTITY_HEADER), never the body it reads."""
+        if (h := identity_header(call_id)) is not None:
+            response.headers[IDENTITY_HEADER] = h
         with bounded():
             call = get_call(call_id)
             if not record_writes(call, x_caller_sid):
@@ -4024,6 +4027,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if c["state"] == "ended":  # one end per call: the first reason stands and a later end changes nothing
                 return {"state": "ended"}
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
+            forget_call_identity(call["id"])
             c["record"].summary, c["record"].recall = "", []  # nothing reads them after the end: the stored row never keeps them
             c.pop("chat_expect", None)
             with raw_lock:

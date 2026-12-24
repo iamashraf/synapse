@@ -26,7 +26,7 @@ from synapse.providers.factory import make_livekit_llm, voice_prefix_sha
 from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
-from synapse.tracing import make_provider
+from synapse.tracing import forget_call_identity, make_provider
 from synapse.workers import defined_agent, fixed_audio, lines, pace
 from synapse.workers.away import watch_away
 from synapse.workers.base import FIRST_TOKEN_DEADLINE, HANDOFF_FIRST_TOKEN_DEADLINE, RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
@@ -364,7 +364,8 @@ async def entrypoint(ctx: JobContext):
         await expect_input(deps, "")
         await bounded("last lines", LINES_BUDGET, transcript.join)  # before the poster is cancelled below
         async with AsyncExitStack() as after:  # runs last-pushed first
-            after.push_async_callback(close_live)  # runs last: never ahead of the closed report
+            after.callback(forget_call_identity, call_id)  # after the flush below; spans still queued keep a grace
+            after.push_async_callback(close_live)  # runs last of the rest: never ahead of the closed report
             after.push_async_callback(flush_job, ctx)
             after.callback(end_agent_span)  # before the flush: on_exit may not run when the session closes
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)

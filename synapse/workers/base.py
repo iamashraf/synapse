@@ -519,7 +519,7 @@ class SynapseAgent(Agent):
         first = FirstClause(lambda: (o := self.session.output).audio is not None and o.audio_enabled)
         # an agent with a data tool speaks figures from its results; every other agent says nothing of the product
         bare = [] if g or self.has_data_tool() else [NoProductClaims()]
-        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), *bare, first]
+        return [due, MaskCheck(g.published_numbers if g else None, vocab=lambda: call_vocab(self.session.userdata)), *([TeamNames(titles)] if titles else ()), *bare, first]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle

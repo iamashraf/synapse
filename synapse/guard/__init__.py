@@ -125,11 +125,34 @@ _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]
                             r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
                             r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
 _SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud
+# A bare 4 to 7 digit run (a longer one is a number, a prefixed one such as ORD-4821 an identifier the policy lets through, a figure with a sign, point, colon or slash a figure).
+_BARE_RUN = re.compile(r"(?<![\w£$€.,:/+%-])\d{1,7}(?![\w:/%-]|[.,]\d)")
+_SENTENCE = re.compile(r"[^\n]*?(?:[.!?]+(?=\s|$)|$)")
+_ENDING = re.compile(r"(?i)\b(?:ending|ends|last)(?:\s+in)?\W{0,3}$")  # "card ending 4821": the last four a caller is told
+_FILLER = re.compile(r"(?i)\W{1,3}(?:(?:is|was|are)\W{1,3})?")
 _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
 _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
 
 
-def mask_speech(text: str) -> str:
+def _hold_ids(text: str, v: _vocab.Vocab) -> str:
+    """A bare digit run of the policy's minimum or more, in a sentence that names a cue, and any 4 to 7 digit run right after an id word
+    ("policy number 4821"), is dropped as a PIN is. "ending 4821", a year or amount that no id word names, and a prefixed id stay."""
+    def sentence(m):
+        s = m.group()
+        cued = names_cue(s, v)
+
+        def drop(r):
+            before = s[:r.start()]
+            if _ENDING.search(before):
+                return r.group()
+            ids = list(v.id_word.finditer(before[-40:]))
+            named = bool(ids) and _FILLER.fullmatch(before[-40:][ids[-1].end():]) is not None
+            return "" if (cued and len(r.group()) >= v.min_digits) or (named and len(r.group()) >= 4) else r.group()
+        return _BARE_RUN.sub(drop, s)
+    return _SENTENCE.sub(sentence, text)
+
+
+def mask_speech(text: str, vocab: _vocab.Vocab | None = None) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
     a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
@@ -138,7 +161,7 @@ def mask_speech(text: str) -> str:
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = _SPOKEN_NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
-    text = patterns.INTERNAL_ID.sub("", text)
+    text = patterns.INTERNAL_ID.sub("", _hold_ids(text, vocab or _vocab.DEFAULT))
     return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))
 
 

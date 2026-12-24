@@ -8,6 +8,7 @@ from typing import Protocol
 from livekit.agents import FlushSentinel, llm
 from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
+from synapse.guard.vocab import Vocab
 from synapse.knowledge.answers import has_number, product_claim
 from synapse.workers import lines
 from synapse.workers.fixed_audio import clause_cut
@@ -105,12 +106,15 @@ class FirstClause:
 
 
 class MaskCheck:
-    def __init__(self, keep: Callable[[], Iterable[str]] | None = None, report: Callable[[str], None] | None = None) -> None:
+    def __init__(self, keep: Callable[[], Iterable[str]] | None = None, report: Callable[[str], None] | None = None,
+                 vocab: Callable[[], Vocab | None] | None = None) -> None:
+        self._vocab = vocab  # the call's sensitivity policy words, read at check time (None: the default)
         self._keep = keep  # the reply's published numbers (guard.public_numbers), read at check time: a search adds passages
         self.report = report  # a guarded agent's audit hook: the speech mask is the first to act on a value, so it reports like the extra mask
 
     def push(self, sentence: str) -> list[str]:
-        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)
+        v = self._vocab() if self._vocab else None
+        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), lambda t: mask_speech(t, v))
         if self.report and out != sentence:  # that a mask fired, never what it hid
             self.report("reply_masked")
             self.report = None

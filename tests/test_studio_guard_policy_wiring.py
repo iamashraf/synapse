@@ -153,8 +153,9 @@ def record(tmp_path, monkeypatch):
     w.env.store.close()
 
 
-def test_worker_masks_the_guardrail_extras_and_caps_sentences(record):
+def test_worker_masks_the_guardrail_extras_and_caps_sentences(record, monkeypatch):
     from synapse.workers.defined_agent import DefinedAgent, build
+    monkeypatch.setattr(DefinedAgent, "session", property(lambda s: SimpleNamespace(userdata=SimpleNamespace())))  # the speech mask reads the call's policy
     agent = DefinedAgent(build(AGENT, record))
     assert agent.screen_level == "strict"
     checks = agent.make_checks()

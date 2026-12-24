@@ -187,6 +187,18 @@ def test_requests_in_flight_never_exceed_max_concurrency(fake, limits, peak):
     assert all(r[0].status == "ok" for r in run(both())) and seen["peak"] == peak
 
 
+def test_the_slots_are_one_until_the_capabilities_load_and_then_follow_the_limit(fake):
+    fake.caps = Reply(payload=CAPS | {"limits": CAPS["limits"] | {"max_concurrency": 3}})
+    p = provider(fake)
+
+    async def sizes():
+        before = p._semaphore()
+        await p.refresh_caps()
+        return before, p._semaphore(), p._semaphore()
+    before, after, again = run(sizes())
+    assert before._value == 1 and after._value == 3 and after is again and before is not after
+
+
 def test_the_wait_for_a_slot_counts_against_the_deadline(fake):
     fake.reply = Reply(delay=0.4)
     p = provider(fake)

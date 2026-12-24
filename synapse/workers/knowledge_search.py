@@ -136,7 +136,7 @@ class Searching:
             try:
                 bodies.append(body := await client.search(query, tags=self.tags, past=past))
             except Exception as e:
-                if i == len(queries) - 1:
+                if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
                     raise
                 log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(e).__name__)   # the plain search is still asked
                 continue

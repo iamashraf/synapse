@@ -154,7 +154,7 @@ class RemoteProvider:
             return await self._ask(ask, deadline_s, prefix)
 
     def _semaphore(self) -> asyncio.Semaphore:
-        """Sized from limits.max_concurrency (an int of 1 or more, else 1). One per running loop; a changed limit starts a new one, so requests already in flight finish under the old."""
+        """Sized from limits.max_concurrency (an int of 1 or more, else 1: a provider whose limits are unknown, or not loaded yet, is held to one request at a time, by design; search() loads them first). One per running loop; a changed limit starts a new one, so requests already in flight finish under the old."""
         limits = (self.caps or {}).get("limits")
         n = limits.get("max_concurrency") if isinstance(limits, dict) else None
         n, loop = n if type(n) is int and n >= 1 else 1, asyncio.get_running_loop()

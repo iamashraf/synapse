@@ -79,6 +79,18 @@ def test_a_failed_topic_search_falls_to_the_plain_one(tmp_path):
     assert result.shown and fake.sent == [BOTH, Q]
 
 
+def test_a_none_from_the_topic_search_survives_a_failed_plain_search(tmp_path):
+    fake = Gated(503, NOT_IN_CONTEXT)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.NOT_IN_CONTEXT and fake.sent == [BOTH, Q]
+
+
+def test_both_searches_failing_still_raises(tmp_path):
+    fake = Gated(503, 503)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.UNAVAILABLE
+
+
 def test_the_searches_never_overlap(tmp_path):
     fake = Gated(_low(NOT_IN_CONTEXT, 0.2), _low(NOT_IN_CONTEXT, 0.2))
     inflight, peak = [0], [0]

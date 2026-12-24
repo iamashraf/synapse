@@ -3,6 +3,7 @@ from collections.abc import Sequence
 
 from synapse.guard import mask_display, mask_keeping, mask_keeping_numbers, mask_output, redact_keypad, redact_secrets
 from synapse.guard.masks import mask_all
+from synapse.guard.vocab import Vocab
 from synapse.knowledge.escalation import is_iso_date
 from synapse.studio import catalogue
 
@@ -14,17 +15,17 @@ def kept_numbers(line: dict) -> list[str]:
     return (line.get("grounding") or {}).get("public") or []
 
 
-def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None, keep: Sequence[str] = ()) -> str:
+def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None, keep: Sequence[str] = (), vocab: Vocab | None = None) -> str:
     """Secrets first (a token with digits must not be half-masked), then the house redactor as the stored call summary
     uses it: any 4+ digit run in digits, number words, doubles or mixed (a PIN, a card's last four) becomes
     [number withheld], then long card numbers are starred. Text that is not final masks every digit and number-word run of any length: a PIN heard in pieces
     ("482", then "4821") must never show a prefix, and it is only ever replaced by a longer or final text. It also masks a year, an amount or an ISO date: failing
-    safe costs a masked date, a missed factor costs a leaked one. Idempotent."""
+    safe costs a masked date, a missed factor costs a leaked one. `vocab`: the call's policy words (studiopin.call_vocab). Idempotent."""
     for s in secrets:
         if s:
             text = text.replace(s, "[removed]")
     if final:
-        return mask_keeping_numbers(text, keep, lambda t: mask_display(t, call_id))  # the house masker, also for what the console shows
+        return mask_keeping_numbers(text, keep, lambda t: mask_display(t, call_id, vocab=vocab))  # the house masker, also for what the console shows
     return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1))  # still being spoken: every run, like mask_display but from one digit
 
 
@@ -35,7 +36,7 @@ def mask_grounding(g: dict, secrets: Sequence[str] = ()) -> dict:
 
 
 def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None,
-             grounding: dict | None = None, timings: dict | None = None, seg: str | None = None, truncated: bool = False) -> dict | None:
+             grounding: dict | None = None, timings: dict | None = None, seg: str | None = None, truncated: bool = False, vocab: Vocab | None = None) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes.
     `timings` (seconds only, checked by the route) is kept on a final agent line: the turn that line answered.
     `seg` names the live segment the line ends (its partials share it); `truncated`: the caller cut the line off."""
@@ -46,7 +47,7 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     if lines and seq <= lines[-1]["seq"]:
         return None
     keep = kept_numbers({"grounding": grounding}) if who == "agent" else []
-    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final, call_id, keep)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
+    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final, call_id, keep, vocab)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
     if grounding and who == "agent":  # only an agent line is grounded
         line["grounding"] = mask_grounding(grounding, secrets)
     if timings and who == "agent" and final:
@@ -63,7 +64,7 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     return line
 
 
-def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Sequence[str] = (), call_id: str | None = None) -> str:
+def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Sequence[str] = (), call_id: str | None = None, vocab: Vocab | None = None) -> str:
     """Replace a non-final line's text with the masked, cut whole string. Returns "missing", "final" (already final),
     "ignored" (masked text shorter than the stored one and not final) or "updated"."""
     line = next((l for l in lines if l["seq"] == seq), None)
@@ -71,7 +72,7 @@ def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Se
         return "missing"
     if line.get("final", True):
         return "final"
-    new = mask(text, secrets, final, call_id)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
+    new = mask(text, secrets, final, call_id, vocab=vocab)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
     if len(new) < len(line["text"]) and not final:
         return "ignored"
     line["text"], line["final"] = new, final

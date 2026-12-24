@@ -5,11 +5,14 @@ agent is copied out of the verified bundle into a plain record: its definition, 
 the composer makes from them, the call-state actions its grants allow and the tier each needs. The record is pinned on the
 call with the flow, so a later bundle never changes a call in progress. Call-state's policy reads only this record for a
 studio agent (AgentView); the worker rebuilds the prompt and must get the same sha256 or it refuses the agent."""
+import logging
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 
 from synapse import tiers
 from synapse.guard.sensitivity_baseline import SENSITIVITY_BASELINE_SHA
+from synapse.guard.vocab import Vocab, compile_vocab
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import sha256_of
@@ -17,8 +20,27 @@ from synapse.studio.blocks.tool import impl_of
 from synapse.studio.compose import compose_studio
 
 
+log = logging.getLogger(__name__)
+
+
 class PinError(Exception):
     pass
+
+
+def call_vocab(call: Mapping) -> Vocab | None:
+    """The words of the caller-data policy pinned on the call (its active agent's pin first; one bundle pins them all), for the
+    masks call-state applies to the call's own text. None: the code default, also for a pinned policy that does not compile
+    (logged): never less than the default."""
+    pins = ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+    active = getattr(call.get("record"), "active", None)
+    policy = next((p for n in sorted(pins, key=lambda n: n != active) if (p := (pins[n].get("sensitivity") or {}).get("policy"))), None)
+    if policy is None:
+        return None
+    try:
+        return compile_vocab(policy)
+    except (KeyError, TypeError, ValueError, AttributeError, re.error) as e:
+        log.error("call %s: the pinned sensitivity policy does not compile (%s): masking with the default", call.get("id"), type(e).__name__)
+        return None
 
 
 def pin_one(name: str, version: str, a: AgentDef, aset: ActiveSet) -> dict:

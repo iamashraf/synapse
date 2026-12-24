@@ -354,11 +354,12 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_the_record_names_the_edition(tmp_path, placement):
-    # only the search keeps the year (the as_of need); the model line withholds it. The llm_node placement searches the masked line.
-    searched = QP if placement == "prefetch" else mask_display(QP)
-    h = kharness(tmp_path, knowledge={searched: ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
+    # the year never leaves in the query text, in either placement; the period travels in the structured past field, read from the caller's own words
+    h = kharness(tmp_path, knowledge=FakeKnowledge({}, default=ok(CARD_NOW, CARD_2025)), responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
-    assert h.knowledge.calls[0][0] == searched
+    assert "2025" not in h.knowledge.calls[0][0] and "[number withheld]" in h.knowledge.calls[0][0]
+    # the llm_node fallback only has the model's masked line, where the year is already gone: no period travels there
+    assert json.loads(h.knowledge.requests[0].content).get("past") == ({"start": "2025-01-01", "end": "2025-12-31"} if placement == "prefetch" else None)
     assert user_texts(h.llm.requests[0])[-1] == mask_display(QP) != QP
     assert h.assistant_texts()[-1] == "Card use abroad cost 2.99%."
     assert h.knowledge_log()[-1]["passages"] == ["fees-cards-2025#1"]
@@ -1344,7 +1345,8 @@ def test_a_follow_up_search_carries_the_last_topic(tmp_path):
     q = "How much is a SWIFT payment from account 40118823"
     follow = "can i check how much it is for me"
     both = f"{follow} {mask_display(q)}"
-    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
+    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},
+                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
     h.run(q); h.run(follow)
     assert [c for c, _ in h.knowledge.calls] == [mask_display(q), both] and "40118823" not in both
     assert h.knowledge_log()[-1]["status"] == "cited"

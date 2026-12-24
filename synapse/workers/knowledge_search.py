@@ -43,7 +43,16 @@ from synapse.workers.knowledge_spec import Speculation, Started
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 UNAVAILABLE = "unavailable"
-_SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|card|digits?|number|account|sort|code|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said beside any of these may be a secret one: withheld, on doubt
+_SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
+_WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
+_YEAR_TOKEN = re.compile(r"(?:19|20)\d{2}")
+_NEAR = 2   # 4 would withhold "the card fee in 2025"
+
+
+def _secret_near_year(raw: str) -> bool:
+    words = re.findall(r"\w+", raw.lower())
+    years = [i for i, w in enumerate(words) if _YEAR_TOKEN.fullmatch(w)]
+    return any(abs(i - j) <= _NEAR for i in years for j, w in enumerate(words) if w in _WEAK_WORD)
 
 
 def down_line(e: Exception) -> str:
@@ -115,10 +124,10 @@ class Searching:
         return mask_search(raw, deps.call_id, call_vocab(deps))
 
     def _past(self, raw: str) -> PastRange | None:
-        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret, the dates stay in the caller's words: only that it is a past question is sent."""
+        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret (a strict word anywhere, a weak one beside the year), the dates stay in the caller's words: only that it is a past question is sent."""
         past = past_range(raw, utc_today())
         deps: CallDeps = self.session.userdata
-        return PastRange() if past and (_SECRET_WORD.search(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
+        return PastRange() if past and (_SECRET_WORD.search(raw) or _secret_near_year(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names

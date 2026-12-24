@@ -34,7 +34,7 @@ class DomainPack:
     tags: frozenset[str] = DOMAIN_TAGS
     aliases_path: Path | None = None   # None: answers.ALIASES_PATH
     source: str = ""   # the pack file; "" for the built-in values
-    sha256: str = ""   # of the pack's canonical content; "" for the built-in values
+    sha256: str = ""   # of the effective tags and alias file content, canonical; "" for the built-in values
 
 
 DEFAULT = DomainPack()
@@ -56,7 +56,7 @@ def load(env=os.environ) -> DomainPack:
     pack_env, alias_env = env.get(PACK_ENV, ""), env.get(ALIASES_ENV, "")
     if not pack_env and not alias_env:
         return DEFAULT
-    tags, aliases, source, sha = DOMAIN_TAGS, None, "", ""
+    tags, aliases, source = DOMAIN_TAGS, None, ""
     key = ALIASES_ENV
     if pack_env:
         where = Path(pack_env)
@@ -72,21 +72,21 @@ def load(env=os.environ) -> DomainPack:
             raise DomainPackError(f"{where}: {unknown[0][:40]!r}: unknown section; allowed: {', '.join(SECTIONS)}")
         if "tags" in data:
             tags = _tags(where, data["tags"])
-            data = {**data, "tags": sorted(tags)}   # a set: the order never changes the hash
         if "aliases_path" in data:
             if not isinstance(data["aliases_path"], str) or not data["aliases_path"].strip():
                 raise DomainPackError(f"{where}: aliases_path: must be a non-empty path")
             aliases, key = where.parent / data["aliases_path"], f"{where}: aliases_path"   # relative to the pack file
         source = str(where)
-        sha = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     if alias_env:
         aliases, key = Path(alias_env), ALIASES_ENV
-    if aliases is not None:
-        from synapse.knowledge.answers import read_aliases   # answers reads this module for its path
-        try:
-            read_aliases(aliases)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            raise DomainPackError(f"{key}: {aliases}: not a readable alias file ({type(e).__name__})") from None
+    from synapse.knowledge.answers import ALIASES_PATH, read_aliases   # answers reads this module for its path
+    try:
+        names, products = read_aliases(aliases or ALIASES_PATH)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise DomainPackError(f"{key}: {aliases or ALIASES_PATH}: not a readable alias file ({type(e).__name__})") from None
+    # what is in effect, not where it came from: an edited alias file changes the hash, a moved one does not; tags are a set
+    body = {"tags": sorted(tags), "aliases": names, "products": products}
+    sha = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     return DomainPack(tags, aliases, source, sha)
 
 
@@ -98,7 +98,8 @@ def active() -> DomainPack:
     except DomainPackError as e:
         log.error("domain pack refused, the built-in tags and aliases are used: %s", e)
         return DEFAULT
-    log.info("domain pack source=%s sha256=%s tags=%d", pack.source or "built-in", pack.sha256 or "-", len(pack.tags))
+    log.info("domain pack source=%s aliases=%s sha256=%s tags=%d", pack.source or "built-in", pack.aliases_path or "built-in",
+             pack.sha256 or "-", len(pack.tags))
     return pack
 
 

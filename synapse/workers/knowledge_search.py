@@ -50,8 +50,15 @@ PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included
 MIN_SEARCH_S = 1.5  # below the time a provider usefully needs (its hop back alone takes 0.2 s) a second search is wasted: it is not sent
 UNAVAILABLE = "unavailable"
 SEARCH_SUBJECT = "Synapse"   # who the documents are about; frozen cite_passages and the seed agent prompts name it too (tests/test_domain_pack.py)
-# sent to the model as the tool's description; the trailing newline keeps the bytes the docstring used to give
-SEARCH_TOOL_DESCRIPTION = f"Search the reference documents. Call it when you have no passages for a question about {SEARCH_SUBJECT}.\n"
+SEARCH_TOOL_DOC = (f"Search the reference documents. Call it when you have no passages for a question about {SEARCH_SUBJECT}.\n\n"
+                   "Args:\n    query: a short question or a few keywords\n")   # the tool's docstring, which the model is sent
+
+
+def _doc(text: str):
+    def put(fn):
+        fn.__doc__ = text
+        return fn
+    return put
 _SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
 _WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
 _YEAR_TOKEN = re.compile(r"(?:19|20)\d{2}")
@@ -297,13 +304,10 @@ class Searching:
                                  "outcome": outcome, "requests": requests}))
         return self._spoken.task if self._spoken else None  # a turn dropped before screened takes it cancels it
 
-    @function_tool(description=SEARCH_TOOL_DESCRIPTION)
+    @function_tool
     @timed_tool
+    @_doc(SEARCH_TOOL_DOC)
     async def search_knowledge(self, context: RunContext[CallDeps], query: str) -> str:
-        """
-        Args:
-            query: a short question or a few keywords
-        """
         deps: CallDeps = context.userdata
 
         def audited(outcome: str, code: str) -> None:  # codes only: the query never reaches the audit

@@ -16,7 +16,7 @@ from synapse.knowledge.doc_routes import UploadBody
 from synapse.knowledge.domain_pack import ALIASES_ENV, DEFAULT, PACK_ENV, DomainPackError, load
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.studio.frozen import FROZEN_LIBRARY
-from synapse.workers.knowledge_search import SEARCH_SUBJECT, SEARCH_TOOL_DESCRIPTION, Searching
+from synapse.workers.knowledge_search import SEARCH_SUBJECT, SEARCH_TOOL_DOC, Searching
 
 AGENTS = Path(__file__).resolve().parents[1] / "seed" / "sample-bank" / "studio" / "agent"
 
@@ -47,6 +47,18 @@ def test_a_pack_replaces_the_tags_and_its_hash_is_stable(tmp_path):
     c = load({PACK_ENV: str(pack(tmp_path, {"tags": ["billing"]}, "c.json"))})
     assert a.tags == {"billing", "plans"} and re.fullmatch(r"[0-9a-f]{64}", a.sha256)
     assert a.sha256 == b.sha256 != c.sha256   # canonical: spacing and tag order never change it, content does
+
+
+def test_an_alias_file_alone_is_hashed_by_its_content_and_logged_by_its_path(tmp_path, monkeypatch, caplog):
+    p = pack(tmp_path, {"aliases": {"plann": "Plan"}, "products": ["Plan"]}, "a.json")
+    first = load({ALIASES_ENV: str(p)})
+    assert re.fullmatch(r"[0-9a-f]{64}", first.sha256) and first.aliases_path == p and first.tags == DOMAIN_TAGS
+    pack(tmp_path, {"aliases": {"plann": "Planet"}, "products": []}, "a.json")
+    assert load({ALIASES_ENV: str(p)}).sha256 != first.sha256   # an edited alias file changes the hash
+    monkeypatch.setenv(ALIASES_ENV, str(p))
+    with caplog.at_level(logging.INFO, logger="synapse.knowledge"):
+        domain_pack.active()
+    assert caplog.messages == [f"domain pack source=built-in aliases={p} sha256={load({ALIASES_ENV: str(p)}).sha256} tags=10"]
 
 
 @pytest.mark.parametrize("body, key", [
@@ -130,7 +142,7 @@ def test_a_good_pack_logs_its_hash_once(tmp_path, monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger="synapse.knowledge"):
         sha = domain_pack.active().sha256
         domain_pack.active()
-    assert caplog.messages == [f"domain pack source={p} sha256={sha} tags=1"]
+    assert caplog.messages == [f"domain pack source={p} aliases=built-in sha256={sha} tags=1"]
 
 
 def rec(**kw) -> AnswerRecord:
@@ -186,8 +198,8 @@ def test_the_decline_check_matches_the_wording_every_prompt_asks_for():
 
 def test_the_search_tool_names_one_subject_and_the_seed_prompts_name_the_same():
     tool = Searching.search_knowledge
-    assert tool.info.description == SEARCH_TOOL_DESCRIPTION and f"about {SEARCH_SUBJECT}." in SEARCH_TOOL_DESCRIPTION
-    assert SEARCH_SUBJECT not in (tool.__doc__ or "")   # the constant is the only source of the subject in the tool
+    assert tool.__doc__ == SEARCH_TOOL_DOC and f"a question about {SEARCH_SUBJECT}.\n" in SEARCH_TOOL_DOC   # the docstring is built from it
+    assert tool.info.description.startswith(f"Search the reference documents. Call it when you have no passages for a question about {SEARCH_SUBJECT}.")
     assert f"a question about {SEARCH_SUBJECT}," in FROZEN_LIBRARY["cite_passages"]
     roles = {f.stem: json.loads(f.read_text())["prompt"]["role"] for f in AGENTS.glob("*.json")}
     assert f"about {SEARCH_SUBJECT}'s" in roles["products_loans"] and f"the phone for {SEARCH_SUBJECT}" in roles["front_door"]

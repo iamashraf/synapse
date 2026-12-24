@@ -10,7 +10,7 @@ x-tls: &tls  # every TLS server and client in this file reloads renewed certific
   TLS_RELOAD_SECONDS: "30"
 
 x-trace-tls: &trace-tls  # spans go to langfuse-tls's mTLS listener; the client folder is already mounted on these services
-  LANGFUSE_HOST: https://langfuse-web:3443
+  LANGFUSE_HOST: ${STACK_LANGFUSE_HOST-https://langfuse-web:3443}
 
 x-langfuse-tls-env: &langfuse-tls-env  # web and worker: TLS to the four stores, trusting the local CA (the same values 0074 spiked)
   # Prisma's sslaccept=strict makes it check the chain and the name (without it any certificate passes); no Postgres client certificate
@@ -161,7 +161,7 @@ services:
       EGRESS_FORWARD: 8711=host.containers.internal:8711
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 5s
@@ -186,7 +186,7 @@ services:
       EGRESS_FORWARD: 8720=host.containers.internal:8720,8730=host.containers.internal:8730,8740=host.containers.internal:8740
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 5s
@@ -251,6 +251,7 @@ services:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/public/health?failIfDatabaseUnavailable=true').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
   langfuse-tls:
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
@@ -271,7 +272,7 @@ services:
       langfuse-web: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/public/health", "--server-name", "langfuse-web", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 10s
@@ -320,7 +321,7 @@ services:
       grafana: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/health", "--server-name", "127.0.0.1", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 10s

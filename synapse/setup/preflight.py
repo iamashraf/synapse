@@ -20,7 +20,7 @@ MIN_HOST_FREE_GIB = 10
 DISK_BASIS = "an estimate: the repo records no image or volume sizes"
 WHISPER_PORT = 8711
 MLX_TTS_PORT = 8713
-REMEMBERED = ("STACK_MCP", "STACK_QUIC", "SYNAPSE_MODEL_PROFILE")
+REMEMBERED = ("STACK_MCP", "STACK_QUIC", "STACK_LANGFUSE", "SYNAPSE_MODEL_PROFILE")
 
 
 def add_parser(sub) -> None:
@@ -48,7 +48,8 @@ def choices(paths: Paths, env: Mapping[str, str]) -> dict[str, bool]:
     quic = val("STACK_QUIC")
     return {"mtls": mtls, "demo": val("STACK_DEMO") == "1", "console_tls": val("STACK_CONSOLE_TLS") == "1", "tts_mlx": val("STACK_TTS_MLX") == "1",
             "mcp": val("STACK_MCP") == "1", "quic": mtls and quic == "1",  # QUIC is opt in, and stack.sh refuses it without mTLS
-            "local": val("SYNAPSE_MODEL_PROFILE") == "local", "pg": val("STORE_BACKEND") == "postgres"}
+            "local": val("SYNAPSE_MODEL_PROFILE") == "local", "pg": val("STORE_BACKEND") == "postgres",
+            "langfuse": val("STACK_LANGFUSE") != "0"}  # on unless 0, as stack.sh
 
 
 def sizing(services: dict[str, dict], env: Mapping[str, str]) -> tuple[int, int]:
@@ -56,7 +57,7 @@ def sizing(services: dict[str, dict], env: Mapping[str, str]) -> tuple[int, int]
     CPUs are the largest single cpus limit: limits cap one service and the VM time-slices them."""
     mem, cpus = 0, 1.0
     for s in services.values():
-        mem += compose.mem_mib(s.get("mem_limit", 0)) * int(s.get("replicas", 1))
+        mem += compose.mem_mib(s.get("mem_limit", 0)) * int(compose.expand(str(s.get("replicas", 1)), env) or 1)
         c = compose.expand(str(s.get("cpus", 0)), env)
         cpus = max(cpus, float(c)) if c and re.fullmatch(r"[\d.]+", c) else cpus
     return mem, math.ceil(cpus)
@@ -150,7 +151,7 @@ def run(args, ctx: Ctx, env: Mapping[str, str] | None = None) -> int:
     env = {**os.environ, "HOME": str(os.path.expanduser("~"))} if env is None else env
     on = choices(ctx.paths, env)
     files = compose.stack_files(ctx.paths.root, on)
-    profiles = {"callstate-pg"} if on["pg"] else set()
+    profiles = ({"callstate-pg"} if on["pg"] else set()) | ({"langfuse"} if on["langfuse"] else set())
     svcs = compose.active(compose.merged_services(files), profiles)
     mem, cpus = sizing(svcs, env)
     disk = shutil.disk_usage(ctx.paths.root).free // 2**30

@@ -50,7 +50,7 @@ def test_compose_is_the_only_way_the_script_runs_compose():
 
 def test_stack_otel_layers_the_overlay_and_the_profile_only_under_the_flag(tmp_path):
     r, log = run(tmp_path / "a", "compose up -d", env={"STACK_OTEL": "1"})
-    assert r.returncode == 0 and "/deploy/compose.otel.yaml --profile otel up -d" in log
+    assert r.returncode == 0 and "/deploy/compose.otel.yaml --profile otel " in log
     r, log = run(tmp_path / "b", "compose up -d")
     assert r.returncode == 0 and "compose.otel.yaml" not in log and "--profile otel" not in log
 

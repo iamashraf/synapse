@@ -73,7 +73,8 @@ x-secrets: &livekit-secrets
 
 # No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
 # write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
-# Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset; no service waits for Langfuse.
+# Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset or empty; no service waits for Langfuse.
+# STACK_LANGFUSE=0 (scripts/stack.sh) leaves the langfuse profile off and sets STACK_LANGFUSE_HOST empty, which turns tracing off.
 # Each traced service holds the project's Langfuse key pair, which the public API also accepts for reads. studio-assistant holds
 # none: it runs model-chosen tool calls, so its Builder chat spans go to otel-collector, which holds the pair for them (profile otel).
 # Langfuse's release and environment on every span (synapse/tracing.py trace_labels), set by scripts/stack.sh: the commit
@@ -84,7 +85,7 @@ x-trace-labels: &trace-labels
 
 x-tracing: &tracing
   <<: *trace-labels
-  LANGFUSE_HOST: http://langfuse-web:3000
+  LANGFUSE_HOST: ${STACK_LANGFUSE_HOST-http://langfuse-web:3000}
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
   LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
 
@@ -165,9 +166,9 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8712),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8712\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 60s
 
   callstate:
@@ -282,9 +283,9 @@ services:
       - ./callstate-pg-bootstrap.sh:/var/lib/postgres/initdb/10-callstate-bootstrap.sh:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "/tmp", "-U", "postgres", "-d", "postgres"]
-      interval: 3s
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
       start_period: 10s
 
   # Staff console. The host publish is 127.0.0.1:8900 only. It listens on 0.0.0.0 inside the container, so any other container on
@@ -325,9 +326,9 @@ services:
       callstate: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8900),3);s.sendall(b'GET /api/health HTTP/1.1\\r\\nHost: 127.0.0.1:8900\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 10s
 
   memory:
@@ -399,12 +400,12 @@ services:
       callstate: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8802),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8802\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 60s
 
-  # one worker, five replicas: each call is one voice session (front door and specialists inside it)
+  # one worker, five replicas by default (AGENT_REPLICAS): each call is one voice session (front door and specialists inside it)
   agent:
     <<: *worker
     cpus: ${AGENT_CPUS:-2.0}  # per replica; at 0.5 the VAD ran up to 27 s behind real time and the call audio broke
@@ -413,7 +414,8 @@ services:
     mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
     memswap_limit: 2g  # = mem_limit: no swap on the voice path
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
-    deploy: {replicas: 5}
+    deploy:
+      replicas: ${AGENT_REPLICAS:-5}
     # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
     volumes:  # the anthropic login and model config, plus the fixed-line audio every replica shares
       - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
@@ -454,9 +456,9 @@ services:
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8821),3);s.sendall(b'GET / HTTP/1.1\\r\\nHost: 127.0.0.1:8821\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 60s
 
   # The builder assistant (piece 41): two services behind the profile `studio-assistant`, so `stack.sh up` does not start them.
@@ -507,9 +509,9 @@ services:
       - flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;t=open('/run/studio/token').read().strip();s=socket.create_connection(('127.0.0.1',8804),3);s.sendall(('GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8804\\r\\nAuthorization: Bearer '+t+'\\r\\nConnection: close\\r\\n\\r\\n').encode());sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 10s
 
   studio-assistant:
@@ -585,9 +587,9 @@ services:
       - prometheus_data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 5
+      retries: 3
       start_period: 10s
 
   # Grafana: dashboards over Prometheus, provisioned from files (deploy/grafana). The admin password is a secret file made by
@@ -624,9 +626,9 @@ services:
       prometheus: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 5
+      retries: 3
       start_period: 20s
 
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
@@ -661,6 +663,7 @@ services:
 
   langfuse-web:
     <<: *langfuse-app
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 1.0  # 0.25 throttled the UI 16% of periods
     cpu_shares: 256  # observability yields to the voice path under contention
     mem_limit: 3g  # 1g was a Node heap OOM crash loop
@@ -691,14 +694,15 @@ services:
       - "127.0.0.1:3000:3000/tcp"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health?failIfDatabaseUnavailable=true').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 10
+      retries: 3
       start_period: 30s
 
   # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
   langfuse-worker:
     <<: *langfuse-app
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 0.5  # at 0.25 it was throttled 15% of periods and ingestion lagged
     cpu_shares: 256
     mem_limit: 1g  # 699 MB peak of 768m
@@ -715,13 +719,14 @@ services:
       # the worker's health server listens on the container's own address, not on 127.0.0.1; its handler always runs SELECT 1 on
       # PostgreSQL and a Redis ping (read from the 4.79.0 image), so it needs no database flag
       test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':3030/api/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 10
+      retries: 3
       start_period: 30s
 
   langfuse-postgres:
     <<: *hardened
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 0.25
     cpu_shares: 256
     mem_limit: 256m
@@ -741,12 +746,14 @@ services:
       - langfuse_postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
-      interval: 3s
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
+      start_period: 10s
 
   langfuse-clickhouse:
     <<: *hardened
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 1
     cpu_shares: 256
     mem_limit: 1536m
@@ -770,13 +777,14 @@ services:
     healthcheck:
       # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment, set from the file for this probe only); /ping is liveness only
       test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/langfuse_clickhouse_password)\" clickhouse-client --query 'SELECT 1' | grep -qx 1"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 10
+      retries: 3
       start_period: 5s
 
   langfuse-minio:
     <<: *hardened
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 0.25
     cpu_shares: 256
     mem_limit: 384m
@@ -795,13 +803,14 @@ services:
       - langfuse_minio_data:/data
     healthcheck:
       test: ["CMD", "mc", "--config-dir", "/tmp/mc", "ready", "local"]  # mc saves its config; only /tmp is writable
-      interval: 3s
+      interval: 30s
       timeout: 5s
-      retries: 10
+      retries: 3
       start_period: 3s
 
   langfuse-redis:
     <<: *hardened
+    profiles: [langfuse]  # off with STACK_LANGFUSE=0
     cpus: 0.25
     cpu_shares: 256
     mem_limit: 192m
@@ -816,9 +825,10 @@ services:
     healthcheck:
       # redis-cli authenticates from REDISCLI_AUTH (set from the file for this probe only), never the command line; a NOAUTH reply must not pass
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/langfuse_redis_auth)\" redis-cli ping | grep -qx PONG"]
-      interval: 3s
+      interval: 30s
       timeout: 10s
-      retries: 10
+      retries: 3
+      start_period: 10s
 
 secrets:
   # a random mode-600 file made by scripts/stack.sh up when absent; compose mounts it read-only at /run/secrets/staff_token

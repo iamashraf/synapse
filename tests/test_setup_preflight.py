@@ -63,7 +63,7 @@ def test_sizing_is_the_sum_of_the_compose_memory_limits_times_replicas():
 
 
 def test_ports_come_from_the_compose_files_plus_whisper():
-    base = compose.active(compose.merged_services(compose.stack_files(ROOT, {})), set())
+    base = compose.active(compose.merged_services(compose.stack_files(ROOT, {})), {"langfuse"})
     got = preflight.ports(base, {"tts_mlx": False})
     assert {(8800, "tcp"), (9980, "tcp"), (9982, "udp"), (3000, "tcp"), (8900, "tcp"), (8711, "tcp")} <= set(got)
     assert (8713, "tcp") in preflight.ports(base, {"tts_mlx": True})

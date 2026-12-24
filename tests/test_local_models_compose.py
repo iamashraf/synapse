@@ -164,7 +164,7 @@ def test_merged_local_mtls_render_keeps_every_tls_hop_and_the_offline_network(tm
     agent, observer = _env(svcs["agent"]), _env(svcs["observer"])
     assert agent["STT_URL"] == "https://model-relay:8711/v1" and agent["STT_SERVER_NAME"] == "egress"
     assert agent["SYNAPSE_MODEL_PROFILE"] == "local" and agent["CALLSTATE_URL"] == "https://callstate:8803"
-    assert agent["LIVEKIT_URL"].startswith("wss://") and agent["LANGFUSE_HOST"].startswith("https://")  # nothing else went plain
+    assert agent["LIVEKIT_URL"].startswith("wss://") and agent["LANGFUSE_HOST"].startswith("${STACK_LANGFUSE_HOST-https://")  # nothing else went plain
     assert any(v["target"] == "/run/synapse/tls/client" and v["source"].endswith("live/agent-client") for v in svcs["agent"]["volumes"])
     assert observer["CALLSTATE_URL"] == "https://callstate:8803" and observer["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
     assert observer["SYNAPSE_MODEL_PROFILE"] == "local"

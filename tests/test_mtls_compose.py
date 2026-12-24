@@ -41,7 +41,7 @@ def compose_args(flag: str | None, tmp_path, demo: str | None = None) -> list[st
 
 @pytest.mark.parametrize("flag", [None, "0", ""])
 def test_flag_off_compose_call_is_exactly_the_base_file(flag, tmp_path):
-    assert compose_args(flag, tmp_path) == ["compose", "--env-file", "/r/.env", "-f", "/r/deploy/compose.yaml", "up"]
+    assert compose_args(flag, tmp_path) == ["compose", "--env-file", "/r/.env", "-f", "/r/deploy/compose.yaml", "--profile", "langfuse", "up"]
 
 
 def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below.
 PINNED = {
-    "deploy/compose.yaml": "494644d4f88c1ad1a57550ed3c8ad247b88ea2da953c19a587a60380c29eada7",
+    "deploy/compose.yaml": "12a8ba6b422f8187dd7438cd1b103351b25d62caa25bd84881e8928871256ddc",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -404,7 +404,7 @@ def test_langfuse_tls_accepts_knowledge_and_mcp_and_not_studio():
     base, mcp_apps = services(DEPLOY / "compose.yaml"), services(DEPLOY / "compose.mcp-apps.yaml")
     for name, doc in (("knowledge", services(OVERLAY)), ("mcp", mcp_apps)):
         env = doc[name]["environment"]
-        assert env["LANGFUSE_HOST"] == "https://langfuse-web:3443", name  # the mTLS listener, never the plain one
+        assert env["LANGFUSE_HOST"] == "${STACK_LANGFUSE_HOST-https://langfuse-web:3443}", name  # the mTLS listener, never the plain one
         assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in doc[name]["volumes"]), name
     for name, doc in (("knowledge", base), ("mcp", mcp_apps)):
         assert "langfuse_secret_key" in doc[name]["secrets"], name

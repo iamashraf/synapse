@@ -166,7 +166,7 @@ def test_the_login_host_is_the_published_and_printed_host():
 def test_tracing_env_on_the_tracing_services():
     for s in ("callstate", "memory", "agent", "knowledge"):
         e = env(s)
-        assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
+        assert e["LANGFUSE_HOST"] == "${STACK_LANGFUSE_HOST-http://langfuse-web:3000}"  # stack.sh empties it under STACK_LANGFUSE=0
         assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key"
         assert "LANGFUSE_SECRET_KEY" not in e and "langfuse_secret_key" in svc(s)["secrets"]
         assert "offline" in svc(s)["networks"]
@@ -605,8 +605,15 @@ def test_callstate_cpu_limit_is_two_cores_in_every_stack():
     assert not overlays_setting_cpus("callstate")
 
 
+def test_the_langfuse_services_carry_the_langfuse_profile_and_nothing_else_does():
+    assert all(svc(s)["profiles"] == ["langfuse"] for s in LF)
+    over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
+    assert over["langfuse-tls"]["profiles"] == ["langfuse"]  # it shares langfuse-web's network namespace
+    assert [n for n, s in services().items() if "langfuse" in s.get("profiles", []) and n not in LF] == []
+
+
 def test_agent_cpus_default_two_per_replica_and_env_tunable():
-    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 5}
+    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": "${AGENT_REPLICAS:-5}"}
     assert not overlays_setting_cpus("agent")
 
 
@@ -952,6 +959,15 @@ def _all_compose_services():
         for name, d in (yaml.load(f.read_text(), loader) or {}).get("services", {}).items():
             if "healthcheck" in d:
                 yield f.name, name, d["healthcheck"]
+
+
+def test_health_interval_is_30s_except_the_startup_gates():
+    gates = {("compose.yaml", "livekit"), ("compose.yaml", "callstate"), ("compose.yaml", "memory"), ("compose.mtls.yaml", "livekit-tls")}
+    for f, name, h in _all_compose_services():
+        if (f, name) in gates:
+            assert (h["interval"], h["retries"]) == ("5s", 5), (f, name)  # the first check runs at once; a failed one retries after the interval
+        elif "interval" in h and not f.startswith("compose.mtls-proof") and f != "compose.promptfoo.yaml":
+            assert h["interval"] == "30s", (f, name)
 
 
 def test_python_health_probes_are_cheap_or_slow():

@@ -30,7 +30,7 @@ services:
       console: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8943/api/health", "--server-name", "console.localhost", "--host", "console.localhost:8943", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 10s

@@ -26,6 +26,8 @@ CODE: dict[str, tuple[object, str]] = {
     "llm_max_retry": (1, "one retry, sent 0.1 s after the failure by the library"),
     "first_token_deadline": (4.5, "the caller hears a fixed line when the model is this late; it adds no wait"),
     "handoff_first_token_deadline": (6.0, "a new agent's first request writes the prompt cache"),
+    "warm_at_handoff": (False, "one 1-token request at a hand-off writes the new agent's prompt cache (about 2k tokens); off until a live A/B"),
+    "warm_timeout": (5.0, "a cap on that background request; no reply waits for it"),
     "speech_conn_timeout": (3.0, "a cap on one speech request; Whisper answers in 0.7 s at the 90th percentile"),
     "speech_max_retry": (1, "one retry, sent 0.1 s after the failure by the library"),
     # what is held before the caller hears it
@@ -73,6 +75,7 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "KNOWLEDGE_PLACEMENT": (None, "not set: the code default (prefetch) applies"),
     "LLM_ATTEMPT_TIMEOUT": (None, "not set: the code default applies"),
     "FIRST_TOKEN_DEADLINE": (None, "not set: the code default applies"),
+    "WARM_AT_HANDOFF": ("0", "as warm_at_handoff"),
 }
 
 # CPU limits in deploy/compose.yaml: service -> (cpus, reason).
@@ -97,7 +100,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, knowledge_search, lines, live_transcript, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, knowledge_search, lines, live_transcript, output, pace, prefix_warm, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -110,6 +113,7 @@ def current() -> dict[str, object]:
         "confirm_min_delay": confirm.ANSWER_MIN_DELAY, "confirm_max_delay": confirm.ANSWER_MAX_DELAY,
         "record_wait": base.RECORD_WAIT, "llm_attempt_timeout": agent.LLM_CONN.timeout, "llm_max_retry": agent.LLM_CONN.max_retry,
         "first_token_deadline": base.FIRST_TOKEN_DEADLINE, "handoff_first_token_deadline": base.HANDOFF_FIRST_TOKEN_DEADLINE,
+        "warm_at_handoff": prefix_warm.WARM_AT_HANDOFF, "warm_timeout": prefix_warm.WARM_TIMEOUT_S,
         "speech_conn_timeout": agent.SPEECH_CONN.timeout, "speech_max_retry": agent.SPEECH_CONN.max_retry,
         "min_clause_chars": output.MIN_CLAUSE_CHARS, "clause_lookahead": output.CLAUSE_LOOKAHEAD, "max_hold_chars": output.MAX_HOLD_CHARS,
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,

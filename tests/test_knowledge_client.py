@@ -163,3 +163,15 @@ def test_a_search_budget_goes_in_the_body_ms_and_a_search_with_none_sends_no_fie
     asyncio.run(client.search("fees", budget_s=0.7))
     asyncio.run(client.search("fees"))
     assert sent[0]["budget_ms"] == 700 and "budget_ms" not in sent[1]
+
+
+def test_a_speculative_search_says_so_and_any_other_sends_no_field():
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
+    asyncio.run(client.search("fees", speculative=True))
+    asyncio.run(client.search("fees"))
+    assert sent[0]["speculative"] is True and "speculative" not in sent[1]   # an old service, which refuses the field, still takes every real search

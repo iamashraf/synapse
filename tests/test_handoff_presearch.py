@@ -80,7 +80,9 @@ def test_the_request_is_the_one_the_normal_search_sends(tmp_path, monkeypatch, a
     """Same masked query, past range and tags with the flag on or off; the card number never leaves."""
     on, _ = handed_off(tmp_path, monkeypatch, ask=ask)
     off, _ = handed_off(tmp_path / "off", monkeypatch, flag="0", ask=ask)
-    assert on.knowledge.bodies() == off.knowledge.bodies() != []
+    on_bodies = on.knowledge.bodies()
+    assert [b.pop("speculative") for b in on_bodies] == [True]   # begun before the new agent needs it
+    assert on_bodies == [{k: v for k, v in b.items() if k != "speculative"} for b in off.knowledge.bodies()] != []
     assert "4539" not in json.dumps(on.knowledge.bodies()) and "1987" not in json.dumps(on.knowledge.bodies())
     assert on.knowledge.bodies()[0]["tags"]  # the target's scope, not the front door's
 

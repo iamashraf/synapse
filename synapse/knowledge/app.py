@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
@@ -48,6 +48,7 @@ from synapse.knowledge.gates import (
 from synapse.knowledge.ground import router as ground_router
 from synapse.knowledge.ground.config import OUTER_QUERY_CHARS
 from synapse.knowledge.ground.mapping import Unavailable
+from synapse.knowledge.ground.provider import CALLER_LEFT
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED
 from synapse.knowledge.pastrange import PastRange
 from synapse.knowledge.purge_routes import add_purge_routes
@@ -59,6 +60,7 @@ from synapse.tracing import join_call, make_provider, trace_requests
 
 log = logging.getLogger("synapse.knowledge")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
+CALLER_GONE_MARGIN_S = 0.2   # a disconnect this close to the worker's own wait counts as its timeout; a guess at the hop time, to be checked live
 NO_EDITION_DETAIL = "no edition in that period"   # the 404 of a past-period ask the host's editions do not reach back to (mirrored in workers/knowledge_client.py)
 
 
@@ -98,6 +100,7 @@ class SearchBody(BaseModel):
     include_superseded: StrictBool = False   # a past-period question without a date (E11)
     past: PastBody | None = None   # a past-period question the worker read from the caller's words, with its period (E21)
     budget_ms: StrictInt | None = Field(None, ge=1, le=60_000)   # what the worker will still wait for this search: a follow-up's second search gets what the first left
+    speculative: StrictBool = False   # begun before the turn needs it: refused as busy when the provider's slot is taken, never queued
 
     @field_validator("as_of", mode="before")
     @classmethod
@@ -226,7 +229,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return {"status": "ok", "providers": ground.caps_loaded(), "mode": ground.mode}
 
     @app.post("/search")
-    async def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
+    async def do_search(body: SearchBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
@@ -244,7 +247,29 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
             log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
-        return await search_grounded(body, state, started)
+        left = []
+        mark = CALLER_LEFT.set(left)
+        search = asyncio.ensure_future(search_grounded(body, state, started))   # the task copies the mark with the context
+        CALLER_LEFT.reset(mark)
+        gone = asyncio.ensure_future(disconnected(request))
+        try:
+            await asyncio.wait((search, gone), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            gone.cancel()
+            if not search.done():   # the caller left: the provider request ends now and its slot frees (the slot's finally); no breaker hears of it
+                waits = ground_router.SEARCH_BUDGET_S if body.budget_ms is None else body.budget_ms / 1000
+                if time.perf_counter() - started < waits - CALLER_GONE_MARGIN_S:   # a disconnect at the worker's own wait is its timeout, not a caller that left
+                    left.append(True)
+                search.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await search
+                done(body.call_id, "client_gone", started)
+        return search.result() if not search.cancelled() else JSONResponse({"detail": "client gone"}, status_code=499)
+
+    async def disconnected(request: Request) -> None:
+        """Returns when the client closes the connection; the body is read already, so the next message is the disconnect."""
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
 
     def agent_scope(state: dict) -> tuple[str, RetrievalSettings]:
         label = state["agent"] if isinstance(state.get("agent"), str) else ""   # the call's own agent, from call state only: a header chooses no route
@@ -257,7 +282,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         agent = state["agent"] if isinstance(state.get("agent"), str) and SCOPE.fullmatch(state["agent"]) else ""   # call state only: never the header
         window = (PastRange(body.as_of, body.as_of) if body.as_of else PastRange(body.past.start, body.past.end) if body.past else PastRange() if body.include_superseded else None)   # every past ask is held to its period (E21)
         ask = ground_router.Ask(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg, agent,
-                                body.as_of, body.include_superseded or body.past is not None, window)   # a question about the past asks for history, never for a date (v0.4 D9)
+                                body.as_of, body.include_superseded or body.past is not None, window, body.speculative)   # a question about the past asks for history, never for a date (v0.4 D9)
         route = ground.route_name(ask)
         try:
             budget = ground_router.SEARCH_BUDGET_S if body.budget_ms is None else min(ground_router.SEARCH_BUDGET_S, body.budget_ms / 1000 - ground_router.REPLY_S)

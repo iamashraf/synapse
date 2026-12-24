@@ -234,7 +234,7 @@ class Budgeted:
     def __init__(self, steps):
         self.steps, self.budgets = steps, []
 
-    async def search(self, query, tags=(), past=None, budget_s=None):
+    async def search(self, query, tags=(), past=None, budget_s=None, speculative=False):
         hold, result = self.steps[len(self.budgets)]
         self.budgets.append(budget_s)
         await asyncio.sleep(hold)

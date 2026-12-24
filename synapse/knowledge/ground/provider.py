@@ -1,5 +1,6 @@
 """One grounding provider as the router uses it: its capabilities, its breaker and one search, with the rules for a provider that does not judge."""
 import asyncio
+import contextvars
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ log = logging.getLogger("synapse.knowledge.ground")
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 SHED_FLOOR_S = 1.0   # how long a shed 503 with no usable Retry-After parks its provider (S11 says it sends one: this guards the one that does not)
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
+CALLER_LEFT: contextvars.ContextVar[list | None] = contextvars.ContextVar("caller_left", default=None)   # a request's mark: non-empty once its caller left before its own timeout
 NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
 
 
@@ -34,6 +36,7 @@ class Ask:
     as_of: date | None = None   # a past-period question (contract v0.4 E9): the editions in force on this UTC date
     include_superseded: bool = False   # a past-period question without a date (E11): current and old editions, newest first
     window: PastRange | None = None   # the period that question names (E21): the host keeps the editions in force in it, whatever the provider sent
+    speculative: bool = False   # a search begun before the turn needs it: refused as busy rather than queued behind a taken slot
 
 
 class RemoteProvider:
@@ -113,7 +116,7 @@ class RemoteProvider:
         if self.caps is None:
             if self.clock() - self._caps_try < CAPS_RETRY_S:
                 raise Unavailable("caps_unknown")
-            await self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2))
+            await asyncio.shield(self.refresh_caps(min(CAPS_BUDGET_S, deadline_s / 2)))   # a caller that leaves does not leave the capabilities unloaded for CAPS_RETRY_S
             if self.caps is None:
                 self.breaker.failure()
                 raise Unavailable("caps_unknown")
@@ -150,7 +153,7 @@ class RemoteProvider:
             raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
         if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
             raise Unavailable("no_time")
-        async with self._slot(deadline_s) as deadline_s:   # a request never has more in flight to one provider than it accepts
+        async with self._slot(deadline_s, ask.speculative) as deadline_s:   # a request never has more in flight to one provider than it accepts
             return await self._ask(ask, deadline_s, prefix)
 
     def _semaphore(self) -> asyncio.Semaphore:
@@ -163,9 +166,11 @@ class RemoteProvider:
         return self._slots[2]
 
     @asynccontextmanager
-    async def _slot(self, deadline_s: float):
-        """Yields the deadline left after the wait for a free slot: the wait counts against it."""
+    async def _slot(self, deadline_s: float, speculative: bool = False):
+        """Yields the deadline left after the wait for a free slot: the wait counts against it. A speculative ask never waits: busy at once, breaker and shed untouched."""
         start, sem = self.clock(), self._semaphore()
+        if speculative and sem.locked():
+            raise Unavailable("busy")
         try:
             async with asyncio.timeout(deadline_s):
                 await sem.acquire()
@@ -181,6 +186,7 @@ class RemoteProvider:
     async def _ask(self, ask: Ask, deadline_s: float, prefix: str) -> tuple[SearchResult, bool]:
         supports = self.caps.get("supports")
         supports = supports if isinstance(supports, dict) else {}
+        probe = self.breaker.failures >= self.breaker.threshold   # allowed while the threshold is met: this ask is the probe
         if not self.breaker.allow():
             raise Unavailable("breaker_open")
         keeps = supports.get("include_superseded") is True   # a provider that keeps history is asked for it, never for a date: as_of would hide an unchanged document dated at upload (E21)
@@ -203,6 +209,10 @@ class RemoteProvider:
                 self.breaker.trip(e.retry_after_s)   # a 429's Retry-After keeps the primary skipped until it passes
             else:
                 self.breaker.failure()
+            raise
+        except asyncio.CancelledError:   # a caller that left says nothing of the provider: its probe is free again; any other cancel (a worker's timeout) keeps the cooldown
+            if probe and CALLER_LEFT.get():
+                self.breaker.neutral()
             raise
         except Exception as e:   # anything else is an outage too: the breaker counts it and the next provider is asked
             self.breaker.failure()

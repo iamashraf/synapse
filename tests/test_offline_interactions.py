@@ -15,6 +15,8 @@ from test_knowledge_agents import EVERYDAY_FEE, PREMIER_FEE, QEVERY, QPREM, Fake
 from synapse.guard import mask_search, mask_speech
 from synapse.knowledge.answers import search_query
 from synapse.workers import common, handoff_presearch, latency_budget, lines, pace, prefix_warm
+from synapse.workers import knowledge_search
+from synapse.workers.knowledge_client import KnowledgeUnavailable
 from synapse.workers.knowledge_search import Searching, ground
 
 CARD = "4539 1488 0343 6467"
@@ -56,7 +58,7 @@ class Gauge(FakeKnowledge):
 @pytest.fixture(autouse=True)
 def _ack_at_the_default(monkeypatch):
     monkeypatch.setenv("SPEECH_ACK_DELAY", "0.8")
-    monkeypatch.delenv("SPEECH_KNOWLEDGE_ACK", raising=False)
+    monkeypatch.setenv("SPEECH_KNOWLEDGE_ACK", "1")   # off by default: these scenarios run with the ack on
 
 
 def acks(h) -> int:
@@ -178,16 +180,16 @@ def test_a_decline_after_a_slow_search_says_the_line_for_its_cause_and_offers_a_
 # (f) the flags default off where specified
 
 
-def test_the_hand_off_flags_default_off_and_the_ack_stays_on_in_code_budget_and_compose(monkeypatch):
+def test_the_hand_off_flags_and_the_ack_default_off_in_code_budget_and_compose(monkeypatch):
     for env in ("HANDOFF_PRESEARCH", "WARM_AT_HANDOFF", "SPEECH_KNOWLEDGE_ACK"):
         monkeypatch.delenv(env, raising=False)
     assert not handoff_presearch.enabled() and not prefix_warm.WARM_AT_HANDOFF
-    assert pace.settings({}).knowledge_ack is True
+    assert pace.settings({}).knowledge_ack is False
     code, env = latency_budget.CODE, latency_budget.COMPOSE_ENV
-    assert code["handoff_presearch"][0] is False and code["warm_at_handoff"][0] is False and code["knowledge_ack"][0] is True
-    assert (env["HANDOFF_PRESEARCH"][0], env["WARM_AT_HANDOFF"][0], env["SPEECH_KNOWLEDGE_ACK"][0]) == ("0", "0", "1")
+    assert code["handoff_presearch"][0] is False and code["warm_at_handoff"][0] is False and code["knowledge_ack"][0] is False
+    assert (env["HANDOFF_PRESEARCH"][0], env["WARM_AT_HANDOFF"][0], env["SPEECH_KNOWLEDGE_ACK"][0]) == ("0", "0", "0")
     text = (ROOT / "deploy" / "compose.yaml").read_text()
-    for default in ("HANDOFF_PRESEARCH: ${HANDOFF_PRESEARCH:-0}", "WARM_AT_HANDOFF: ${WARM_AT_HANDOFF:-0}", "SPEECH_KNOWLEDGE_ACK: ${SPEECH_KNOWLEDGE_ACK:-1}"):
+    for default in ("HANDOFF_PRESEARCH: ${HANDOFF_PRESEARCH:-0}", "WARM_AT_HANDOFF: ${WARM_AT_HANDOFF:-0}", "SPEECH_KNOWLEDGE_ACK: ${SPEECH_KNOWLEDGE_ACK:-0}"):
         assert default in text
 
 
@@ -218,3 +220,75 @@ def test_a_card_number_in_a_follow_up_is_withheld_in_every_search_and_in_speech_
     d = issued_deps(True)
     assert mask_speech(spoken, common.call_vocab(d), common.speakable_ids(d)) == spoken
     assert "4539" not in mask_speech(f"Order number 4821 and card {CARD}.", common.call_vocab(d), common.speakable_ids(d))
+
+
+# (h) the follow-up's searches share one budget: each gets what is left, and a spent budget declines by its cause
+
+TOPIC_PASSAGE = {"status": "ok", "passages": [{"document": "Premier account", "text": "The Premier account costs 12 a month."}]}
+FOLLOW_UP = f"and what about the fee? my card is {CARD}"   # the card words name nothing the topic's passage has, so the plain search follows
+
+
+class Budgeted:
+    """A client whose n-th search takes `steps[n][0]` seconds and then answers or raises `steps[n][1]`; it keeps the budget each was sent."""
+
+    def __init__(self, steps):
+        self.steps, self.budgets = steps, []
+
+    async def search(self, query, tags=(), past=None, budget_s=None):
+        hold, result = self.steps[len(self.budgets)]
+        self.budgets.append(budget_s)
+        await asyncio.sleep(hold)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def ground_follow_up(monkeypatch, steps):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 1.0)
+    client, deps = Budgeted(steps), types.SimpleNamespace(call_id="c1")
+
+    async def go():
+        began = asyncio.get_running_loop().time()
+        try:
+            return await ground(client, FOLLOW_UP, deps, (), QPREM, lambda stage: None, lambda: None), None
+        except Exception as e:
+            return None, e
+        finally:
+            elapsed.append(asyncio.get_running_loop().time() - began)
+    elapsed: list[float] = []
+    result, error = asyncio.run(go())
+    return client, result, error, elapsed[0]
+
+
+def test_each_search_of_a_follow_up_is_sent_what_is_left_of_the_one_budget(monkeypatch):
+    client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), (0.1, {"status": "not_in_context", "passages": []})])
+    assert error is None and len(client.budgets) == 2 and elapsed <= 1.0
+    assert client.budgets[0] == pytest.approx(1.0, abs=0.05) and client.budgets[1] == pytest.approx(0.7, abs=0.1)
+
+
+@pytest.mark.parametrize("plain,line", [((5.0, None), lines.KNOWLEDGE_SLOW),
+                                        ((0.0, KnowledgeUnavailable("status 503", "breaker_open")), lines.KNOWLEDGE_DOWN)], ids=["plain_runs_out", "plain_breaker_open"])
+def test_a_rejected_topic_search_then_a_plain_one_that_fails_declines_by_its_cause_within_the_budget(monkeypatch, plain, line):
+    client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), plain])
+    assert result is None and knowledge_search.down_line(error) == line and elapsed <= 1.05
+    assert client.budgets[1] < client.budgets[0] - 0.25   # the plain search was sent what the topic search left
+
+
+def test_a_spent_budget_sends_no_plain_search_and_declines_slow(monkeypatch):
+    client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.8, TOPIC_PASSAGE)])
+    assert result is None and isinstance(error, TimeoutError) and len(client.budgets) == 1 and elapsed <= 1.0
+    assert knowledge_search.down_line(error) == lines.KNOWLEDGE_SLOW
+
+
+@pytest.mark.parametrize("plain,line", [(httpx.Response(503, json={"reason": "deadline"}), lines.KNOWLEDGE_SLOW),
+                                        (httpx.Response(503, json={"reason": "breaker_open"}), lines.KNOWLEDGE_DOWN)], ids=["deadline", "breaker_open"])
+def test_the_caller_never_hears_the_rejected_topic_passage_when_the_plain_search_fails(tmp_path, monkeypatch, plain, line):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 1.5)
+    fk = Gauge({QPREM: PREMIER_FEE})
+    h = kharness(tmp_path, knowledge=fk, audio=0.2, responses=[say(QPREM, "The Premier account costs £12 a month [1].")])
+    joined = search_query(mask_search(f"{FOLLOW_UP} {QPREM}", h.call_id))
+    fk.results[joined], fk.holds[joined] = PREMIER_FEE, 0.3
+    fk.replies[search_query(mask_search(FOLLOW_UP, h.call_id))] = plain
+    h.run(QPREM); h.run(FOLLOW_UP)
+    h.close()
+    assert h.assistant_texts()[-1] == line + " " + lines.HUMAN_OFFER and fk.peak == 1 and len(fk.sent()) == 3

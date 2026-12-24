@@ -22,7 +22,6 @@ SPOKEN = "A SWIFT payment costs £15."
 @pytest.fixture(autouse=True)
 def _delay(monkeypatch):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
-    monkeypatch.setenv("SPEECH_KNOWLEDGE_ACK", "0")  # these test the legacy rotation; test_knowledge_ack.py the default
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
 
 

@@ -39,8 +39,8 @@ CODE: dict[str, tuple[object, str]] = {
     "aec_warmup": (0.5, "the library default is 3.0; barge-in works sooner after the agent starts speaking"),
     # fillers
     "filler_delay": (0.6, "idle time before a tool's waiting line; a healthy bank call answers sooner"),
-    "knowledge_ack": (True, "a knowledge search gets one short ack in place of the rotating filler; SPEECH_KNOWLEDGE_ACK=0 brings the filler back"),
-    "ack_delay": (0.8, "idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=0 restores the filler"),
+    "knowledge_ack": (False, "off: the rotating filler; SPEECH_KNOWLEDGE_ACK=1 gives a knowledge search one short ack in place of it"),
+    "ack_delay": (0.8, "idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=1 sets the ack"),
     "filler_interval": (3.4, "the second waiting line, after the first has played"),
     "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow, and only if none has played yet"),
     # knowledge
@@ -71,7 +71,7 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "SPEECH_ENDPOINT_MAX": ("2.5", "as endpoint_max"),
     "SPEECH_DIGIT_PACE": ("0", "as digit_pace"),
     "SPEECH_FILLER_DELAY": ("0.6", "as filler_delay"),
-    "SPEECH_KNOWLEDGE_ACK": ("1", "as knowledge_ack"),
+    "SPEECH_KNOWLEDGE_ACK": ("0", "as knowledge_ack"),
     "SPEECH_ACK_DELAY": ("0.8", "as ack_delay"),
     "SPEECH_STREAM_TTS": ("", "off: Kokoro returns one batch per sentence, so streaming gains nothing"),
     "SPEECH_MIN_SENTENCE_LEN": ("", "the library's sentence splitter default"),

@@ -43,8 +43,8 @@ Read from the worker modules by `latency_budget.current()`.
 | `tts_speed` | `1.0` | fixed lines are cached at this speed only |
 | `aec_warmup` | `0.5` | the library default is 3.0; barge-in works sooner after the agent starts speaking |
 | `filler_delay` | `0.6` | idle time before a tool's waiting line; a healthy bank call answers sooner |
-| `knowledge_ack` | `True` | a knowledge search gets one short ack in place of the rotating filler; SPEECH_KNOWLEDGE_ACK=0 brings the filler back |
-| `ack_delay` | `0.8` | idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=0 restores the filler |
+| `knowledge_ack` | `False` | off: the rotating filler; SPEECH_KNOWLEDGE_ACK=1 gives a knowledge search one short ack in place of it |
+| `ack_delay` | `0.8` | idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=1 sets the ack |
 | `filler_interval` | `3.4` | the second waiting line, after the first has played |
 | `filler_worth_s` | `1.5` | a knowledge answer gets a waiting line only after a reply this slow, and only if none has played yet |
 | `knowledge_placement` | `prefetch` | the search starts on the final transcript and the hook waits for it: the model's first request has the passages |
@@ -75,7 +75,7 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `SPEECH_ENDPOINT_MAX` | `2.5` | as endpoint_max |
 | `SPEECH_DIGIT_PACE` | `0` | as digit_pace |
 | `SPEECH_FILLER_DELAY` | `0.6` | as filler_delay |
-| `SPEECH_KNOWLEDGE_ACK` | `1` | as knowledge_ack |
+| `SPEECH_KNOWLEDGE_ACK` | `0` | as knowledge_ack |
 | `SPEECH_ACK_DELAY` | `0.8` | as ack_delay |
 | `SPEECH_STREAM_TTS` | empty | off: Kokoro returns one batch per sentence, so streaming gains nothing |
 | `SPEECH_MIN_SENTENCE_LEN` | empty | the library's sentence splitter default |
@@ -114,5 +114,5 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 
 ## Behaviour changes on deploy
 
-- `SPEECH_KNOWLEDGE_ACK` is on by default: one short ack ("Let me check.") at `SPEECH_ACK_DELAY` replaces the rotating filler for a knowledge search. Set it to 0 to bring the filler back.
+- `SPEECH_KNOWLEDGE_ACK` is off by default: a knowledge search keeps the rotating filler. Set it to 1 only for the live retest: one short ack ("Let me check.") at `SPEECH_ACK_DELAY` then replaces the filler. Compare first-answer audio before and after from the `first_audio_s` and `filler_silence` stage fields.
 - A decline line is now worded by cause: "That is taking longer than I expected." for a deadline, timeout or busy decline, "I can't reach that information right now." otherwise. Chat uses the same two lines on purpose (they say nothing voice-specific), and `service_alerts` counts both as the knowledge-down signal.

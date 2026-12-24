@@ -33,7 +33,7 @@ class Settings:
     digit_window: float = 20.0
     filler_variants: bool = True
     filler_delay: float = 0.6
-    knowledge_ack: bool = True  # a knowledge search gets one short ack at ack_delay; 0 restores the rotating filler at filler_delay
+    knowledge_ack: bool = False  # 1: a knowledge search gets one short ack at ack_delay; 0 (default) keeps the rotating filler at filler_delay
     ack_delay: float = 0.8
     away_timeout: float = 15.0
 

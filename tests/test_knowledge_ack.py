@@ -14,17 +14,17 @@ from synapse.workers import knowledge, lines, pace
 @pytest.fixture(autouse=True)
 def _fast_ack(monkeypatch):
     monkeypatch.setenv("SPEECH_ACK_DELAY", "0.3")
-    monkeypatch.delenv("SPEECH_KNOWLEDGE_ACK", raising=False)
+    monkeypatch.setenv("SPEECH_KNOWLEDGE_ACK", "1")   # off by default: these test the ack
 
 
 def _acks(h) -> int:
     return h.tts.requests.count(lines.ACK_WAIT)
 
 
-def test_the_defaults_are_one_ack_at_point_eight_and_the_old_filler_is_reachable_by_env():
+def test_the_ack_is_off_by_default_and_on_by_env_at_point_eight():
     s = pace.settings({})
-    assert (s.knowledge_ack, s.ack_delay, s.filler_delay) == (True, 0.8, 0.6)
-    assert pace.settings({"SPEECH_KNOWLEDGE_ACK": "0", "SPEECH_ACK_DELAY": "1.5"}) == pace.Settings(knowledge_ack=False, ack_delay=1.5)
+    assert (s.knowledge_ack, s.ack_delay, s.filler_delay) == (False, 0.8, 0.6)
+    assert pace.settings({"SPEECH_KNOWLEDGE_ACK": "1", "SPEECH_ACK_DELAY": "1.5"}) == pace.Settings(knowledge_ack=True, ack_delay=1.5)
 
 
 def test_the_ack_is_short_neutral_and_a_waiting_line_never_an_answer():
@@ -110,7 +110,7 @@ def test_a_search_that_began_earlier_is_acked_at_its_own_clock_not_a_second_dela
     assert said == [lines.ACK_WAIT]
 
 
-def test_the_env_restores_the_rotating_filler_for_a_slow_search(tmp_path, monkeypatch):
+def test_the_env_off_keeps_the_rotating_filler_for_a_slow_search(tmp_path, monkeypatch):
     monkeypatch.setenv("SPEECH_KNOWLEDGE_ACK", "0")
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.7), responses=[say(Q, ANSWER)], audio=0.2)

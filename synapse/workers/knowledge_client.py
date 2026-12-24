@@ -95,9 +95,10 @@ class KnowledgeClient:
         except Exception as e:
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
-    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = (), past: PastRange | None = None) -> dict:
+    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = (), past: PastRange | None = None, budget_s: float | None = None) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
-        real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line."""
+        real tier from call state. One retry on a connect error only: a timeout is not retried, it only delays the fixed line.
+        `budget_s`: all this search may take, sent to the service as its budget and used as the request's timeout."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
         if tag:
             body["tag"] = tag
@@ -105,9 +106,13 @@ class KnowledgeClient:
             body["tags"] = list(tags)
         if past is not None:   # read from the caller's own words, here: the service sees only the masked query, where a year is withheld
             body["past"] = {k: v.isoformat() for k, v in (("start", past.start), ("end", past.end)) if v}
+        timeout = httpx.USE_CLIENT_DEFAULT
+        if budget_s is not None:
+            body["budget_ms"] = max(1, int(budget_s * 1000))
+            timeout = min(TIMEOUT, budget_s)
         for attempt in range(2):
             try:
-                r = await self._http.post("/search", json=body)  # the request hook adds X-Caller-Sid
+                r = await self._http.post("/search", json=body, timeout=timeout)  # the request hook adds X-Caller-Sid
                 break
             except httpx.TransportError as e:
                 if attempt or not isinstance(e, httpx.ConnectError):

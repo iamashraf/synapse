@@ -47,6 +47,7 @@ from synapse.workers.knowledge_spec import Speculation, Started
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
+MIN_SEARCH_S = 0.5  # under this the service's hop back (0.2 s) leaves a provider no time: no search is sent
 UNAVAILABLE = "unavailable"
 _SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
 _WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
@@ -99,7 +100,8 @@ def joins_topic(masked: str, topic: str) -> bool:
 async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[str, ...], topic: str, mark, sent) -> tuple[list[dict], float]:
     """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
     and the plain words only when that search is below the floor or fails, or finds nothing that shares a content word with the
-    line (answers.shares_content_word), one after the other: a provider takes one at a time.
+    line (answers.shares_content_word), one after the other: a provider takes one at a time. Together they take at most PREFETCH_BUDGET:
+    each gets what is left, and when under MIN_SEARCH_S is left the second search is not sent (a TimeoutError, as when the budget ends mid-search).
     Only a line that reads as a follow-up (answers.is_follow_up) and names no product new to the topic sends the topic search:
     any other gets one search, its none final. `sent` is called before each /search request.
     Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
@@ -113,10 +115,15 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
         queries.insert(0, search_query(masked_query(f"{raw} {topic}", deps)))
     mark("search_sent")
     bodies = []
+    loop = asyncio.get_running_loop()
+    end = loop.time() + PREFETCH_BUDGET
     for i, query in enumerate(queries):
+        if (left := end - loop.time()) < MIN_SEARCH_S and i:   # the first search always goes
+            raise TimeoutError("search budget spent")
         sent()
         try:
-            body = await client.search(query, tags=tags, past=past)
+            async with asyncio.timeout(left):
+                body = await client.search(query, tags=tags, past=past, budget_s=min(left, TIMEOUT))
         except Exception as e:
             if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
                 raise

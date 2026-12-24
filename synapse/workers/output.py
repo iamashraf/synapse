@@ -8,6 +8,7 @@ from typing import Protocol
 from livekit.agents import FlushSentinel, llm
 from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
+from synapse.knowledge.answers import product_claim
 from synapse.workers import lines
 from synapse.workers.fixed_audio import clause_cut
 
@@ -152,6 +153,35 @@ class CodeSaysOffer:
 
     def finish(self) -> list[str]:
         return []
+
+
+class NoProductClaims:
+    """For an agent that cannot search the documents: a sentence stating an amount, a percent, a period, a fee, a limit or a right
+    is dropped, since only the bank's documents may say it. A reply left with nothing says the refusal and the offer of a person,
+    as a knowledge agent does. A tool call clears the reply so far: the answer after it is judged on its own."""
+
+    def __init__(self) -> None:
+        self._head, self._dropped, self._said = "", False, False
+
+    def push_clause(self, head: str) -> list[str]:
+        self._head = head  # judged with the rest of its sentence
+        return []
+
+    def push(self, sentence: str) -> list[str]:
+        sentence, self._head = self._head + sentence, ""
+        if product_claim(sentence):
+            self._dropped = True
+            return []
+        self._said = self._said or bool(sentence.strip())
+        return [sentence]
+
+    def tool_call(self) -> list[str]:
+        self._dropped = self._said = False
+        return []
+
+    def finish(self) -> list[str]:
+        refuse, self._dropped, self._said = self._dropped and not self._said, False, False
+        return [lines.knowledge_refusal() + " " + lines.HUMAN_OFFER] if refuse else []
 
 
 class _CheckFailed(Exception):

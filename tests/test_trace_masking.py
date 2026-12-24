@@ -410,6 +410,11 @@ def test_a_number_under_an_unlisted_key_stays_masked_even_beside_a_listed_one():
     assert all(str(n) not in str(attrs[k]) for k, n in (("synapse.knowledge.account", 12345678), ("synapse.ops", 12345678), ("x.stage_a_ms", 12345)))
 
 
+@pytest.mark.parametrize("key", ["synapse.some.unlisted_s", "synapse.knowledge.unlisted_ms"])
+def test_an_unlisted_timing_key_with_a_card_length_value_stays_masked(key):
+    assert "4929123456781234" not in str(export_one({key: 4929123456781234}).attributes)
+
+
 @pytest.mark.parametrize("key", ["synapse.knowledge.total_ms", "synapse.knowledge.searches", "synapse.knowledge.stage_end_ms"])
 def test_a_string_under_a_listed_numeric_key_stays_masked(key):
     assert "4821" not in str(export_one({key: "sort code 4821"}).attributes)

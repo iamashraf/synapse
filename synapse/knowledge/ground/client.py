@@ -84,7 +84,7 @@ class GroundClient:
             raise Unavailable("tls" if _is_tls(e) else "closed" if isinstance(e, (httpx.ReadError, httpx.RemoteProtocolError)) else "transport") from None
 
     async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
-                     prefix: str, include_superseded: bool = False) -> Grounded:
+                     prefix: str, include_superseded: bool = False, max_evidence_chars: int | None = None) -> Grounded:
         labels = labels_for(tier, agent)
         body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(max(deadline_s - DECLINE_LEAD_S, deadline_s / 2) * 1000)), "max_items": top_k}   # never under half the wait: a tiny budget is not sent as 1 ms
         if tags:
@@ -93,8 +93,11 @@ class GroundClient:
             body["as_of"] = as_of.isoformat()
         if include_superseded:   # never null and never false: v0.4 reads a null in a known field as invalid
             body["include_superseded"] = True
+        if max_evidence_chars is not None:   # only to a provider that declares supports.evidence_budget: a strict one may refuse an unknown field
+            body["max_evidence_chars"] = max_evidence_chars
         raw = await self._send("POST", "/v1/ground", deadline_s + GRACE_S, body)
-        return parse(raw, frozenset(labels), top_k, allow_old=bool(as_of) or include_superseded, prefix=prefix)
+        return parse(raw, frozenset(labels), top_k, allow_old=bool(as_of) or include_superseded, prefix=prefix,
+                     sized=max_evidence_chars is not None)
 
     async def capabilities(self, budget_s: float) -> dict:
         try:

@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from synapse.knowledge.ground.client import DEFAULT_PEER, GRACE_S
+from synapse.knowledge.ground.mapping import MAX_ITEM_CHARS
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE
 from synapse.pki.spec import IDENTITIES
 from synapse.providers.config import (
@@ -21,6 +22,7 @@ from synapse.providers.secrets import ConfigError
 log = logging.getLogger("synapse.knowledge.ground")
 DEFAULT_FILE = REPO_ROOT / "deploy" / "grounding.toml"
 BREAKER_THRESHOLD, BREAKER_COOLDOWN_S = 3, 10.0   # a provider's defaults: consecutive failures that open its breaker, and how long it stays open
+EVIDENCE_CHARS = 1280   # the evidence budget sent to a provider that sizes its evidence: 320 tokens at 4 characters each
 OUTER_QUERY_CHARS = 2000   # /search refuses a longer question before any provider is asked; each provider's own limit is the real ceiling
 
 
@@ -37,6 +39,7 @@ class GroundProvider(_Strict):
     judges: bool = False   # recorded on the provider: whether its none may be trusted as final
     breaker_threshold: int = Field(BREAKER_THRESHOLD, ge=1, le=100)
     breaker_cooldown_s: float = Field(BREAKER_COOLDOWN_S, gt=0, le=3600)
+    max_evidence_chars: int = Field(EVIDENCE_CHARS, ge=1, le=MAX_ITEM_CHARS)   # total over all items; sent only when its capabilities declare supports.evidence_budget
 
     @field_validator("url")
     @classmethod

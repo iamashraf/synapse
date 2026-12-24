@@ -52,6 +52,7 @@ class Served:
     provider_ms: float = 0.0   # the provider's own time for this answer; 0 from the cache
     breaker: str = "closed"   # the serving provider's breaker after the call
     verify: str = "-"   # evidence against the approved documents: ok, mismatch (kept, log mode), dropped, cached, off or - (nothing to check)
+    budget: int | None = None   # the max_evidence_chars the serving provider was sent, None when it sizes nothing
 
 
 def _past(ask: Ask) -> bool:
@@ -86,9 +87,9 @@ class GroundRouter:
 
     def _key(self, p: RemoteProvider, ask: Ask) -> tuple:
         """The serving provider, its index version, the labels the tier and agent map to, the edition asked for and the question. The tags SENT
-        (not the ones asked: before the capabilities load none are sent) and top_k are in it too: they change what the provider returns."""
+        (not the ones asked: before the capabilities load none are sent), top_k and the evidence budget sent are in it too: they change what the provider returns."""
         return (p.name, p.index_version, labels_for(ask.tier, ask.agent), ask.as_of, ask.include_superseded, ask.window,
-                tuple(sorted(p.sent_tags(ask.tag))), ask.cfg.top_k, normal(ask.query).casefold())
+                tuple(sorted(p.sent_tags(ask.tag))), ask.cfg.top_k, p.sent_budget(), normal(ask.query).casefold())
 
     def _screen(self, p: RemoteProvider, result: SearchResult, past: bool = False) -> tuple[SearchResult, bool]:
         """(result, whole). Evidence whose document is withdrawn is dropped, fail closed and loudly: a provider that still serves it is faulty.
@@ -187,7 +188,7 @@ class GroundRouter:
             try:
                 if (hit := self._cache.get(key := self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
                     if again := await self._recheck(p, route, ask, hit[1]):
-                        return Served(again[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), again[1])
+                        return Served(again[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), again[1], p.sent_budget())
                     self._cache.pop(key, None)
                 deadline = remaining_s - (self.clock() - start) - GRACE_S
                 result, cacheable, verdict = await self._ask(p, route, ask, min(deadline, p.timeout_s or deadline))
@@ -212,7 +213,7 @@ class GroundRouter:
                 self._cache.move_to_end(key)
                 while len(self._cache) > CACHE_MAX:
                     self._cache.popitem(last=False)
-            return Served(result, p.name, first_error, p.name, why, spent * 1000, p.breaker.state(), verdict)
+            return Served(result, p.name, first_error, p.name, why, spent * 1000, p.breaker.state(), verdict, p.sent_budget())
         raise last
 
     async def probe(self) -> list[str]:
@@ -283,5 +284,5 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
-                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s)
+                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s, evidence_chars=e.max_evidence_chars)
     return GroundRouter(providers, routes, mode=cfg.mode, verify=cfg.verify_evidence)

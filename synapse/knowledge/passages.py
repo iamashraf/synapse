@@ -30,6 +30,9 @@ class Passage:
     tags: tuple[str, ...] = ()
     scope: str = SHARED   # SHARED, or the one agent label that may see this passage
     valid_until: str | None = None   # exclusive end of an old edition's validity (contract v0.4 E13), None when current or end unknown
+    sized: bool = False   # the provider sized this text to the evidence budget Synapse sent (contract v0.5): it is never trimmed again
+    evidence_truncated: bool = False   # sized: shorter than the provider's section that holds the quote
+    exceeds_budget: bool = False   # sized: the quote alone is over the budget, so the text is the quote's own units
 
 
 def parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[str]]]]:

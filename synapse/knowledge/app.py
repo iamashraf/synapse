@@ -110,10 +110,10 @@ def _tier(body_tier: str, state: str) -> str:
 
 def response_body(result: gate.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP,
                   settings: RetrievalSettings = RetrievalSettings()) -> dict:
-    """The /search answer: each passage trimmed to `cap` tokens around the query."""
+    """The /search answer: each passage trimmed to `cap` tokens around the query, except one the provider sized to the evidence budget."""
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
-        text = trim_passage(p.text, query, cap, count_tokens)
+        text = p.text if p.sized else trim_passage(p.text, query, cap, count_tokens)   # sized, also over budget: the provider's span is the answer's, mapping's MAX_ITEM_CHARS bounds it
         if p.superseded_by:   # the period is part of the text the reply is checked against, and the reply must say it (a sentence that cites an old edition names its period)
             until = f"until {p.valid_until}" if p.valid_until else "end date unknown"
             text = f"[Old edition, in force from {p.effective_date} {until}. Say this period when you use it.] {text}"
@@ -202,6 +202,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d%s ms=%.1f", call_id, status,
                  "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k,
                  f" served={by} provider_error={failed or '-'} route={route} route_why={served.why if served else '-'} verify={served.verify if served else '-'}"
+                 f" budget={served.budget if served and served.budget is not None else '-'} sized={sum(p.sized for p, _ in served.result.passages) if served else 0}"
                  if by else "", (time.perf_counter() - started) * 1000)
         span = trace.get_current_span()   # ids and scores only, never the query
         span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))

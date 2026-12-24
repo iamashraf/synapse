@@ -15,6 +15,7 @@ secret_file = "/run/secrets/knowledge_ground_token"   # mode-600 file; a literal
 server_name = "host.containers.internal"              # optional; needs https
 peer = "ground-provider"                              # optional; the stack identity the provider must hold
 timeout_s = 5.0                                       # optional cap per search
+max_evidence_chars = 1280                             # optional; the evidence budget, sent only if the provider declares supports.evidence_budget
 
 [[route]]
 scope = ["support"]       # optional: the call's agent
@@ -50,6 +51,9 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `verify_evidence` | top level | `log` | `off`, `log` or `enforce`. Whether each evidence item must be part of the host's approved text. See Evidence rules |
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
+| `max_evidence_chars` | provider | 1280 | Evidence budget in characters, total over all items (320 tokens at 4 characters each). Sent only to a provider whose capabilities declare `supports.evidence_budget = true`. 1 to 50000 |
+
+**Evidence budget (contract v0.5).** A provider whose capabilities say `supports.evidence_budget` is true gets `max_evidence_chars` in each request. It returns evidence already sized around the verified quote, so Synapse does not trim it again: the text goes to the prompt block whole, also when an item says `exceeds_budget`. Only the 50,000-character item bound applies. Any other provider gets no budget field and its passages are trimmed to 320 tokens as before. The per-item `evidence_truncated` and `exceeds_budget` are read only from a budgeted reply; a missing or non-boolean value reads as false. The budget sent is part of the cache key, and the search log line ends `budget=<chars or -> sized=<passages>`. Synapse reads the flag, never the contract number: any `0.` contract is accepted.
 
 **Questions.** The speaking agent's tags are the question's type. A tag route matches only when all the question's tags are in the route's `tags`. A question with an extra tag, an out-of-type tag or no tag goes to the default route.
 

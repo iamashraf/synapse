@@ -63,7 +63,7 @@ def _str(v) -> bool:
     return isinstance(v, str) and bool(v)
 
 
-def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Passage:
+def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str, sized: bool = False) -> Passage:
     if not isinstance(item, dict) or not all(_str(item.get(k)) for k in ("id", "text", "sha256", "document_id")):
         raise Unavailable("schema")
     if not EVIDENCE_ID.fullmatch(item["id"]):
@@ -100,20 +100,22 @@ def _passage(item, labels: frozenset[str], allow_old: bool, prefix: str) -> Pass
     return Passage(item["id"] if item["id"].startswith(f"{prefix}:") else f"{prefix}:{item['id']}", item["document_id"],
                    title or item["document_id"], heading or title or item["document_id"], "verified" if "verified" in have else "public",
                    text, old, effective.isoformat(), "", tuple(t for t in tags if t in DOMAIN_TAGS),   # the answer record accepts only the closed tag set
-                   valid_until=until)
+                   valid_until=until, sized=sized,   # the two budget flags are advisory: a missing or non-bool value reads as false, never a refusal
+                   evidence_truncated=sized and item.get("evidence_truncated") is True, exceeds_budget=sized and item.get("exceeds_budget") is True)
 
 
-def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str) -> Grounded:
-    """The one boundary: whatever shape the provider sends, the outcome is a Grounded or an Unavailable, never another exception."""
+def parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, sized: bool = False) -> Grounded:
+    """The one boundary: whatever shape the provider sends, the outcome is a Grounded or an Unavailable, never another exception.
+    sized: the request carried an evidence budget, so every item is the provider's sized text."""
     try:
-        return _parse(raw, labels, top_k, allow_old, prefix)
+        return _parse(raw, labels, top_k, allow_old, prefix, sized)
     except Unavailable:
         raise
     except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
         raise Unavailable("schema") from None
 
 
-def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str) -> Grounded:
+def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, prefix: str, sized: bool = False) -> Grounded:
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):
@@ -135,7 +137,7 @@ def _parse(raw: bytes, labels: frozenset[str], top_k: int, allow_old: bool, pref
         return Grounded(SearchResult("not_in_context", 0.0, []), body["index_version"], not degraded)
     if not body["evidence"]:
         raise Unavailable("empty")
-    passages = [_passage(e, labels, allow_old, prefix) for e in body["evidence"]]
+    passages = [_passage(e, labels, allow_old, prefix, sized) for e in body["evidence"]]
     if len({p.passage_id for p in passages}) != len(passages):
         raise Unavailable("schema")   # two quotes under one id: the reply's citations would be ambiguous
     # a low or degraded answer sits at the gate, so the reply offers the caller a human

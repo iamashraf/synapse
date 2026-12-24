@@ -234,6 +234,7 @@ SPAN_KEYS = frozenset({
     "synapse.guard.verdict", "synapse.guard.check", "synapse.guard.slot.class", "synapse.guard.slot.tool", "synapse.guard.slot.param",
     "synapse.guard.slot.decision", "synapse.guard.slot.digits", "synapse.guard.slot.policy_version",
     "synapse.observer.value", "synapse.observer.error", "synapse.knowledge.status", "synapse.knowledge.search_from",
+    "synapse.knowledge.searches",
     # Langfuse's trace and release labels (trace_labels, call_tags, set_call): checked here too, so a wrong value is withheld
     RELEASE_KEY, ENVIRONMENT_KEY, TAGS_KEY, TRACE_NAME_KEY})
 _MOMENT_LABELS = ("synapse.tool.outcome", "synapse.tool.kind", "synapse.tool.reason", "synapse.guard.verdict", "synapse.flow.node_status",

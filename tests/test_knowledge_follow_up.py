@@ -111,3 +111,49 @@ def test_no_topic_means_one_search(tmp_path):
     fake.parallel = False
     _prefetch(tmp_path, fake, topic="")
     assert fake.sent == [Q]
+
+
+class Plain(Gated):
+    """Replies by query from `plan`, NOT_IN_CONTEXT for any other, no waiting for a follow-up."""
+    parallel = False
+
+    def __init__(self, plan):
+        super().__init__(None, None)
+        self.plan = plan
+
+    async def ahandle(self, request):
+        query = json.loads(request.content)["query"]
+        self.plan.setdefault(query, NOT_IN_CONTEXT)
+        return await super().ahandle(request)
+
+
+def _prefetch_words(tmp_path, fake, words, topic=TOPIC):
+    h = kharness(tmp_path, knowledge=fake)
+    g = h.session.current_agent.grounding
+    g._topic = topic
+    return h.runner.run(g.prefetch(words, filler=False))
+
+
+STANDALONE = "What does card use abroad cost"
+
+
+def test_a_line_that_names_its_subject_sends_one_search_beside_a_last_topic(tmp_path):
+    fake = Plain({STANDALONE: CARDS})
+    assert _prefetch_words(tmp_path, fake, STANDALONE).shown and fake.sent == [STANDALONE]
+
+
+def test_a_judged_none_on_a_line_that_names_its_subject_is_final(tmp_path):
+    fake = Plain({})
+    assert _prefetch_words(tmp_path, fake, STANDALONE) == knowledge_search.NOT_IN_CONTEXT and fake.sent == [STANDALONE]
+
+
+def test_a_what_about_line_sends_the_topic_search_beside_it(tmp_path):
+    words = "and what about for Everyday?"
+    fake = Plain({f"{words} {TOPIC}": CARDS})
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [words, f"{words} {TOPIC}"]
+
+
+def test_no_topic_means_one_search_for_a_follow_up_too(tmp_path):
+    fake = Plain({})
+    _prefetch_words(tmp_path, fake, "and what about for Everyday?", topic="")
+    assert fake.sent == ["and what about for Everyday?"]

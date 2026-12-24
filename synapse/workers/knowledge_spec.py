@@ -42,7 +42,7 @@ class Speculation:
     """At most one search in flight: each final transcript replaces the last one's search with one for the whole text so
     far, while the turn's requests stay within MAX_REQUESTS."""
 
-    def __init__(self, may: Callable[[str], bool], search: Callable[[str], Coroutine], cost: Callable[[], int],
+    def __init__(self, may: Callable[[str], bool], search: Callable[[str], Coroutine], cost: Callable[[str], int],
                  whole: Callable[[str], bool] = whole_enough):
         self._may, self._search, self._cost, self._whole = may, search, cost, whole
         self._text = ""
@@ -56,13 +56,13 @@ class Speculation:
         self.cancel()
         # "if four eight two is my" may go on "PIN", which makes the whole line strict: such words wait for the rest
         self._held = not self._whole(self._text)
-        if self._sent + self._cost() <= MAX_REQUESTS and not self._held and self._may(self._text):
+        if self._sent + self._cost(self._text) <= MAX_REQUESTS and not self._held and self._may(self._text):
             task = asyncio.create_task(self._send(self._text))
             task.add_done_callback(_read)
             self._live = Started(self._text, key, task, asyncio.get_running_loop().time())
 
     async def _send(self, text: str):
-        cost = self._cost()
+        cost = self._cost(text)
         if self._sent + cost > MAX_REQUESTS or not self._may(text):  # just before the request: the flow may have moved
             raise Refused
         self._sent += cost

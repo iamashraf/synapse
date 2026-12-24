@@ -24,6 +24,14 @@ def test_query_helpers():
     assert not is_ack("") and not is_ack("ok thanks that is all you got it much")
 
 
+def test_a_follow_up_leans_on_the_last_answer():
+    from synapse.knowledge.answers import is_follow_up
+    assert is_follow_up("and what about for Everyday?") and is_follow_up("can i check how much it is for me")
+    assert is_follow_up("How about joint accounts") and is_follow_up("for joint ones") and is_follow_up("Premier customers?")
+    assert not is_follow_up("What does card use abroad cost") and not is_follow_up("How much is a SWIFT payment")
+    assert not is_follow_up("") and not is_follow_up("what is the fee on account [number withheld]")
+
+
 def test_unclear_is_hesitation_sounds_only():
     from synapse.knowledge.answers import is_unclear
     assert is_unclear("sorry um the uh what") and is_unclear("Um...") and is_unclear("uh, erm")

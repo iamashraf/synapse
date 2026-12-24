@@ -86,6 +86,20 @@ def is_unclear(text: str) -> bool:
     return 1 <= len(words) <= MAX_UNCLEAR_WORDS and all(w in UNCLEAR_WORDS for w in words) and any(w in HESITATION for w in words)
 
 
+REFERENT_WORDS = frozenset({"it", "its", "it's", "that", "that's", "this", "those", "these", "them", "they", "one", "ones", "same"})
+FOLLOW_UP_OPENERS = (("and",), ("what", "about"), ("how", "about"))
+MAX_FOLLOW_UP_WORDS = 4   # this short, a line rarely names its subject on its own
+
+
+def is_follow_up(text: str) -> bool:
+    """A line that leans on the last answer for its subject ("can I get it for me", "and what about for Everyday?", "for joint
+    ones?"): a referent word, an "and" or "what about" opener, or very few words. Only such a line is searched again with the
+    last topic. Shortcut: words only, no product nouns; a line naming its subject next to "it" still counts as a follow-up."""
+    words = _ack_words(text)
+    return bool(words) and (len(words) <= MAX_FOLLOW_UP_WORDS or any(w in REFERENT_WORDS for w in words)
+                            or any(tuple(words[:len(o)]) == o for o in FOLLOW_UP_OPENERS))
+
+
 def is_farewell(text: str) -> bool:
     """An acknowledgement that finishes the call ("thanks, bye", "no, that's all"); a bare "thanks" or "no thanks" is not one."""
     return is_ack(text) and bool(FAREWELL.search(" ".join(_ack_words(text))))

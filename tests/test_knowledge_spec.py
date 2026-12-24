@@ -33,7 +33,7 @@ def spec(may=lambda text: True, cost=1):
         searched.append(text)
         await asyncio.sleep(10)
         return []
-    return Speculation(may, search, lambda: cost), searched
+    return Speculation(may, search, lambda text: cost), searched
 
 
 def test_the_turns_words_take_the_search_their_final_started():
@@ -402,10 +402,14 @@ def test_a_text_ending_in_a_number_or_a_word_that_may_join_one_starts_no_search(
     run(go())
 
 
+FOLLOW = "and how much is it for me"  # reads as a follow-up (answers.is_follow_up): the topic search goes beside it
+
+
 def test_the_follow_up_topic_is_masked_for_search_with_the_turns_words(tmp_path):
     def topic(h):
         h.session.current_agent.grounding._topic = "my son turns 16 on 12 June can he open an ISA"
-    _, _, h = spoken_turn(tmp_path, [Q], Q, prepare=topic)
+    _, stages, h = spoken_turn(tmp_path, [FOLLOW], FOLLOW, prepare=topic)
+    assert [s[3]["synapse.knowledge.searches"] for s in stages] == [2]
     assert len(h.searched) >= 2 and not any("June" in q for q in h.searched)
 
 
@@ -413,8 +417,14 @@ def test_a_number_in_the_follow_up_topic_is_withheld_while_a_cue_window_is_open(
     def prepare(h):
         cue_state.step(h.call_id, "Please say your PIN")
         h.session.current_agent.grounding._topic = "what is the fee on account 482"
-    _, _, h = spoken_turn(tmp_path, [Q], Q, prepare=prepare)
+    _, _, h = spoken_turn(tmp_path, [FOLLOW], FOLLOW, prepare=prepare)
     assert len(h.searched) >= 2 and not any("482" in q for q in h.searched)
+
+def test_a_line_that_names_its_subject_sends_one_search_even_with_a_last_topic(tmp_path):
+    def topic(h):
+        h.session.current_agent.grounding._topic = "What does card use abroad cost"
+    _, stages, h = spoken_turn(tmp_path, [Q], Q, prepare=topic)
+    assert h.searched == [Q] and [s[3]["synapse.knowledge.searches"] for s in stages] == [1]
 
 
 def test_the_models_search_query_is_masked_for_search_before_it_leaves(tmp_path):

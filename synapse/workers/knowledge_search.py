@@ -17,6 +17,7 @@ from synapse.knowledge.answers import (
     asks_about_past,
     asks_for_human,
     is_ack,
+    is_follow_up,
     is_unclear,
     search_query,
     search_result_text,
@@ -84,7 +85,7 @@ class Searching:
         finally:
             if filler:
                 filler.cancel()
-            self._search_stage(began, ended, early[2] if early else "turn" if filler else "reply")
+            self._search_stage(began, ended, early[2] if early else "turn" if filler else "reply", self._requests(text))
         for body in bodies:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
@@ -94,18 +95,18 @@ class Searching:
         formatted = self.sources.number(current[:cap] if cap else current)
         return formatted if formatted.text else NOT_IN_CONTEXT
 
-    def _search_stage(self, began: float, ended: float | None, source: str) -> None:
+    def _search_stage(self, began: float, ended: float | None, source: str, searches: int) -> None:
         """The search's own stage on the turn (the knowledge stage spans the whole reply), from its start (before the commit
         when the final transcript started it) to its reply, or to now for one that failed or ran out of time."""
         if (turns := getattr(getattr(self.session.userdata, "evidence", None), "turns", None)) is None:
             return
         now = time.time()
         turns.stage("knowledge_search", now - (asyncio.get_running_loop().time() - began), ended or now,
-                    {"synapse.knowledge.search_from": source})
+                    {"synapse.knowledge.search_from": source, "synapse.knowledge.searches": searches})
 
-    def _requests(self) -> int:
+    def _requests(self, raw: str) -> int:
         """/search requests one _search sends: the follow-up topic adds the second."""
-        return 2 if self._topic else 1
+        return 2 if self._topic and is_follow_up(self._masked(raw)) else 1
 
     def _masked(self, raw: str) -> str:
         deps: CallDeps = self.session.userdata
@@ -120,12 +121,13 @@ class Searching:
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
         none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
+        Only a line that reads as a follow-up (answers.is_follow_up) sends the second: any other gets one search, its none final.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
         touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
         topic, follow, masked = self._topic, None, self._masked(raw)
         past = self._past(raw)   # from the caller's own words: the masked query has lost a year
         first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, past=past))
-        if topic:
+        if topic and is_follow_up(masked):
             # the whole query masked: the topic was masked for the record, not for search
             follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags, past=past))
         try:

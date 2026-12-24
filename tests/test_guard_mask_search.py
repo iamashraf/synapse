@@ -4,8 +4,7 @@ import re
 
 import pytest
 
-from synapse.callstate.transcript import add_line, view
-from synapse.guard import cue_state, mask_caller, mask_display, mask_search
+from synapse.guard import cue_state, mask_display, mask_search
 
 CALL = "s" * 32
 
@@ -62,33 +61,30 @@ def test_a_query_counts_no_line_of_the_cue_window():
 YEAR_Q = "back in 2025 how much did you take for each cash withdrawal abroad on the everyday card"
 
 
-def test_a_year_in_a_question_is_not_a_secret():
-    assert mask_search(YEAR_Q, CALL) == YEAR_Q
-    assert mask_caller(YEAR_Q, CALL) == YEAR_Q
-    assert mask_display(YEAR_Q) != YEAR_Q  # the default masker is unchanged
-
-
-def test_the_year_stays_in_the_stored_caller_line_and_its_staff_view():
-    lines: list[dict] = []
-    line = add_line(lines, "caller", YEAR_Q, 0, "2026-12-24T00:00:00Z", call_id="t" * 32)
-    assert line["text"] == YEAR_Q and view(lines)[0]["text"] == YEAR_Q
+@pytest.mark.parametrize("q", [YEAR_Q, "what was the fee in 2024", "since 2023 what has the overdraft cost", "the rate during 2022"])
+def test_a_year_after_a_year_word_is_kept_in_the_search_query_only(q):
+    assert mask_search(q, CALL) == q
+    assert mask_display(q) != q  # the default masker, and so the model line, is unchanged
 
 
 @pytest.mark.parametrize("text", [
+    "it's 1999 on the card", "1999 is on the back of my card", "security digits 2023", "the security digits 2023", "yes 2023",
+    "digits are 2023", "pass 1999", "1999 the memorable number", "1985 march 12", "it's 1999", "2023 please", "er 1985 I think",
+    "in march 1985", "in 1985 march 12", "my card ends in 1999", "the pin in 2023", "in 2023 my pin", "I was born in 1985",
     "my date of birth is 12 03 1985", "I was born in 1985 and the fee in 2025", "my card number is 4111 1111 1111 1111",
-    "my pin is 2025", "what was the fee in 2025? my pin is 4821", "card 2025",
+    "my pin is 2025", "what was the fee in 2025? my pin is 4821", "card 2025", "in 2025 the code on the back",
 ])
-def test_a_secret_or_a_year_beside_one_is_still_withheld(text):
-    for out in (mask_search(text, CALL), mask_caller(text, CALL)):
-        assert "[number withheld]" in out
-        assert not re.search(r"1985|4111|4821|2025", out), out
+def test_a_year_without_a_year_word_or_beside_a_secret_word_is_withheld(text):
+    out = mask_search(text, CALL)
+    assert "[number withheld]" in out and not re.search(r"1985|1999|2023|2025|4111|4821", out), out
 
 
-def test_a_year_is_withheld_while_a_cue_window_is_open_for_the_call():
+@pytest.mark.parametrize("cue", ["Please say your PIN", "I need to update my date of birth"])
+def test_a_year_is_withheld_while_a_cue_window_is_open_for_the_call(cue):
     call = CALL[:-1] + "d"
-    cue_state.step(call, "Please say your PIN")
+    cue_state.step(call, cue)
     try:
         assert "2025" not in mask_search(YEAR_Q, call)
-        assert "2025" not in mask_caller(YEAR_Q, call)
+        assert "2024" not in mask_search("what was the fee in 2024", call)
     finally:
         cue_state.end(call)

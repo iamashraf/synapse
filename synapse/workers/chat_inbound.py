@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from livekit.agents import StopResponse, llm
-from synapse.guard import mask_caller, screen
+from synapse.guard import mask_display, screen
 from synapse.workers import lines
 from synapse.workers.common import audit_rows, call_vocab
 
@@ -73,7 +73,7 @@ class ChatReader:
             return await self._advance(eid)
         sess = self._session
         # masked here too: the hook's StopResponse path posts this text as it is
-        msg = llm.ChatMessage(role="user", content=[mask_caller(str(ev["text"]), sess.userdata.call_id, vocab=call_vocab(sess.userdata))])
+        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]), sess.userdata.call_id, vocab=call_vocab(sess.userdata))])
         self._source.typed_ids.add(msg.id)
         self._source.origin = "chat"
         recorded = asyncio.Event()

@@ -354,10 +354,12 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_the_record_names_the_edition(tmp_path, placement):
-    h = kharness(tmp_path, knowledge={QP: ok(CARD_NOW, CARD_2025)}, responses=[say(QP, "Card use abroad cost 2.99% [2].")])
+    # only the search keeps the year (the as_of need); the model line withholds it. The llm_node placement searches the masked line.
+    searched = QP if placement == "prefetch" else mask_display(QP)
+    h = kharness(tmp_path, knowledge={searched: ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
-    assert h.knowledge.calls[0][0] == QP   # a plain year in a question is not a secret: the model line and the search keep it (mask_caller)
-    assert user_texts(h.llm.requests[0])[-1] == QP
+    assert h.knowledge.calls[0][0] == searched
+    assert user_texts(h.llm.requests[0])[-1] == mask_display(QP) != QP
     assert h.assistant_texts()[-1] == "Card use abroad cost 2.99%."
     assert h.knowledge_log()[-1]["passages"] == ["fees-cards-2025#1"]
 

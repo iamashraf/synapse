@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from synapse.callstate.transcript import add_line, mask as store_mask
-from synapse.guard import mask_caller, mask_display, mask_keeping_numbers, mask_search, mask_speech, public_numbers
+from synapse.guard import mask_display, mask_keeping_numbers, mask_search, mask_speech, public_numbers
 from synapse.tracing import mask_text
 
 NUMBER_WORDS = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
@@ -49,7 +49,6 @@ def survives(out: str, digits: str, short: str | None) -> bool:
 def paths(text: str):
     call = uuid.uuid4().hex
     yield "mask_display", mask_display(text, uuid.uuid4().hex)
-    yield "mask_caller", mask_caller(text, uuid.uuid4().hex)
     yield "mask_search", mask_search(text, call)
     yield "transcript", store_mask(text, call_id=uuid.uuid4().hex)
     yield "trace", mask_text(text)
@@ -91,13 +90,14 @@ def test_a_card_split_across_two_turns_is_masked_in_both_lines():
 ])
 def test_a_year_is_kept_only_standing_alone_outside_a_secret_cue(text):
     for path, out in paths(text):
-        if path in ("mask_search", "mask_caller", "transcript"):
+        if path in ("mask_search", "transcript"):
             assert not re.search(r"(?<![\d-])(?:2025|1985)(?![\d-])", out), (path, out)
 
 
-def test_a_year_standing_alone_in_a_question_is_kept_where_the_audit_found_it_withheld():
+def test_a_year_in_a_question_is_kept_in_the_search_query_only():
     q = "back in 2025 how much did you take for each cash withdrawal abroad on the everyday card"
-    assert mask_search(q, uuid.uuid4().hex) == q and mask_caller(q, uuid.uuid4().hex) == q and store_mask(q, call_id=uuid.uuid4().hex) == q
+    assert mask_search(q, uuid.uuid4().hex) == q
+    assert "2025" not in store_mask(q, call_id=uuid.uuid4().hex) and "2025" not in mask_display(q)
 
 
 def test_the_trace_mask_keeps_a_plain_amount_and_withholds_a_card_beside_it():
@@ -130,6 +130,6 @@ def test_a_year_beside_a_card_account_or_birth_cue_is_withheld_in_the_model_line
     assert "2025" not in out and "1985" not in out and "4111" not in out
 
 
-def test_a_plain_year_in_a_question_stays_in_the_model_line():
+def test_a_plain_year_in_a_question_is_withheld_in_the_model_line():
     from synapse.guard.slots import decide
-    assert decide("What did card use abroad cost in 2025", (), "", None).masked == "What did card use abroad cost in 2025"
+    assert "2025" not in decide("What did card use abroad cost in 2025", (), "", None).masked

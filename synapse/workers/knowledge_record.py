@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
-from synapse.guard import KEEP_MAX, mask_caller, mask_keeping_numbers, public_numbers, said_numbers
+from synapse.guard import KEEP_MAX, mask_display, mask_keeping_numbers, public_numbers, said_numbers
 from synapse.knowledge.answerlog import SERVED_LABEL
 from synapse.knowledge.answers import asks_about_past
 from synapse.knowledge.pastrange import utc_today
@@ -176,7 +176,7 @@ class Recording:
         past = asks_about_past(self._asked, utc_today())
         shown = list(shown)[:6] if modelled else []
         checks = checks_for(status, failures, shown, past)
-        question = mask_caller(self._asked)[:300]
+        question = mask_display(self._asked)[:300]
         if status not in ("ack", UNAVAILABLE) and question.strip() and not (_is_yes(self._asked) or _is_no(self._asked)):
             self._last_q, self._last_status = question, status
             if status in ("cited", "partial"):

@@ -238,6 +238,10 @@ def chat_secret(text: str) -> bool:
 
 # A plain year for `years=True`: exactly four digits, 1900..2100, the whole run.
 _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
+# `year_words`: a year is stated after one of these, with no secret word near it and no month after it.
+_YEAR_WORD = re.compile(r"(?i)(?<![a-z])(?:in|during|since|of|year|around|before|after|until)\s+$")
+_SECRET_WORD = re.compile(r"(?i)(?:card|security|digits?|pin|memorable|number|account|sort|code|born|birth|dob)")
+_MONTH_AFTER = re.compile(rf"(?i)\W*{_MONTH}(?![a-z])")
 # Not a year when an identifier word comes just before it ("ID 2025", "last 4 are 2025").
 _ID_WORD = _vocab.DEFAULT.id_word
 # A duration for `durations=True`: a whole run of 4 or 5 digits that is a multiple of 60 (at most 1 in 60 of 4-digit factors could pass), followed by "sec(s)" or "second(s)".
@@ -249,7 +253,7 @@ _CLOCK_RANGE = re.compile(r"(?<![\d:-])(?:[01]?\d|2[0-3]):(?P<run>[0-5]\d ?- ?(?
 
 
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False,
-                  durations: bool = False, cued: bool = False, vocab: _vocab.Vocab | None = None) -> str:
+                  durations: bool = False, cued: bool = False, year_words: bool = False, vocab: _vocab.Vocab | None = None) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is NFKC-normalised first. Then every run of digits and number words joined by non-alphanumeric characters
@@ -266,7 +270,9 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     names no secret, no birth and no "card"/"code" run; `durations` also keeps a range of two valid clock times
     ("06:00-22:00", opening hours) on such a line. The cues are per line, so a year stays readable after a PIN cue on
     the previous line. Only for staff-facing document titles and previews, the console's studio routes, and a caller's
-    line through mask_search and mask_caller (where the call's cue window covers the earlier lines). Do not pass them for anything else."""
+    line through mask_search (where the call's cue window covers the earlier lines). Do not pass them for anything else.
+    `year_words` (the search query only) narrows `years`: a year is kept only after a year word ("in", "since", "during"...), never before a
+    month name, and never with a secret word within 4 words either side."""
     v = vocab or _vocab.DEFAULT  # the call's sensitivity policy; None: the default
     text = _normalise(text)
 
@@ -326,11 +332,15 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     near =[bool(_NEAR_CUE.search(line)) for line in text.split("\n")]
     clock = {m.span("run") for m in _CLOCK_RANGE.finditer(text)} if durations else set()
 
+    def stated(a, b):
+        near = re.findall(r"\w+", text[:a])[-4:] + re.findall(r"\w+", text[b:])[:4]
+        return bool(_YEAR_WORD.search(text[max(0, a - 12):a]) and not _MONTH_AFTER.match(text, b) and not any(_SECRET_WORD.search(w) for w in near))
+
     def year_or_mask(m):
         i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
         alone = not (a and (text[a - 1].isalnum() or text[a - 1] == "_")) and not (b < len(text) and (text[b].isalnum() or text[b] == "_"))
         clean = alone and not facts[i][1] and not near[i] and not v.id_word.search(text, max(0, a - 24), a)
-        year = years and _PLAIN_YEAR.fullmatch(m.group())
+        year = years and _PLAIN_YEAR.fullmatch(m.group()) and (not year_words or stated(a, b))
         duration = (durations and _DURATION.fullmatch(m.group()) and int(m.group()) % 60 == 0 and _SECONDS.match(text, b)
                     and (a == 0 or text[a - 1] not in "£$€#"))
         return m.group() if clean and (year or duration or (a, b) in clock) else mask(m)
@@ -495,12 +505,6 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     return _masked(text, strict, strict, vocab, years=years, durations=durations)
 
 
-def mask_caller(text: str, call_id: str | None = None, vocab: _vocab.Vocab | None = None) -> str:
-    """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
-    call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
-    return mask_display(text, call_id, years=True, vocab=vocab)
-
-
 def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> bool:
     """Whether a search query is held to the strict mask: a cue window is open for the call, or the query names one. Does not count the line."""
     try:
@@ -517,12 +521,12 @@ def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> s
     stays: it names the period asked about, and a year beside a secret, a birth or a cue is still withheld (redact_keypad)."""
     strict = search_strict(text, call_id, vocab)
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
-    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab, years=True))
+    return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab, years=True, year_words=True))
 
 
-def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
+def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False, year_words: bool = False) -> str:
     run = lambda t: mask_output(redact_keypad(mask_all(redact_secrets(t)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,  # noqa: E731
-                                              years=years and not strict, durations=durations and not strict, vocab=vocab))
+                                              years=years and not strict, durations=durations and not strict, year_words=year_words, vocab=vocab))
     return run(text) if strict else keeping_amounts(text, run, vocab)
 
 

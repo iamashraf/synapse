@@ -1,7 +1,7 @@
 """A call's transcript lines: masked before they are stored, masked again when they are read. Pure: no I/O."""
 from collections.abc import Sequence
 
-from synapse.guard import mask_caller, mask_keeping, mask_keeping_numbers, mask_output, redact_keypad, redact_secrets
+from synapse.guard import mask_display, mask_keeping, mask_keeping_numbers, mask_output, redact_keypad, redact_secrets
 from synapse.guard.masks import mask_all
 from synapse.knowledge.escalation import is_iso_date
 from synapse.studio import catalogue
@@ -19,12 +19,12 @@ def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: st
     uses it: any 4+ digit run in digits, number words, doubles or mixed (a PIN, a card's last four) becomes
     [number withheld], then long card numbers are starred. Text that is not final masks every digit and number-word run of any length: a PIN heard in pieces
     ("482", then "4821") must never show a prefix, and it is only ever replaced by a longer or final text. It also masks a year, an amount or an ISO date: failing
-    safe costs a masked date, a missed factor costs a leaked one. A plain year in a question ("back in 2025") stays (mask_caller). Idempotent."""
+    safe costs a masked date, a missed factor costs a leaked one. Idempotent."""
     for s in secrets:
         if s:
             text = text.replace(s, "[removed]")
     if final:
-        return mask_keeping_numbers(text, keep, lambda t: mask_caller(t, call_id))  # the house masker, also for what the console shows
+        return mask_keeping_numbers(text, keep, lambda t: mask_display(t, call_id))  # the house masker, also for what the console shows
     return mask_output(redact_keypad(mask_all(redact_secrets(text)), 1))  # still being spoken: every run, like mask_display but from one digit
 
 

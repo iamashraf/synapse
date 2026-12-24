@@ -10,7 +10,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from synapse.guard import _ITEM_RE, _REPEAT_RE, _RUN, _normalise, cue_state, mask_caller, mask_display, names_cue
+from synapse.guard import _ITEM_RE, _REPEAT_RE, _RUN, _normalise, cue_state, mask_display, names_cue
 from synapse.guard import patterns
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.vocab import Vocab
@@ -114,9 +114,9 @@ class Pass:
 def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | None, vocab: Vocab | None = None, *,
            blocked: str | None = None, policy_version: str = "") -> Decision:
     """The one masker for a caller turn that may hold a declared identifier. It steps the call's cue state once, through
-    mask_caller. `blocked` names a reason outside the text (a flagged turn, a verification step). Any fault masks the turn."""
+    mask_display. `blocked` names a reason outside the text (a flagged turn, a verification step). Any fault masks the turn."""
     if not slots:
-        return Decision(mask_caller(text, call_id, vocab=vocab), None)
+        return Decision(mask_display(text, call_id, vocab=vocab), None)
     try:
         norm = _normalise(text)
         live = bool(call_id) and cue_state.live(call_id)
@@ -126,11 +126,10 @@ def decide(text: str, slots: tuple[Slot, ...], agent_line: str, call_id: str | N
         return Decision(mask_display(text, call_id, vocab=vocab), None, (_event(None, 0, "blocked:error", policy_version),))
     if not isinstance(found, Pass):  # nothing opened, or a block
         event = None if found is None else _event(found.slot, found.count, found.reason, policy_version)
-        keep = mask_caller if found is None else mask_display   # a block (an asked-for secret, a flagged turn) never keeps a year
-        return Decision(keep(text, call_id, vocab=vocab), None, () if event is None else (event,))
+        return Decision(mask_display(text, call_id, vocab=vocab), None, () if event is None else (event,))
     (start, end), slot, digits, count = found.span, found.slot, found.digits, len(found.digits)
     label = slot.label
-    masked = mask_caller(norm[:start] + label + norm[end:], call_id, vocab=vocab)
+    masked = mask_display(norm[:start] + label + norm[end:], call_id, vocab=vocab)
     if masked.count(label) != 1:  # the masker took the label out: the value is gone from this form already
         return Decision(masked, None, (_event(slot, count, "blocked:error", policy_version),))
     return Decision(masked, masked.replace(label, slot.prefix + digits), (_event(slot, count, "pass", policy_version),), slot, slot.prefix + digits)

@@ -1,5 +1,5 @@
-"""The merged latency lanes through voice turns with a tool round: first-clause release, the parallel topic follow-up
-search, one record read per turn with the cards lookup in the background. Each lane has its own test file; this one
+"""The merged latency lanes through voice turns with a tool round: first-clause release, the topic follow-up search
+sent first, one record read per turn with the cards lookup in the background. Each lane has its own test file; this one
 checks they hold together in a real session. A knowledge agent holds a clause for its whole sentence (its citation and
 figures are judged on it), so the clause release is checked on the lost-card agent and the search on the knowledge agent."""
 import asyncio
@@ -120,8 +120,8 @@ def start_lost_card(tmp_path, responses, *, blocked=(), audio=0.05):
 
 
 def start_knowledge(tmp_path, responses):
-    """A verified caller on the knowledge agent; the first search answers, the topic follow-up hangs until it is dropped."""
-    fake = Gated(ANSWER, HANG)
+    """A verified caller on the knowledge agent; the topic follow-up search answers, so the plain one, which would hang, is never sent."""
+    fake = Gated(HANG, ANSWER)
     fake.plan["premier rates"] = PREMIER
     h = kharness(tmp_path, knowledge=fake, start=agent_class("products_loans"), active="products_loans", verified=True,
                  audio=0.05, llm=PiecesLLM(responses))
@@ -183,7 +183,7 @@ def test_a_whole_sentence_is_judged_before_a_knowledge_reply_is_spoken(tmp_path)
         scripted(tool_out(PREMIER_P, start=2), ROUND_2)])
     cards_land_mid_turn(h, {"cards": [{"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}]})
     h.runner.run(turn(h, Q))
-    assert fake.sent[:2] == [Q, BOTH] and fake.cancelled == [BOTH]  # the follow-up went beside the first search, then was dropped
+    assert fake.sent == [BOTH, "premier rates"] and fake.cancelled == []  # the topic search went first and answered; then the tool round's search
     parts = reply_requests(h)
     assert spoken(h) == squash(SPOKEN_2)
     assert not any(r.rstrip().endswith("2.") for r in parts) and any("2.75%" in r for r in parts)

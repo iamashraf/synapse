@@ -398,7 +398,8 @@ def test_livekit_latency_timings_export_as_written_but_content_stays_masked():
 
 KNOWLEDGE_NUMBERS = {"synapse.knowledge.stage_first_token_ms": 12345, "synapse.knowledge.stage_search_sent_ms": -1200,
                      "synapse.knowledge.first_text_ms": 4321, "synapse.knowledge.total_ms": 98765, "synapse.knowledge.provider_ms": 4123.5,
-                     "synapse.knowledge.tokens_cache_read": 31000, "synapse.knowledge.searches": 2, "synapse.knowledge.dropped": 1}
+                     "synapse.knowledge.tokens_cache_read": 31000, "synapse.knowledge.searches": 2, "synapse.knowledge.dropped": 1,
+                     "synapse.knowledge.end_of_turn_wait_ms": 1234567, "synapse.knowledge.ack_at_ms": 800, "synapse.knowledge.early_kept": True}
 
 
 def test_knowledge_timings_and_counts_stay_readable():
@@ -410,7 +411,7 @@ def test_a_number_under_an_unlisted_key_stays_masked_even_beside_a_listed_one():
     assert all(str(n) not in str(attrs[k]) for k, n in (("synapse.knowledge.account", 12345678), ("synapse.ops", 12345678), ("x.stage_a_ms", 12345)))
 
 
-@pytest.mark.parametrize("key", ["synapse.some.unlisted_s", "synapse.knowledge.unlisted_ms"])
+@pytest.mark.parametrize("key", ["synapse.some.unlisted_s", "synapse.knowledge.unlisted_ms", "synapse.knowledge.end_of_turn_wait_s", "synapse.knowledge.ack_at"])
 def test_an_unlisted_timing_key_with_a_card_length_value_stays_masked(key):
     assert "4929123456781234" not in str(export_one({key: 4929123456781234}).attributes)
 

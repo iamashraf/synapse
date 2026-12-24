@@ -16,14 +16,13 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `EGRESS_PORT` | `3128` | Listen port of the egress proxy and the demo connector. |
 | `FLOW_EXEC` | `graph` with Postgres, else empty | Which engine runs a flow in call-state. `graph`: one compiled LangGraph graph per flow version, checkpointed in call-state's Postgres. Empty or `machine`: the state machine, with a LangGraph mirror in the worker. `graph` needs `STORE_BACKEND=postgres`, or call-state stops at start. The machine refuses a typed schema-2 flow (state, set, when or a call step) at publish and at call start. `scripts/stack.sh` reads it from `.env`; with `STORE_BACKEND=sqlite` and no `FLOW_EXEC` line it runs the machine. |
 | `GUARD_TIMEOUT_S` | `3.0` | Seconds the guard check may take before it counts as timed out. |
-| `HANDOFF_PRESEARCH` | `0` (off; `deploy/compose.yaml`) | `1`: a transfer to a knowledge agent starts that agent's search for the caller's question at the transfer call, so the ground time overlaps the hand-off. The query is masked and scoped as the agent's own search is, and is used only when the agent asks the same words; otherwise it is cancelled. See [latency-budget](ops/latency-budget.md). |
 | `KNOWLEDGE_APPROVED` | `<data>/approved` | Folder of approved uploads. Synapse does not search it. The sync engine sends it to providers that take documents (see [ground-provider](tech/ground-provider.md#document-sync)). |
 | `KNOWLEDGE_DRAFTS` | `<data>/drafts` | Folder of knowledge drafts. |
 | `KNOWLEDGE_GATE_THRESHOLD` | hard floor `0.6562` | Moves only the `low_confidence` marker (a found answer scoring under this value plus 0.05 offers the caller a human). It does not refuse anything: the provider decides found or none. A value below the floor stops start-up. |
 | `KNOWLEDGE_GROUNDING_FILE` | `deploy/grounding.toml` | The grounding file: providers and the routes that pick them. A missing or bad file stops start-up. See [ground-provider](tech/ground-provider.md). |
 | `KNOWLEDGE_PLACEMENT` | `prefetch` | `prefetch` or `llm_node`: where the worker looks up knowledge. Anything else stops start-up. |
 | `KNOWLEDGE_SYNC_EVENT_RETENTION_DAYS` | `30` | Days the knowledge service keeps a document-sync event after the console has acknowledged it. A whole number from 1 to 3650, or start-up stops. Events the console has not acknowledged are never deleted. See [ground-provider](tech/ground-provider.md#document-sync). |
-| `KNOWLEDGE_TIMEOUT_S` | `6.5` (code and `deploy/compose.yaml`) | The overall budget of one knowledge search, call-state check included. Set it on `knowledge` and `agent` (compose does). At least 0.5, or start-up stops. The worker's prefetch budget is this plus 0.5 s and the router keeps 0.2 s of it for the reply. A provider's `timeout_s` is honoured up to this budget less 0.3 s; a larger one is clamped at start with a logged warning. The compose default lets citetrail's `timeout_s = 5.0` run in full. While a search runs the caller hears one short ack ("Let me check.") at `SPEECH_ACK_DELAY` (0.8 s, only if no answer is ready by then) and then silence until the answer or the budget ends. |
+| `KNOWLEDGE_TIMEOUT_S` | `6.5` (code and `deploy/compose.yaml`) | The overall budget of one knowledge search, call-state check included. Set it on `knowledge` and `agent` (compose does). At least 0.5, or start-up stops. The worker's prefetch budget is this plus 0.5 s and the router keeps 0.2 s of it for the reply. A provider's `timeout_s` is honoured up to this budget less 0.3 s; a larger one is clamped at start with a logged warning. The compose default lets citetrail's `timeout_s = 5.0` run in full. While a search runs the caller hears the rotating filler at `SPEECH_FILLER_DELAY` by default (with `SPEECH_KNOWLEDGE_ACK=1`, one short ack ("Let me check.") at `SPEECH_ACK_DELAY`, 0.8 s, instead), then silence until the answer or the budget ends. |
 | `KNOWLEDGE_WITHDRAWN` | `<data>/withdrawn` | Folder of withdrawn knowledge entries. |
 | `MEMORY_PORT` | `8801` | Listen port of the memory service. |
 | `OBSERVER_QUEUE_MAX` | `100` | Length of each observer job queue. |
@@ -34,3 +33,12 @@ These variables are read in code but are not set in `deploy/compose.yaml`. The e
 | `TOOLS_AUDIT_FILE` | `/var/lib/synapse/tools-audit/tools-audit.jsonl` | Tool audit file the console and the call story read. |
 | `VOICEPRINT_THRESHOLD` | `0.5` | Match score a voiceprint needs to count as the same voice. |
 | `MANIFEST` | `deploy/manifest.toml` | Manifest `scripts/verify_manifest.py` checks. |
+
+## Set in compose, off by default
+
+Compose passes these with a default of `0`; set `1` in your shell or `.env` to turn one on.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `HANDOFF_PRESEARCH` | `0` (off) | `1`: a transfer to a knowledge agent starts that agent's search for the caller's question at the transfer call, so the ground time overlaps the hand-off. The query is masked and scoped as the agent's own search is, and is used only when the agent asks the same words; otherwise it is cancelled. See [latency-budget](ops/latency-budget.md). |
+| `WARM_AT_HANDOFF` | `0` (off) | `1`: a hand-off to a knowledge agent sends one 1-token request with that agent's fixed prompt prefix, so its cache is written while the search runs. It costs about 2k cache-write tokens per hand-off. The request is capped at 5 s (`WARM_TIMEOUT_S` in `synapse/workers/prefix_warm.py`, a constant, not an environment variable) and no reply waits for it. A chat call is never warmed. See [latency-budget](ops/latency-budget.md). |

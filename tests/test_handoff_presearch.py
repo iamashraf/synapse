@@ -2,6 +2,7 @@
 search for the caller's question at the transfer tool call, and the new agent's first reply takes it. Off by default.
 Used only for the same masked query, past rule, scope and target; cancelled otherwise; masked as the normal search is."""
 import asyncio
+import contextlib
 import json
 import types
 
@@ -127,6 +128,24 @@ def test_a_search_of_the_callers_later_words_waits_for_the_presearch_to_end(tmp_
         deps.presearch = handoff_presearch.Presearch(handoff_presearch.key(deps, "products_loans", (), QI), task, 0.0)
         await asyncio.sleep(0.01)
         await agent._search(client, QI)
+        assert task.done() and deps.presearch is None
+    asyncio.run(go())
+    assert log == ["search", "search cancelled", "search"]
+
+
+def test_the_search_tool_waits_for_the_presearch_to_end_too(tmp_path):
+    """The model's search_knowledge call is a search like any other: a parked hand-off search ends first (flag on, never two in flight)."""
+    log: list = []
+    h = kharness(tmp_path, knowledge=Bodies(log, 0.05, {QI: ISA}))
+    deps = h.deps
+    deps.knowledge = h.knowledge.client(h.call_id, "products_loans")
+    ctx = types.SimpleNamespace(userdata=deps, session=h.session, with_filler=lambda *a, **k: contextlib.nullcontext())
+
+    async def go():
+        task = asyncio.create_task(ground(deps.knowledge, QI, deps, (), "", lambda stage: None, lambda: None))
+        deps.presearch = handoff_presearch.Presearch(handoff_presearch.key(deps, "products_loans", (), QI), task, 0.0)
+        await asyncio.sleep(0.01)
+        await h.session.current_agent.grounding.search_knowledge(ctx, "isa rate")
         assert task.done() and deps.presearch is None
     asyncio.run(go())
     assert log == ["search", "search cancelled", "search"]

@@ -245,6 +245,7 @@ class Budgeted:
 
 def ground_follow_up(monkeypatch, steps):
     monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 1.0)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)   # these sizes test the sharing of one budget; the real floor is 1.5 s
     client, deps = Budgeted(steps), types.SimpleNamespace(call_id="c1")
 
     async def go():
@@ -284,6 +285,7 @@ def test_a_spent_budget_sends_no_plain_search_and_declines_slow(monkeypatch):
                                         (httpx.Response(503, json={"reason": "breaker_open"}), lines.KNOWLEDGE_DOWN)], ids=["deadline", "breaker_open"])
 def test_the_caller_never_hears_the_rejected_topic_passage_when_the_plain_search_fails(tmp_path, monkeypatch, plain, line):
     monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 1.5)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)
     fk = Gauge({QPREM: PREMIER_FEE})
     h = kharness(tmp_path, knowledge=fk, audio=0.2, responses=[say(QPREM, "The Premier account costs £12 a month [1].")])
     joined = search_query(mask_search(f"{FOLLOW_UP} {QPREM}", h.call_id))

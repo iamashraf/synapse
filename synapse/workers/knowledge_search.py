@@ -47,7 +47,7 @@ from synapse.workers.knowledge_spec import Speculation, Started
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
-MIN_SEARCH_S = 0.5  # under this the service's hop back (0.2 s) leaves a provider no time: no search is sent
+MIN_SEARCH_S = 1.5  # below the time a provider usefully needs (its hop back alone takes 0.2 s) a second search is wasted: it is not sent
 UNAVAILABLE = "unavailable"
 _SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
 _WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
@@ -101,7 +101,7 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
     """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
     and the plain words only when that search is below the floor or fails, or finds nothing that shares a content word with the
     line (answers.shares_content_word), one after the other: a provider takes one at a time. Together they take at most PREFETCH_BUDGET:
-    each gets what is left, and when under MIN_SEARCH_S is left the second search is not sent (a TimeoutError, as when the budget ends mid-search).
+    each gets what is left, and when under MIN_SEARCH_S is left the second search is not sent: the none already held is used, and with none held it is a TimeoutError (as when the budget ends mid-search).
     Only a line that reads as a follow-up (answers.is_follow_up) and names no product new to the topic sends the topic search:
     any other gets one search, its none final. `sent` is called before each /search request.
     Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
@@ -119,6 +119,8 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
     end = loop.time() + PREFETCH_BUDGET
     for i, query in enumerate(queries):
         if (left := end - loop.time()) < MIN_SEARCH_S and i:   # the first search always goes
+            if bodies:   # a topic none: the plain search has no time, the none is the answer
+                break
             raise TimeoutError("search budget spent")
         sent()
         try:
@@ -136,6 +138,12 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
             break
     mark("ground_returned")
     return bodies, time.time()
+
+
+async def end_presearch(deps: CallDeps) -> None:
+    """A hand-off's search still in flight ends before any other search starts: one at a time per provider."""
+    from synapse.workers import handoff_presearch  # it imports this module
+    await handoff_presearch.drop(deps)
 
 
 class Searching:
@@ -206,8 +214,7 @@ class Searching:
         self._sent += 1
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
-        from synapse.workers import handoff_presearch  # it imports this module
-        await handoff_presearch.drop(self.session.userdata)  # a hand-off's search still in flight ends first: one at a time per provider
+        await end_presearch(self.session.userdata)
         return await ground(client, raw, self.session.userdata, self.tags, self._topic, self._mark, self._count_sent)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
@@ -308,6 +315,7 @@ class Searching:
             return SEARCH_LIMIT
         self._searches += 1
         body = None
+        await end_presearch(deps)
         try:
             async with self.checking(context, self._filler, self._wait_s()):
                 if deps.knowledge is None:

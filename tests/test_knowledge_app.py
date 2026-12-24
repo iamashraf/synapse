@@ -144,6 +144,13 @@ def test_bad_bodies_rejected(client, body):
     assert client.post("/search", json=body, headers=auth("v")).status_code == 422
 
 
+@pytest.mark.parametrize("budget", ['"5000"', "true", "false", "5000.0", "5000.5", "NaN", "0", "-5", "60001"])
+def test_a_budget_that_is_not_a_whole_number_of_ms_in_range_is_a_422(client, budget):
+    raw = b'{"call_id": "v", "query": "fees", "tier": "verified", "budget_ms": ' + budget.encode() + b"}"
+    r = client.post("/search", content=raw, headers={**auth("v"), "content-type": "application/json"})
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
+
+
 @pytest.mark.parametrize("body", [{"call_id": "v", "query": "SENSITIVE caller words " * 100, "tier": "verified"},
                                   {"call_id": "SENSITIVE/../x", "query": "fees", "tier": "verified"},
                                   {"call_id": "v", "query": "fees", "tier": "verified", "SENSITIVE": "x"}])

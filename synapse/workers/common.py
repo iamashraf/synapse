@@ -18,9 +18,8 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
+from synapse.guard import _ITEM_RE, _RUN, PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
 from synapse.guard.levels import screen_at
-from synapse.guard import _ITEM_RE, _RUN
 from synapse.guard.slots import canonical, decide
 from synapse.guard.vocab import label_key
 from synapse.errlog import warn_limited

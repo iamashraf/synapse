@@ -21,6 +21,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
     StringConstraints,
     field_validator,
     model_validator,
@@ -96,7 +97,7 @@ class SearchBody(BaseModel):
     as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
     include_superseded: StrictBool = False   # a past-period question without a date (E11)
     past: PastBody | None = None   # a past-period question the worker read from the caller's words, with its period (E21)
-    budget_ms: int | None = Field(None, ge=1, le=60_000)   # what the worker will still wait for this search: a follow-up's second search gets what the first left
+    budget_ms: StrictInt | None = Field(None, ge=1, le=60_000)   # what the worker will still wait for this search: a follow-up's second search gets what the first left
 
     @field_validator("as_of", mode="before")
     @classmethod

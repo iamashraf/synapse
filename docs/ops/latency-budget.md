@@ -115,4 +115,10 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 ## Behaviour changes on deploy
 
 - `SPEECH_KNOWLEDGE_ACK` is off by default: a knowledge search keeps the rotating filler. Set it to 1 only for the live retest: one short ack ("Let me check.") at `SPEECH_ACK_DELAY` then replaces the filler. Compare first-answer audio before and after from the `first_audio_s` and `filler_silence` stage fields.
+- With the ack off, three things differ from the previous release, each a fix: the rotating filler counts its delay from the start of an early search (one begun before the turn hook), not from the hook, so it is no longer later than `SPEECH_FILLER_DELAY` after the search began; a question that gets the advice disclosure gets no filler line behind it, as the disclosure is already speech; and the reply-wait line is skipped once a filler has played, which is more often the case now that the filler can fire at once for an early search.
+- A follow-up's second search is sent only when at least `MIN_SEARCH_S` (1.5 s) of the prefetch budget is left. Under that a provider has no useful time, so the none already held is used.
+
+## Deploy note
+
+The knowledge service's `/search` body refuses unknown fields. A new worker sends `budget_ms` and `past`, so an old knowledge service answers every search with 422. Restart or redeploy `knowledge` before the agent, or together with it.
 - A decline line is now worded by cause: "That is taking longer than I expected." for a deadline, timeout or busy decline, "I can't reach that information right now." otherwise. Chat uses the same two lines on purpose (they say nothing voice-specific), and `service_alerts` counts both as the knowledge-down signal.

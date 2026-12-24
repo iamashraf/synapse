@@ -68,7 +68,7 @@ def test_a_verified_caller_asks_for_both_labels(tmp_path, fake):
 def test_a_leak_of_a_verified_document_to_an_unverified_caller_is_unavailable_and_never_leaves_the_service(tmp_path, fake):
     fake.reply = Reply(payload=body(evidence=[ev(labels=("verified",))]))
     r = post(TestClient(make(tmp_path, fake)), query="savings rate for new customers")
-    assert (r.status_code, r.json()["detail"]) == (503, "search unavailable")
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable", "reason": "labels"})
 
 
 def test_none_is_not_in_context(tmp_path, fake):
@@ -77,11 +77,12 @@ def test_none_is_not_in_context(tmp_path, fake):
     assert out["status"] == "not_in_context" and out["passages"] == []
 
 
-@pytest.mark.parametrize("reply", [Reply(500), Reply(raw=b"nope"), Reply(payload=body("none", reason="deadline")), Reply(429, headers={"Retry-After": "5"})])
-def test_unavailable_with_no_fallback_is_a_503_not_a_refusal(tmp_path, fake, reply):
+@pytest.mark.parametrize("reply, reason", [(Reply(500), "http_500"), (Reply(raw=b"nope"), "json"), (Reply(payload=body("none", reason="deadline")), "deadline"),
+                                           (Reply(429, headers={"Retry-After": "5"}), "http_429")])
+def test_unavailable_with_no_fallback_is_a_503_not_a_refusal(tmp_path, fake, reply, reason):
     fake.reply = reply
     r = post(TestClient(make(tmp_path, fake)))
-    assert (r.status_code, r.json()["detail"]) == (503, "search unavailable")
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable", "reason": reason})
 
 
 def test_the_503_carries_the_providers_fixed_reason_code_for_the_worker(tmp_path, fake):
@@ -179,14 +180,14 @@ def test_a_config_error_is_a_503_search_unavailable_with_its_own_code(tmp_path, 
     fake.reply = Reply(status)
     caplog.set_level("INFO", logger="synapse.knowledge")
     r = post(TestClient(make(tmp_path, fake)))
-    assert (r.status_code, r.json()["detail"]) == (503, "search unavailable")
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable", "reason": f"config_http_{status}"})
     assert f"provider_error=config_http_{status}" in logged(caplog)
 
 
 def test_a_body_that_breaks_the_contract_in_an_odd_way_is_a_503(tmp_path, fake):
     fake.reply = Reply(payload=body("none", reason=["x"]) | {"evidence": [{"labels": [[1]]}]})
     r = post(TestClient(make(tmp_path, fake)), query="savings rate for new customers")
-    assert (r.status_code, r.json()["detail"]) == (503, "search unavailable")
+    assert (r.status_code, r.json()) == (503, {"detail": "search unavailable", "reason": "schema"})
 
 
 def test_the_shutdown_closes_the_providers_clients(tmp_path, fake):

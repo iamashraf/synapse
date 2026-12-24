@@ -117,10 +117,31 @@ def test_below_the_floor_the_follow_up_passages_are_used_and_both_replies_are_ob
 
 @pytest.mark.parametrize("follow", [HANG, NOT_IN_CONTEXT])
 def test_one_budget_covers_both_searches(tmp_path, monkeypatch, follow):
-    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.6)   # over MIN_SEARCH_S: the second search is still sent
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.6)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)   # under the budget: the second search is still sent
     fake = Gated(HANG, follow)
     _, result = _prefetch(tmp_path, fake)
     assert result == knowledge_search.UNAVAILABLE and fake.cancelled == [BOTH if follow == HANG else Q]
+
+
+def test_a_topic_none_stands_when_too_little_budget_is_left_for_the_plain_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.3)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)   # the topic none leaves under this: no plain search, and the none is kept
+    fake = Gated(SWIFT, NOT_IN_CONTEXT)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.NOT_IN_CONTEXT and fake.sent == [BOTH]
+
+
+def test_with_nothing_held_too_little_budget_for_the_plain_search_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.3)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)
+    fake = Gated(SWIFT, 503)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.UNAVAILABLE and fake.sent == [BOTH]
+
+
+def test_the_plain_search_needs_a_provider_useful_time(tmp_path):
+    assert knowledge_search.MIN_SEARCH_S == 1.5
 
 
 def test_a_cancelled_turn_cancels_the_search_in_flight(tmp_path):

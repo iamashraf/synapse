@@ -72,14 +72,14 @@ async def begin(deps: CallDeps, session, target: str) -> None:
     if not (raw and Searching._searches_for(raw)):
         return
     p = Presearch(key(deps, target, pinned.tags, raw), None, asyncio.get_running_loop().time())
-    p.task = asyncio.create_task(ground(deps.knowledge, raw, deps, pinned.tags, "", p.mark, p.sent))
+    p.task = asyncio.create_task(ground(deps.knowledge, raw, deps, pinned.tags, "", p.mark, p.sent, speculative=True))
     p.task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused one's error is not "never retrieved"
     deps.presearch = p
 
 
 async def drop(deps: CallDeps) -> None:
     """The search is of no use (the agent it was for is gone, or another search is about to start): cancel it and wait for
-    that, so a provider never has two in flight. The cancel is the client's; the wait is for the task to end."""
+    its task to end. That wait is the client's only: the service cancels the provider request when the connection closes."""
     p, deps.presearch = deps.presearch, None
     if p is not None:
         p.task.cancel()

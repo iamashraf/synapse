@@ -12,7 +12,7 @@ import types
 import httpx
 import pytest
 from livekit.agents import StopResponse, llm, stt
-from test_knowledge_agents import SWIFT, Ordered, Q, kharness
+from test_knowledge_agents import SWIFT, Ordered, Q, _caplog, kharness  # noqa: F401  the autouse log capture knowledge_log reads
 
 from synapse.guard import cue_state
 from synapse.workers import base, knowledge_search
@@ -483,3 +483,46 @@ def test_a_plain_question_is_still_searched_on_its_final(tmp_path, caplog):
     log, _, _ = spoken_turn(tmp_path, ["How much does a SWIFT payment cost"], "How much does a SWIFT payment cost")
     assert log[0] == "search" and log.index("commit") > 0
     assert [json.loads(r.getMessage())["outcome"] for r in caplog.records if '"knowledge_spec"' in r.getMessage()] != ["held"]
+
+
+# ---- the speculative flag: a search begun before the turn needs it is refused as busy, never queued, and the turn then searches as before ----
+
+def sent_flags(h) -> list:
+    return [json.loads(r.content).get("speculative") for r in h.knowledge.requests]
+
+
+def test_the_transcript_search_is_marked_speculative(tmp_path):
+    _, _, h = spoken_turn(tmp_path, ["How much is a SWIFT payment"], Q)
+    assert sent_flags(h) == [True]
+
+
+def test_the_search_begun_at_the_commit_is_marked_speculative(tmp_path):
+    log, _, h = spoken_turn(tmp_path, ["How much is a SWIFT"], Q, hold=2.0)   # the transcript's one is cancelled before it answers
+    assert "search cancelled" in log and sent_flags(h) == [True]
+
+
+def test_the_turns_own_search_and_the_search_tool_are_not_marked(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT})
+    grounding = h.session.current_agent.grounding
+    ctx = types.SimpleNamespace(userdata=h.deps, session=h.session, with_filler=lambda *a, **k: contextlib.nullcontext())
+    h.runner.run(grounding.prefetch(Q, False))
+    h.runner.run(grounding.search_knowledge(ctx, "swift payment cost"))
+    assert sent_flags(h) == [None, None]
+
+
+class BusyWhenSpeculative(Ordered):
+    """The service refuses every speculative search as busy, the provider's slot being taken; a real one is answered."""
+
+    def handle(self, request):
+        if json.loads(request.content).get("speculative"):
+            self.requests.append(request)
+            return httpx.Response(503, json={"detail": "search unavailable", "reason": "busy"})
+        return super().handle(request)
+
+
+def test_an_early_search_refused_as_busy_is_made_again_as_the_turns_own_and_answered(tmp_path):
+    from fake_llm import say
+    h = kharness(tmp_path, knowledge=BusyWhenSpeculative([], 0.0, {Q: SWIFT}), responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    assert sent_flags(h) == [True, None]   # never the slow line: the real search waits its turn for the slot
+    assert h.assistant_texts()[-1] == "A SWIFT payment costs £15." and h.knowledge_log()[-1]["status"] == "cited"

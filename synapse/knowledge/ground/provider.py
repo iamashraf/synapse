@@ -34,6 +34,7 @@ class Ask:
     as_of: date | None = None   # a past-period question (contract v0.4 E9): the editions in force on this UTC date
     include_superseded: bool = False   # a past-period question without a date (E11): current and old editions, newest first
     window: PastRange | None = None   # the period that question names (E21): the host keeps the editions in force in it, whatever the provider sent
+    speculative: bool = False   # a search begun before the turn needs it: refused as busy rather than queued behind a taken slot
 
 
 class RemoteProvider:
@@ -150,7 +151,7 @@ class RemoteProvider:
             raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
         if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
             raise Unavailable("no_time")
-        async with self._slot(deadline_s) as deadline_s:   # a request never has more in flight to one provider than it accepts
+        async with self._slot(deadline_s, ask.speculative) as deadline_s:   # a request never has more in flight to one provider than it accepts
             return await self._ask(ask, deadline_s, prefix)
 
     def _semaphore(self) -> asyncio.Semaphore:
@@ -163,9 +164,11 @@ class RemoteProvider:
         return self._slots[2]
 
     @asynccontextmanager
-    async def _slot(self, deadline_s: float):
-        """Yields the deadline left after the wait for a free slot: the wait counts against it."""
+    async def _slot(self, deadline_s: float, speculative: bool = False):
+        """Yields the deadline left after the wait for a free slot: the wait counts against it. A speculative ask never waits: busy at once, breaker and shed untouched."""
         start, sem = self.clock(), self._semaphore()
+        if speculative and sem.locked():
+            raise Unavailable("busy")
         try:
             async with asyncio.timeout(deadline_s):
                 await sem.acquire()

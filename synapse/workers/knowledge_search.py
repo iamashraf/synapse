@@ -97,7 +97,8 @@ def joins_topic(masked: str, topic: str) -> bool:
     return bool(topic) and is_follow_up(masked) and not names_new_subject(masked, topic)
 
 
-async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[str, ...], topic: str, mark, sent) -> tuple[list[dict], float]:
+async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[str, ...], topic: str, mark, sent,
+                 speculative: bool = False) -> tuple[list[dict], float]:
     """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
     and the plain words only when that search is below the floor or fails, or finds nothing that shares a content word with the
     line (answers.shares_content_word), one after the other: a provider takes one at a time. Together they take at most PREFETCH_BUDGET:
@@ -125,7 +126,7 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
         sent()
         try:
             async with asyncio.timeout(left):
-                body = await client.search(query, tags=tags, past=past, budget_s=min(left, TIMEOUT))
+                body = await client.search(query, tags=tags, past=past, budget_s=min(left, TIMEOUT), speculative=speculative)
         except Exception as e:
             if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
                 raise
@@ -153,7 +154,7 @@ class Searching:
     def _init_search(self) -> None:
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._early: tuple[str, asyncio.Task, float, str] | None = None  # (message id, search, loop time it started, where) from screened
-        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw), self._requests,
+        self._spec = Speculation(self._may_search_early, lambda raw: self._search(self.session.userdata.knowledge, raw, True), self._requests,
                                  lambda raw: whole_enough(raw, call_vocab(self.session.userdata)))
         self._down_line = ""  # why the last search gave no answer, as a line: a past edition that could not be retrieved is never said as "there is none"
         self._spoken: Started | None = None  # the search the final transcript started for this turn's words, until screened takes it
@@ -172,7 +173,12 @@ class Searching:
         ended = None
         try:
             async with asyncio.timeout_at(began + PREFETCH_BUDGET):
-                bodies, ended = await (early[0] if early else self._search(deps.knowledge, text))
+                try:
+                    bodies, ended = await (early[0] if early else self._search(deps.knowledge, text))
+                except KnowledgeUnavailable as e:
+                    if not (early and e.reason == "busy"):
+                        raise
+                    bodies, ended = await self._search(deps.knowledge, text)   # the early one was speculative: refused at a taken slot, the turn's own waits its turn
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             self._down_line = down_line(e)
@@ -213,9 +219,9 @@ class Searching:
     def _count_sent(self) -> None:
         self._sent += 1
 
-    async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
+    async def _search(self, client: KnowledgeClient, raw: str, speculative: bool = False) -> tuple[list[dict], float]:
         await end_presearch(self.session.userdata)
-        return await ground(client, raw, self.session.userdata, self.tags, self._topic, self._mark, self._count_sent)
+        return await ground(client, raw, self.session.userdata, self.tags, self._topic, self._mark, self._count_sent, speculative)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
@@ -273,7 +279,7 @@ class Searching:
         if spoken is not None:
             self._early = new_message.id, spoken.task, spoken.at, "transcript"
             return spoken.task
-        task = asyncio.create_task(self._search(self.session.userdata.knowledge, raw))
+        task = asyncio.create_task(self._search(self.session.userdata.knowledge, raw, True))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused one's error is not "never retrieved"
         self._early = new_message.id, task, asyncio.get_running_loop().time(), "commit"
         return task

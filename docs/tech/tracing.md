@@ -173,3 +173,12 @@ The scope in `usage.py:103` supplies `call_id`, so a call's total cost is the su
 | `adopt_call_trace` | `synapse/workers/common.py:1296` | Worker joins the call's trace |
 | `setup` | `synapse/otel.py:289` | Start the operator path (metrics and logs), if configured |
 | `emit` | `synapse/usage.py:177` | Send one usage event to log, sinks and ledger |
+
+## Which sinks use the call's policy words
+
+The transcript store, the answer record and the trace exporter mask with the policy pinned for the call (a policy that does not compile logs an error and uses the default words). Four places still use the default words:
+
+- spans that end before the first policy is remembered for the call
+- the OTel log masker (`synapse/otel.py`)
+- the call-state and knowledge exporters
+- a live tightening of the policy, which call-state ignores (the worker and the trace exporter follow it)

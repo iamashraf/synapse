@@ -299,7 +299,7 @@ async def entrypoint(ctx: JobContext):
     client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
                     provider_report=ctx.proc.userdata.get("providers"), channel=channel, sampling=ctx.proc.userdata.get("sampling", False),
-                    embedder=ctx.proc.userdata.get("embedder"))
+                    embedder=ctx.proc.userdata.get("embedder"), issued_off=meta.resume)
     deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
     deps.fault_hold = True  # until the pump runs: a fault meanwhile is handed over then
     fenced = False

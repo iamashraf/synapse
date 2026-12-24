@@ -13,7 +13,7 @@ from synapse.guard import names_cue
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.patterns import INTERNAL_ID
 from synapse.guard.slots import Slot, decide
-from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, NEVER_SPEAK, Vocab, default_policy, compile_vocab as _compile
+from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, NEVER_SPEAK, Vocab, one_word, default_policy, compile_vocab as _compile
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
@@ -93,7 +93,7 @@ _MSG = {
     "param_shape_mismatch": "the param needs a pattern and a length that fit the class shape",
     "duplicate_entry": "a list or the classes repeat an entry",
     "speak_issued_inert": "class {id}: speak_issued needs an identifier class that is pass_when_expected",
-    "speak_issued_label": "class {id}: a label that names an account, card, sort code, PIN, code, security or birth date can never be spoken",
+    "speak_issued_label": "class {id}: a label of one word, or one that names an account, card, sort code, PIN, code, security, expiry, document or birth date, can never be spoken",
 }
 _LISTS = ("cues", "card_cues", "date_context", "id_words")
 
@@ -232,7 +232,7 @@ def validate_sensitivity(s: SensitivityDef, active=None, *, load: bool = False) 
             bad += newer
         if c.speak_issued and (c.kind != "identifier" or c.model_view != "pass_when_expected"):
             bad.append(("speak_issued_inert", f"{at}.speak_issued"))
-        if c.speak_issued and any(NEVER_SPEAK.search(w) for w in (c.id, c.title, *c.labels)):
+        if c.speak_issued and (any(NEVER_SPEAK.search(w) for w in (c.id, c.title, *c.labels)) or any(one_word(w) for w in c.labels)):
             bad.append(("speak_issued_label", f"{at}.speak_issued"))
         if c.model_view != "mask" and (c.shape is None or not c.labels):
             bad.append(("pass_without_detector", at))

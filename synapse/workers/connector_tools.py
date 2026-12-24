@@ -33,7 +33,7 @@ from synapse.tools.runner import Fatal, Retryable, run as run_tool
 from synapse.tools.spec import check_params, connector_spec, publish_problems, shape, text_result
 from synapse.tracing import emit_span, set_public_connector_tools
 from synapse.workers import lines
-from synapse.workers.common import note_issued, safe_tool_result, say_with_offer
+from synapse.workers.common import safe_tool_result, say_with_offer, screened_result
 
 log = logging.getLogger(__name__)
 HEAD_MAX = 8192
@@ -239,9 +239,7 @@ class ConnectorRuntime:
             # customer data: the whole JSON as well, so a number field (a card or account number) is withheld too
             text = masked.model_dump_json()
             shown = mask_display(text) if spec.data_class == "personal" else text
-            if (deps := getattr(context, "userdata", None)) is not None:
-                note_issued(deps, shown)
-            return safe_tool_result(shown)
+            return screened_result(getattr(context, "userdata", None), shown)
         if out.status == "refused":
             return f"Refused: {REFUSED.get(out.reason, REFUSED['tool_denied'])}. Do not retry; explain to the caller."
         return self._unavailable(name, call_id, out.reason, context)

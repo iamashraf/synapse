@@ -36,7 +36,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx, speakable_ids, note_caller)
+                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx, speakable_ids)
 from synapse.workers.caller_data import caller_data_text, with_caller_data
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.knowledge_offer import _reply_speech
@@ -99,6 +99,8 @@ class CallDeps:
     published: tuple[str, ...] = ()  # the bank's published numbers this call's replies were shown (guard.public_numbers): an agent line may keep them
     issued: tuple[str, ...] = ()  # digits of ids the system gave the model on this call, under a label the policy opts in (common.note_issued); speech only
     caller_runs: set[str] = field(default_factory=set)  # digits the caller said or typed on this call (common.note_caller): never spoken as issued
+    caller_tail: str = ""  # the last digits the caller said, across turns: a number split over two turns is still theirs
+    issued_off: bool = False  # no issued id is spoken: a resumed call (what the caller said before is unknown), or a number said in a form that is not digits
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None
     filler_fired: int = 0  # a count, never text
@@ -769,10 +771,6 @@ class SynapseAgent(Agent):
     async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim, self._early = None, []
         taken = answering = False
-        try:
-            note_caller(self.session.userdata, new_message.text_content or "")
-        except RuntimeError:  # no session: no call to note it on
-            pass
         try:  # timings only: a fault here must not stop the flow taking the turn
             self.session.userdata.evidence.turn_ended(new_message, self.id)
         except Exception as e:

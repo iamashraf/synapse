@@ -132,6 +132,8 @@ _SENTENCE = re.compile(r"(?i)[^\n]*?(?:(?:[!?]+|(?<!\bno)(?<!\bnr)(?<!\bnum)(?<!
 _ENDING = re.compile(r"(?i)\b(?:ending|ends|last)(?:\s+in)?\W{0,3}$")  # "card ending 4821": the last four a caller is told
 _LAST_FOUR = re.compile(r"(?i)\blast\s+(?:four|4)(?:\s+digits)?(?:\s+of\s+[\w' ]{0,30})?(?:\s+(?:are|is))?\W{0,3}$")  # "last four digits 1111": the last four a caller is told
 _PLAIN_YEAR_RUN = re.compile(r"(?:19|20)\d\d")
+_DIGIT_COUNT = re.compile(r"(?i)(?:three|four|3|4)[\s-]{0,3}digits?(?:[\s-]{0,3}code)?")  # the cues that only count digits: "last four digits" names no secret
+_SPACED_SORT = re.compile(r"(?<![\w.,:/£$€+-])\d{2} \d{2} \d{2}(?![\w:/%-]|[.,]\d|\s\d)")
 _HELD = re.compile(rf"(?P<pre>#[ ]?)?(?P<run>{_BARE_RUN.pattern})(?P<post>,(?=\s|$))?")  # the run, with the "#" and comma that would be left dangling
 _FILLER = re.compile(r"(?i)\W{1,3}(?:(?:is|was|are)\W{1,3})?")
 _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
@@ -148,10 +150,16 @@ def _hold_ids(text: str, v: _vocab.Vocab, issued: frozenset[str] = frozenset()) 
         s = m.group()
         cued = names_cue(s, v)
         speakable = bool(issued) and v.speaks and not (cued or v.card_cue.search(s) or v.birth.search(s) or _vocab.NEVER_SPEAK.search(s))
+        secret = any(not _DIGIT_COUNT.fullmatch(c.group()) for c in v.cue.finditer(unicodedata.normalize("NFKC", s)))  # a sentence naming a PIN or passcode tells no last four
+
+        def spaced(r):  # "reference 20 40 60": a sort code said as pairs, named by an id word
+            tail = s[:r.start()][-40:]
+            ids = list(v.id_word.finditer(tail))
+            return "" if ids and _FILLER.fullmatch(tail[ids[-1].end():]) else r.group()
 
         def drop(r):
             run, before = r["run"], s[:r.start("run")]
-            if _ENDING.search(before) or (len(run) == 4 and _LAST_FOUR.search(before)):
+            if not secret and (_ENDING.search(before) or (len(run) == 4 and _LAST_FOUR.search(before))):
                 return r.group()
             tail = before[-40:]
             if speakable and run in issued and len(run) >= 4 and (lab := list(v.speak.finditer(tail))) and _FILLER.fullmatch(tail[lab[-1].end():]):
@@ -165,7 +173,7 @@ def _hold_ids(text: str, v: _vocab.Vocab, issued: frozenset[str] = frozenset()) 
                 if not _PLAIN_YEAR_RUN.fullmatch(run) or named or (bool(said) and _FILLER.fullmatch(tail[said[-1].end():]) is not None):
                     return ""
             return "" if named and len(run) >= 4 else r.group()
-        return _HELD.sub(drop, s)
+        return _HELD.sub(drop, _SPACED_SORT.sub(spaced, s))
     return _SENTENCE.sub(sentence, text)
 
 
@@ -181,7 +189,7 @@ def mask_speech(text: str, vocab: _vocab.Vocab | None = None, issued: frozenset[
     text = _SPOKEN_NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
     text = patterns.INTERNAL_ID.sub("", _hold_ids(text, vocab or _vocab.DEFAULT, issued))
-    return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))
+    return re.sub(r"(?<!\.)\.\.(?!\.)", ".", re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text)))  # a dropped run leaves no second full stop
 
 
 _ONES = patterns._WORD

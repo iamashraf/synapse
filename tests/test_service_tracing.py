@@ -676,6 +676,35 @@ def test_the_provider_gets_the_calls_trace_id_in_its_traceparent(knowledge, grou
     assert (trace_id, span_id, flags) == (CALL_TRACE, CALL_ROOT, "01")   # the call's root, so the provider can log the trace
 
 
+def test_the_credential_check_to_callstate_carries_no_traceparent(tmp_path, mem):
+    """Before call-state vouches there is no root to name, and the request's own span is unsampled: nothing may leave."""
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("traceparent"))
+        return httpx.Response(403, json={"detail": "nope"})
+    c = TestClient(create_memory_app(HttpCallState("http://cs", httpx.MockTransport(handler)), str(tmp_path / "m.db"), tracer_provider=mem[0]))
+    assert c.get(f"/calls/{KNOW_CALL}/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 403
+    assert seen == [None]
+
+
+def test_an_unauthed_knowledge_request_leaves_no_traceparent(tmp_path, mem, ground_fake):
+    from synapse.redteam.ground_fakes import knowledge_app
+    seen = []
+
+    class Recording(FakeCallState):
+        def get_state(self, call_id, token, caller_sid=""):
+            from synapse.tracing import inject_headers
+            seen.append(inject_headers({}).get("traceparent"))
+            return super().get_state(call_id, token, caller_sid)
+    c = TestClient(knowledge_app(tmp_path, ground_fake, callstate=Recording(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20))
+    assert search_for(c, token="wrong").status_code == 403
+    assert seen == [None] and ground_fake.calls == []
+
+
 def test_a_refused_search_sends_the_provider_nothing(knowledge, ground_fake):
     client, _ = knowledge
     assert search_for(client, token="wrong").status_code == 403

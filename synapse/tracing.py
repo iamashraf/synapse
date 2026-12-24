@@ -751,7 +751,8 @@ def inject_headers(headers: dict[str, str]) -> dict[str, str]:
     # call-state vouched for names its call's root instead, which exists. A request with neither sends no traceparent.
     if trace.get_current_span().get_span_context().trace_flags.sampled:
         inject(headers)
-    elif (req := _REQUEST_CALL.get()) is not None and CALL_AUTHED in req[0] and CALL_ROOT in req[0]:
+    elif (req := _REQUEST_CALL.get()) is not None and CALL_ROOT in req[0] \
+            and (call := req[1] or req[0].get(JOINED_CALL)) and req[0].get(CALL_AUTHED) == call:
         inject(headers, req[0][CALL_ROOT][0])
     return headers
 

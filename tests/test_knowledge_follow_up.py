@@ -1,4 +1,4 @@
-"""The topic follow-up search runs beside the first one: used only when the first is below the floor, dropped otherwise."""
+"""A follow-up line sends the topic search first and the plain search only when that is below the floor or fails, one after the other."""
 import asyncio
 import json
 
@@ -14,7 +14,7 @@ HANG = "hang"
 
 
 class Gated(FakeKnowledge):
-    """`first` and `follow` are each a reply body, a status code, or HANG. The first answers only once the follow-up is in."""
+    """`first` (the plain query) and `follow` (the topic query) are each a reply body, a status code, or HANG."""
 
     def __init__(self, first, follow):
         super().__init__()
@@ -27,18 +27,12 @@ class Gated(FakeKnowledge):
         self.sent.append(query)
         reply = self.plan[query]
         try:
-            if query == Q and reply != HANG:
-                async with asyncio.timeout(1):
-                    while BOTH in self.plan and BOTH not in self.sent and self.parallel:
-                        await asyncio.sleep(0)
             if reply == HANG:
                 await asyncio.sleep(30)
         except asyncio.CancelledError:
             self.cancelled.append(query)
             raise
         return httpx.Response(reply) if isinstance(reply, int) else httpx.Response(200, json=reply)
-
-    parallel = True
 
     def client(self, call_id, agent):
         return knowledge_client.KnowledgeClient(call_id, "tok", agent=agent, base_url="http://k", transport=httpx.MockTransport(self.ahandle))
@@ -53,7 +47,7 @@ def _prefetch(tmp_path, fake, topic=TOPIC, cancel_after_send=False):
         task = asyncio.create_task(g.prefetch(Q, filler=False))
         if cancel_after_send:
             async with asyncio.timeout(1):
-                while len(fake.sent) < 2:
+                while not fake.sent:
                     await asyncio.sleep(0)
             task.cancel()
         try:
@@ -72,43 +66,71 @@ def _low(body, gate):
     return body | {"gate_score": gate, "low_confidence": True}
 
 
-def test_the_follow_up_is_sent_beside_the_first_and_dropped_when_the_first_answers(tmp_path):
-    fake = Gated(SWIFT | {"gate_score": 0.5}, HANG)
+def test_the_topic_search_goes_first_and_an_answer_to_it_is_the_only_request(tmp_path):
+    fake = Gated(HANG, SWIFT | {"gate_score": 0.5})
     g, result = _prefetch(tmp_path, fake)
-    assert fake.sent == [Q, BOTH] and fake.cancelled == [BOTH]
+    assert fake.sent == [BOTH] and fake.cancelled == []
     assert result.shown and g._gate == 0.5 and not g._low
 
 
-def test_a_failed_follow_up_does_not_fail_an_answered_first_search(tmp_path):
+def test_a_failed_topic_search_falls_to_the_plain_one(tmp_path):
     fake = Gated(SWIFT, 503)
     _, result = _prefetch(tmp_path, fake)
-    assert result.shown
+    assert result.shown and fake.sent == [BOTH, Q]
+
+
+def test_a_none_from_the_topic_search_survives_a_failed_plain_search(tmp_path):
+    fake = Gated(503, NOT_IN_CONTEXT)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.NOT_IN_CONTEXT and fake.sent == [BOTH, Q]
+
+
+def test_both_searches_failing_still_raises(tmp_path):
+    fake = Gated(503, 503)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.UNAVAILABLE
+
+
+def test_the_searches_never_overlap(tmp_path):
+    fake = Gated(_low(NOT_IN_CONTEXT, 0.2), _low(NOT_IN_CONTEXT, 0.2))
+    inflight, peak = [0], [0]
+    inner = fake.ahandle
+
+    async def counted(request):
+        inflight[0] += 1
+        peak[0] = max(peak[0], inflight[0])
+        try:
+            return await inner(request)
+        finally:
+            inflight[0] -= 1
+    fake.ahandle = counted
+    _prefetch(tmp_path, fake)
+    assert fake.sent == [BOTH, Q] and peak[0] == 1
 
 
 def test_below_the_floor_the_follow_up_passages_are_used_and_both_replies_are_observed(tmp_path):
-    fake = Gated(_low(NOT_IN_CONTEXT, 0.2), CARDS | {"gate_score": 0.6})
+    fake = Gated(CARDS | {"gate_score": 0.6}, _low(NOT_IN_CONTEXT, 0.2))
     g, result = _prefetch(tmp_path, fake)
-    assert [p["passage_id"] for p in result.shown] == [p["passage_id"] for p in CARDS["passages"]]
+    assert fake.sent == [BOTH, Q] and [p["passage_id"] for p in result.shown] == [p["passage_id"] for p in CARDS["passages"]]
     assert g._gate == 0.6 and g._low
 
 
-@pytest.mark.parametrize("first", [HANG, NOT_IN_CONTEXT])
-def test_one_budget_covers_both_searches(tmp_path, monkeypatch, first):
+@pytest.mark.parametrize("follow", [HANG, NOT_IN_CONTEXT])
+def test_one_budget_covers_both_searches(tmp_path, monkeypatch, follow):
     monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.2)
-    fake = Gated(first, HANG)
+    fake = Gated(HANG, follow)
     _, result = _prefetch(tmp_path, fake)
-    assert result == knowledge_search.UNAVAILABLE and BOTH in fake.cancelled
+    assert result == knowledge_search.UNAVAILABLE and fake.cancelled == [BOTH if follow == HANG else Q]
 
 
-def test_a_cancelled_turn_cancels_both_searches(tmp_path):
+def test_a_cancelled_turn_cancels_the_search_in_flight(tmp_path):
     fake = Gated(HANG, HANG)
     _, result = _prefetch(tmp_path, fake, cancel_after_send=True)
-    assert result == "cancelled" and sorted(fake.cancelled) == sorted([Q, BOTH])
+    assert result == "cancelled" and fake.cancelled == [BOTH] and fake.sent == [BOTH]
 
 
 def test_no_topic_means_one_search(tmp_path):
     fake = Gated(SWIFT, HANG)
-    fake.parallel = False
     _prefetch(tmp_path, fake, topic="")
     assert fake.sent == [Q]
 
@@ -150,7 +172,7 @@ def test_a_judged_none_on_a_line_that_names_its_subject_is_final(tmp_path):
 def test_a_what_about_line_sends_the_topic_search_beside_it(tmp_path):
     words = "and what about for Everyday?"
     fake = Plain({f"{words} {TOPIC}": CARDS})
-    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [words, f"{words} {TOPIC}"]
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [f"{words} {TOPIC}"]
 
 
 def test_no_topic_means_one_search_for_a_follow_up_too(tmp_path):

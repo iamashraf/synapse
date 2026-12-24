@@ -354,9 +354,13 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_the_record_names_the_edition(tmp_path, placement):
-    h = kharness(tmp_path, knowledge={mask_display(QP): ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
+    # the year never leaves in the query text, in either placement; the period travels in the structured past field, read from the caller's own words
+    h = kharness(tmp_path, knowledge=FakeKnowledge({}, default=ok(CARD_NOW, CARD_2025)), responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
-    assert h.knowledge.calls[0][0] == mask_display(QP) != QP
+    assert "2025" not in h.knowledge.calls[0][0] and "[number withheld]" in h.knowledge.calls[0][0]
+    # the llm_node fallback only has the model's masked line, where the year is already gone: no period travels there
+    assert json.loads(h.knowledge.requests[0].content).get("past") == ({"start": "2025-01-01", "end": "2025-12-31"} if placement == "prefetch" else None)
+    assert user_texts(h.llm.requests[0])[-1] == mask_display(QP) != QP
     assert h.assistant_texts()[-1] == "Card use abroad cost 2.99%."
     assert h.knowledge_log()[-1]["passages"] == ["fees-cards-2025#1"]
 
@@ -1344,7 +1348,7 @@ def test_a_follow_up_search_carries_the_last_topic(tmp_path):
     h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},
                  responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
     h.run(q); h.run(follow)
-    assert [c for c, _ in h.knowledge.calls] == [mask_display(q), follow, both] and "40118823" not in both
+    assert [c for c, _ in h.knowledge.calls] == [mask_display(q), both] and "40118823" not in both
     assert h.knowledge_log()[-1]["status"] == "cited"
 
 

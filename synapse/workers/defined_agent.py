@@ -6,6 +6,7 @@ from collections.abc import Callable
 from synapse.guard.profile import output_checks
 from synapse.workers import mcp_tools, providers_wiring
 from synapse.workers.base import SynapseAgent
+from synapse.workers.output import MaskCheck
 from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lookup, menu, register  # noqa: F401  the one import for workers
 
 log = logging.getLogger(__name__)
@@ -26,7 +27,13 @@ class DefinedAgent(SynapseAgent):
         super().__init__(**{"instructions": pinned.text, **own, **kw})  # replay and sim pass a candidate text
 
     def make_checks(self):
-        return [*super().make_checks(), *(output_checks(self.pinned.guard, self._report_reply) if self.pinned.guard else ())]
+        checks = super().make_checks()
+        if not self.pinned.guard:
+            return checks
+        for c in checks:
+            if isinstance(c, MaskCheck):
+                c.report = self._report_reply  # the speech mask acts before the profile's extra mask, so it reports too
+        return [*checks, *output_checks(self.pinned.guard, self._report_reply)]
 
     def _report_reply(self, code: str) -> None:
         """An output check acted: one audit row by its rule id, never the text. Best effort, in the background."""
@@ -37,6 +44,9 @@ class DefinedAgent(SynapseAgent):
 
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants
+
+    def has_data_tool(self) -> bool:
+        return super().has_data_tool() or bool(self.pinned.http or self.pinned.connectors)  # an MCP or connector tool is a data tool too
 
     def http_tools(self) -> list:
         return mcp_tools.make_tools(self, self.pinned.http)

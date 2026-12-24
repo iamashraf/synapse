@@ -4,6 +4,7 @@ own stage on the turn. workers.knowledge.Grounding mixes it in."""
 import asyncio
 import json
 import logging
+import re
 import time
 
 from livekit.agents import RunContext, function_tool, llm
@@ -42,6 +43,16 @@ from synapse.workers.knowledge_spec import Speculation, Started
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
 UNAVAILABLE = "unavailable"
+_SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
+_WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
+_YEAR_TOKEN = re.compile(r"(?:19|20)\d{2}")
+_NEAR = 2   # 4 would withhold "the card fee in 2025"
+
+
+def _secret_near_year(raw: str) -> bool:
+    words = re.findall(r"\w+", raw.lower())
+    years = [i for i, w in enumerate(words) if _YEAR_TOKEN.fullmatch(w)]
+    return any(abs(i - j) <= _NEAR for i in years for j, w in enumerate(words) if w in _WEAK_WORD)
 
 
 def down_line(e: Exception) -> str:
@@ -105,7 +116,7 @@ class Searching:
                     {"synapse.knowledge.search_from": source, "synapse.knowledge.searches": searches})
 
     def _requests(self, raw: str) -> int:
-        """/search requests one _search sends: the follow-up topic adds the second."""
+        """/search requests one _search sends at most: the follow-up topic adds the second, sent only when the first is below the floor."""
         return 2 if self._topic and is_follow_up(self._masked(raw)) else 1
 
     def _masked(self, raw: str) -> str:
@@ -113,36 +124,37 @@ class Searching:
         return mask_search(raw, deps.call_id, call_vocab(deps))
 
     def _past(self, raw: str) -> PastRange | None:
-        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) the dates stay in the caller's words: only that it is a past question is sent."""
+        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret (a strict word anywhere, a weak one beside the year), the dates stay in the caller's words: only that it is a past question is sent."""
         past = past_range(raw, utc_today())
         deps: CallDeps = self.session.userdata
-        return PastRange() if past and search_strict(raw, deps.call_id, call_vocab(deps)) else past
+        return PastRange() if past and (_SECRET_WORD.search(raw) or _secret_near_year(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
-        """The caller's words, and beside them the same words with the last topic (a follow-up, "am I qualified for it", names
-        none). The second reply counts only when the first is below the floor; otherwise it is cancelled, its errors with it.
-        Only a line that reads as a follow-up (answers.is_follow_up) sends the second: any other gets one search, its none final.
+        """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
+        and the plain words only when that search is below the floor or fails, one after the other: a provider takes one at a time.
+        Only a line that reads as a follow-up (answers.is_follow_up) sends the topic search: any other gets one search, its none final.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
         touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
-        topic, follow, masked = self._topic, None, self._masked(raw)
+        masked = self._masked(raw)
         past = self._past(raw)   # from the caller's own words: the masked query has lost a year
-        first = asyncio.create_task(client.search(search_query(masked), tags=self.tags, past=past))
-        self._mark("search_sent")
-        if topic and is_follow_up(masked):
+        queries = [search_query(masked)]
+        if self._topic and is_follow_up(masked):
             # the whole query masked: the topic was masked for the record, not for search
-            follow = asyncio.create_task(client.search(search_query(self._masked(f"{raw} {topic}")), tags=self.tags, past=past))
-        try:
-            body = await first
-            self._mark("ground_returned")
-            bodies = [body, await follow] if body["status"] == NOT_IN_CONTEXT and follow else [body]
-            return bodies, time.time()
-        finally:
-            tasks = [t for t in (first, follow) if t]
-            for t in tasks:
-                t.cancel()
-            for r in await asyncio.gather(*tasks, return_exceptions=True):
-                if isinstance(r, Exception):  # a search that failed on its own; a cancelled one is no fault
-                    log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(r).__name__)
+            queries.insert(0, search_query(self._masked(f"{raw} {self._topic}")))
+        self._mark("search_sent")
+        bodies = []
+        for i, query in enumerate(queries):
+            try:
+                bodies.append(body := await client.search(query, tags=self.tags, past=past))
+            except Exception as e:
+                if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
+                    raise
+                log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(e).__name__)   # the plain search is still asked
+                continue
+            if body["status"] != NOT_IN_CONTEXT:
+                break
+        self._mark("ground_returned")
+        return bodies, time.time()
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""

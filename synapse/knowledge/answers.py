@@ -153,6 +153,27 @@ _BIG = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
 _NUMBER_WORD = "|".join([*_SMALL, *_TENS, *_BIG, "half"])
 _WORD_FIGURE = re.compile(rf"\b((?:{_NUMBER_WORD})(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD}))*)\s*(?:{_UNITS})", re.I)
 _DIGIT_FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# what only the bank's documents may state: an amount, a percent, a period, or a commitment on a fee, limit or right. Never a bare digit
+# (press 1, times, card ends) and never a bare word ("fees", "we can help": routing and refusal lines say those).
+_CHANGE = r"(?:lower|waive|refund|reduce|remove|raise|increase|cancel|change)"
+_CLAIM_UNIT = r"(?:pounds?|pence|percent|per cent|(?:working |business )?days?|weeks?|months?|years?)\b|%"
+_CLAIM = re.compile(
+    rf"[£$€]\s*\d|\d\s*(?:{_CLAIM_UNIT})|\b(?:{_NUMBER_WORD})\b[\s-]*(?:{_CLAIM_UNIT})"
+    rf"|\b(?:(?:i|we)(?:'ll| will| can)? {_CHANGE}|you can {_CHANGE}\b[^.!?]*\byourself)\b"
+    r"|\b(?:entitled|legal rights?|no fees?|free of charge|fortnights?|quid|fivers?|tenners?)\b|(?<!feel )\bfree\b"
+    r"|\byour (?:[a-z]+ )?(?:limit|fee|rate|charge|cap)s? (?:is|are|will be)\b(?! (?:handled|managed|dealt|looked|set by|taken))", re.I)
+
+
+def product_claim(sentence: str) -> bool:
+    return bool(_CLAIM.search(sentence.replace("’", "'")))
+
+
+_NUMBERISH = re.compile(rf"\d|\b(?:{_NUMBER_WORD})\b", re.I)
+
+
+def has_number(text: str) -> bool:
+    """A digit or a number word: a head that has one may still become a figure with the rest of its sentence."""
+    return bool(_NUMBERISH.search(text))
 
 
 def _normal(d: Decimal) -> str:

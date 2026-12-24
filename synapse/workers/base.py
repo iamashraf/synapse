@@ -42,7 +42,7 @@ from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reaso
 from synapse.workers.knowledge_offer import _reply_speech
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff, turn_hook
 from synapse.workers.pinned import live_view
-from synapse.workers.output import CodeSaysOffer, FirstClause, MaskCheck, SentenceCheck, TeamNames, checked_text
+from synapse.workers.output import CodeSaysOffer, FirstClause, MaskCheck, NoProductClaims, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
@@ -71,6 +71,9 @@ PLAYOUT_WAIT = 30.0  # seconds a transfer waits for the old agent's own speech b
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record before it goes on without the verification check
 
 
+ROUTING_TOOLS = frozenset({"transfer", "end_call", "check_verification", "verify_caller", "forget_me"})  # the tools whose results hold no figure: any other tool may return a rate or a fee
+
+
 @dataclass
 class CallDeps:
     """The session's userdata: what every agent of one call shares."""
@@ -93,6 +96,7 @@ class CallDeps:
     embedder: "Embedder | None" = None  # None: voice verification is unavailable
     enrol_offered: bool = False  # once only
     grounding: dict | None = None  # the last knowledge reply's grounding, until the agent line it belongs to is posted
+    published: tuple[str, ...] = ()  # the bank's published numbers this call's replies were shown (guard.public_numbers): an agent line may keep them
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None
     filler_fired: int = 0  # a count, never text
@@ -444,6 +448,9 @@ class SynapseAgent(Agent):
     def granted(self) -> tuple[str, ...]:
         return self.GRANTED
 
+    def has_data_tool(self) -> bool:
+        return bool(set(self.granted()) - ROUTING_TOOLS)
+
     def http_tools(self) -> list:
         """The pinned http tools, run through the MCP server; only an agent defined as data has any."""
         return []
@@ -510,7 +517,9 @@ class SynapseAgent(Agent):
         g = getattr(self, "grounding", None)  # a knowledge agent's published numbers stay readable
         due = CodeSaysOffer(lambda: getattr(self.session.userdata, "offer_due", False))  # before the guard's sentence cap: it never counts a dropped offer
         first = FirstClause(lambda: (o := self.session.output).audio is not None and o.audio_enabled)
-        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), first]
+        # an agent with a data tool speaks figures from its results; every other agent says nothing of the product
+        bare = [] if g or self.has_data_tool() else [NoProductClaims()]
+        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), *bare, first]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle

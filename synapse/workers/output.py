@@ -8,6 +8,7 @@ from typing import Protocol
 from livekit.agents import FlushSentinel, llm
 from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
+from synapse.knowledge.answers import has_number, product_claim
 from synapse.workers import lines
 from synapse.workers.fixed_audio import clause_cut
 
@@ -104,11 +105,16 @@ class FirstClause:
 
 
 class MaskCheck:
-    def __init__(self, keep: Callable[[], Iterable[str]] | None = None) -> None:
+    def __init__(self, keep: Callable[[], Iterable[str]] | None = None, report: Callable[[str], None] | None = None) -> None:
         self._keep = keep  # the reply's published numbers (guard.public_numbers), read at check time: a search adds passages
+        self.report = report  # a guarded agent's audit hook: the speech mask is the first to act on a value, so it reports like the extra mask
 
     def push(self, sentence: str) -> list[str]:
-        return [mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)]
+        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)
+        if self.report and out != sentence:  # that a mask fired, never what it hid
+            self.report("reply_masked")
+            self.report = None
+        return [out]
 
     def finish(self) -> list[str]:
         return []
@@ -152,6 +158,41 @@ class CodeSaysOffer:
 
     def finish(self) -> list[str]:
         return []
+
+
+class NoProductClaims:
+    """For an agent that cannot search the documents: a sentence stating an amount, a percent, a period, a fee, a limit or a right
+    is dropped, since only the bank's documents may say it. A reply left with nothing says the refusal and the offer of a person,
+    as a knowledge agent does. A tool call clears the reply so far: the answer after it is judged on its own.
+    A first clause that names no caller, no "we" and no claim ("Thanks for waiting on that,") goes on at once, so the voice
+    starts early; any other head, and any head with a digit or a number word, is held and judged with the rest of its sentence."""
+    _ADDRESSES = re.compile(r"(?i)\b(?:you|your|you're|we|we'll|our|it|they|the)\b")
+
+    def __init__(self) -> None:
+        self._head, self._sent, self._dropped, self._said = "", "", False, False
+
+    def push_clause(self, head: str) -> list[str]:
+        self._head = head
+        if product_claim(head) or self._ADDRESSES.search(head) or has_number(head):
+            return []
+        self._sent = head  # already on its way: only the rest of the sentence is released by push()
+        return [head]
+
+    def push(self, sentence: str) -> list[str]:
+        whole, sent, self._head, self._sent = self._head + sentence, self._sent, "", ""
+        if product_claim(whole):
+            self._dropped = True
+            return []
+        self._said = self._said or bool(sentence.strip())
+        return [whole[len(sent):]] if sent else [whole]
+
+    def tool_call(self) -> list[str]:
+        self._dropped = self._said = False
+        return []
+
+    def finish(self) -> list[str]:
+        refuse, self._dropped, self._said = self._dropped and not self._said, False, False
+        return [lines.knowledge_refusal() + " " + lines.HUMAN_OFFER] if refuse else []
 
 
 class _CheckFailed(Exception):

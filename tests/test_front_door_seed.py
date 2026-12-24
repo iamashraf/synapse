@@ -1,5 +1,8 @@
 """front_door is a definition like every other agent. Call-state runs a worker's verify, enrol and forget routes only for an
 active agent whose pin grants the tool; the caller's own keypad route works inside any agent."""
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 from session_harness import harness
@@ -23,6 +26,13 @@ def test_an_agent_that_is_not_pinned_may_do_nothing():
     view = AgentView()
     assert not view.names() and not view.impls("front_door") and not view.allowed_actions("front_door")
     assert view.action_tier("front_door", "freeze_card") == "strong_verified"
+
+
+def test_a_request_to_change_a_product_is_a_transfer_to_its_team():
+    seed = json.loads((Path(__file__).parents[1] / "seed/sample-bank/studio/agent/front_door.json").read_text())
+    scenario = next(s for s in seed["scenarios"] if s["id"] == "12-change-my-product-is-a-transfer")
+    assert "overdraft" in scenario["turns"][0] and scenario["expect"].startswith("calls transfer products_loans, saying nothing first")
+    assert "call transfer with products_loans, say nothing first" in seed["prompt"]["role"]
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))

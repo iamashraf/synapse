@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -51,9 +52,11 @@ class RemoteProvider:
         self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
         self.evidence_chars = evidence_chars   # the evidence budget, sent only to a provider that sizes its evidence
+        self.shed_reason = "overloaded"   # the code that parked it ("busy" for a 429), so the skip inside Retry-After reads the same in logs
         self.shed_until = 0.0   # a 503 overloaded's Retry-After: this provider is skipped until then, and the breaker never hears of it
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
+        self._slots: tuple[asyncio.AbstractEventLoop, int, asyncio.Semaphore] | None = None   # in-flight /ground requests, at most the provider's declared max_concurrency
 
     async def refresh_caps(self, budget_s: float = CAPS_BUDGET_S) -> None:
         """Keeps the old capabilities when a refresh fails. Never raises."""
@@ -138,7 +141,7 @@ class RemoteProvider:
         if self.breaker.blocked():
             raise Unavailable("breaker_open")
         if self.clock() < self.shed_until:
-            raise Unavailable("overloaded")
+            raise Unavailable(self.shed_reason)
         start = self.clock()
         await self._ensure_caps(deadline_s)
         prefix = self._prefix()
@@ -147,6 +150,35 @@ class RemoteProvider:
             raise Unavailable("query_too_long")   # never truncated: a shortened question is another question
         if (deadline_s := deadline_s - (self.clock() - start)) < 0.05:
             raise Unavailable("no_time")
+        async with self._slot(deadline_s) as deadline_s:   # a request never has more in flight to one provider than it accepts
+            return await self._ask(ask, deadline_s, prefix)
+
+    def _semaphore(self) -> asyncio.Semaphore:
+        """Sized from limits.max_concurrency (an int of 1 or more, else 1: a provider whose limits are unknown, or not loaded yet, is held to one request at a time, by design; search() loads them first). One per running loop; a changed limit starts a new one, so requests already in flight finish under the old."""
+        limits = (self.caps or {}).get("limits")
+        n = limits.get("max_concurrency") if isinstance(limits, dict) else None
+        n, loop = n if type(n) is int and n >= 1 else 1, asyncio.get_running_loop()
+        if self._slots is None or self._slots[:2] != (loop, n):
+            self._slots = loop, n, asyncio.Semaphore(n)
+        return self._slots[2]
+
+    @asynccontextmanager
+    async def _slot(self, deadline_s: float):
+        """Yields the deadline left after the wait for a free slot: the wait counts against it."""
+        start, sem = self.clock(), self._semaphore()
+        try:
+            async with asyncio.timeout(deadline_s):
+                await sem.acquire()
+        except TimeoutError:
+            raise Unavailable("no_time") from None
+        try:
+            if (left := deadline_s - (self.clock() - start)) < 0.05:
+                raise Unavailable("no_time")
+            yield left
+        finally:
+            sem.release()
+
+    async def _ask(self, ask: Ask, deadline_s: float, prefix: str) -> tuple[SearchResult, bool]:
         supports = self.caps.get("supports")
         supports = supports if isinstance(supports, dict) else {}
         if not self.breaker.allow():
@@ -159,7 +191,8 @@ class RemoteProvider:
             got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
                                            include_superseded=past and keeps, **budget)
         except Unavailable as e:
-            if e.reason == "overloaded":   # deferred, not failed (S11): skip for Retry-After, no failure, no trip
+            if e.reason in ("overloaded", "busy"):   # deferred, not failed (S11; a 429 busy is the same for a provider at its max_concurrency): skip for Retry-After, no failure, no trip
+                self.shed_reason = e.reason
                 self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
                 self.breaker.neutral()
                 raise

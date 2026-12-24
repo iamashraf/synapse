@@ -22,7 +22,7 @@ from synapse.workers.handoff import RollingSummary
 
 BUDGET = 600  # the least start-up allows; the real FrontDoor prompt is the floor above it
 LINE = "Tell me about item {n} on my account, and what the fee was for it last month please."
-REPLY = "Item {n} is a standard charge of a few pounds, and nothing else on the account changed that month."
+REPLY = "Item {n} is a standard entry, and nothing else on the account changed that month."
 
 
 def fact_turns(n):

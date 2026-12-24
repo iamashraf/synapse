@@ -68,6 +68,7 @@ class TranscribeConfig:
     model: str = STT_MODEL_DEFAULT
     server_name: str | None = None
     deadline: float = DEADLINE
+    prompt: str = ""   # STT_PROMPT / STT_PROMPT_FROM_CORPUS; empty sends no field
 
 
 class AudioIn(BaseModel):
@@ -134,7 +135,7 @@ async def _whisper(cfg: TranscribeConfig, wav: bytes) -> str:
     try:
         async with asyncio.timeout(cfg.deadline):
             res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
-                                        data={"model": cfg.model, "response_format": "json", "language": "en"},
+                                        data={"model": cfg.model, "response_format": "json", "language": "en", **({"prompt": cfg.prompt} if cfg.prompt else {})},
                                         headers={"Connection": "close"},
                                         extensions={"sni_hostname": cfg.server_name} if cfg.server_name else None)
         res.raise_for_status()

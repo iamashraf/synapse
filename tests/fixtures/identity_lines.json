@@ -470,6 +470,103 @@
    "keep": [
     "Leeds"
    ]
+  },
+  {
+   "kind": "known",
+   "text": "Ｍａｒｔａ Ｌｉｎｄｑｖｉｓｔ called",
+   "secrets": [
+    "Ｍａｒｔａ",
+    "Ｌｉｎｄｑｖｉｓｔ"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "Mar‍ta Lind​qvist here",
+   "secrets": [
+    "Mar‍ta",
+    "Lind​qvist",
+    "Marta",
+    "Lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "the Lindqvists are away",
+   "secrets": [
+    "Lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "MartaLindqvist on the form",
+   "secrets": [
+    "Marta",
+    "Lindqvist"
+   ]
+  },
+  {
+   "kind": "known",
+   "text": "post it to sw1a1aa",
+   "secrets": [
+    "sw1a1aa"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "it is s w 1 a 1 a a",
+   "secrets": [
+    "s w 1 a 1 a a"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "jane at example dot com",
+   "secrets": [
+    "jane at example dot com",
+    "example dot com"
+   ]
+  },
+  {
+   "kind": "pattern",
+   "text": "jane (at) example (dot) com",
+   "secrets": [
+    "example (dot) com"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "hi, this is Synapse Bank",
+   "keep": [
+    "Synapse Bank"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "it is Premier I want",
+   "keep": [
+    "Premier"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "see you at 3 45pm",
+   "keep": [
+    "3 45pm"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "the M25 4th junction",
+   "keep": [
+    "M25 4th"
+   ]
+  },
+  {
+   "kind": "nearmiss",
+   "text": "Janet Smithson paid",
+   "keep": [
+    "Janet Smithson"
+   ]
   }
  ]
 }

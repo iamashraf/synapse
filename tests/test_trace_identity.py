@@ -29,9 +29,11 @@ PLANTED = ["Marta", "Lindqvist", "M. Lindqvist", "07700 900101", "07700-900-101"
 def clean(monkeypatch):
     monkeypatch.delenv(tracing.IDENTITY_FLAG, raising=False)
     tracing._CALL_IDENT.clear()
+    tracing._EVICTED.clear()
     tracing._ident_off_warned.clear()
     yield
     tracing._CALL_IDENT.clear()
+    tracing._EVICTED.clear()
 
 
 def in_call(text: str, call_id: str = CID) -> str:
@@ -131,7 +133,11 @@ def test_a_full_call_trace_exports_none_of_the_planted_identity():
 
 
 def test_a_name_caught_after_a_cue_is_masked_in_the_calls_later_spans():
-    assert "Osei" not in in_call("my name is Daniel Osei")
+    token = tracing._CALLER_TEXT.set(True)  # the caller said it
+    try:
+        assert "Osei" not in in_call("my name is Daniel Osei")
+    finally:
+        tracing._CALLER_TEXT.reset(token)
     assert in_call("thanks Osei, and Daniel") == "thanks [name], and [name]"
     assert in_call("thanks Osei", call_id="cd" * 16) == "thanks Osei"  # another call learned nothing
 

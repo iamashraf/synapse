@@ -5,7 +5,9 @@ cue, and not known to the call, stays readable."""
 import json
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
+from synapse.guard import _normalise
 from synapse.guard.masks import PATTERNS, SPOKEN_EMAIL
 
 # one fixed token per kind, whatever the length of what it replaces
@@ -16,6 +18,7 @@ _B, _E = r"(?<![A-Za-z0-9])", r"(?![A-Za-z0-9])"  # token edges: a part inside a
 _GAP = r"[\s.()\-]{0,3}"  # between the digits of a phone: spaces, dots, dashes, brackets
 _PART_SEP = r"[\s.\-]{1,3}"
 MIN_PART = 3  # a single name part shorter than this is masked only inside a longer known match
+LEARN_MAX = 16  # names one call may learn from its caller's cues: the rest are still masked where the cue is, never learned
 # words a seeded or system name part can be, and that the system says all the time: masked only inside a longer known match
 COMMON = frozenset({"demo", "test", "user", "caller", "customer", "bank", "card", "account", "agent", "team", "support"})
 
@@ -29,6 +32,21 @@ going wondering hoping having getting being speaking talking regarding concernin
 monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october
 november december morning afternoon evening night week month year one two three four five six seven eight nine ten
 """.split())
+
+
+def _brand_words() -> frozenset[str]:
+    """The bank's own words, never a name after a cue and never learned: Synapse, Bank, and every word of the knowledge
+    service's product list (knowledge/search_aliases.json, the one place to add one)."""
+    words = {"synapse", "bank"}
+    try:
+        products = json.loads((Path(__file__).parent.parent / "knowledge" / "search_aliases.json").read_text())["products"]
+        words |= {w.lower() for p in products for w in p.split()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # the two fixed words still apply
+    return frozenset(words)
+
+
+BRANDS = _brand_words()
 
 _APOS = "'’"
 _WORD = rf"[A-Za-z][A-Za-z{_APOS}\-]*"
@@ -56,11 +74,22 @@ _DOB_BARE = re.compile(rf"(?i)\b(?:\d{{1,2}}[/.\-]\d{{1,2}}[/.\-]{_BIRTH_YEAR}|{
 _PHONES = (PATTERNS["phone"],
            re.compile(r"(?<![\w+])(?:\+|00)[1-9]\d{0,2}(?:[\s.()\-]{0,3}\d){6,12}(?!\d)"),  # international
            re.compile(r"(?<![\w+])0\d{2,4}(?:[\s.\-]{0,2}\d){6,8}(?!\d)"))  # UK national with dots or dashes
-_POSTCODE = re.compile(r"\b(?:[A-Z]{1,2}\d[A-Z\d]?|GIR) ?\d[A-Z]{2}\b")
+# any case, spaced, unspaced or one letter at a time; an inward part that reads as an ordinal, a time or a unit is no postcode
+_POSTCODE = re.compile(r"(?i)(?<![A-Za-z0-9])(?:[a-z] ?){1,2}\d ?(?:[a-z\d] ?)?\d ?(?!(?:st|nd|rd|th|am|pm|kg|km|ml|mg|mb|gb)(?![a-z]))[a-z] ?[a-z](?![A-Za-z0-9])")
 _POSTCODE_CUED = re.compile(r"(?i)(\bpost ?code(?:\s+is)?[\s:,]*)[a-z]{1,2}\d[a-z\d]?\s?\d[a-z]{2}\b")
 _STREET = r"(?:street|st|road|rd|avenue|ave|lane|ln|close|drive|dr|way|court|ct|crescent|place|pl|gardens|terrace|grove|square|mews|row|hill)"
 _ADDRESS = re.compile(rf"\b\d{{1,4}}[A-Za-z]?,?\s+(?:[A-Z][a-z]+\s+){{1,3}}(?i:{_STREET})\b\.?")
 _ADDRESS_CUED = re.compile(r"(?i)(\b(?:i live at|i live on|living at|my address is|the address is|address is|i'm at)\s+)[^,.;!?\n]{3,60}")
+
+
+_DOT = r"(?:\s*\.\s*|\s+dot\s+|\s*[(\[]\s*dot\s*[)\]]\s*)"
+_AT = r"(?:\s+at\s+|\s*[(\[]\s*at\s*[)\]]\s*)"
+# "jane at example dot com", "jane (at) example (dot) com": the whole address, local part to top-level domain
+_SPOKEN = re.compile(rf"(?i)(?<![\w.])\w{{1,32}}(?:{_DOT}\w{{1,32}}){{0,3}}{_AT}[a-z0-9-]{{1,63}}(?:{_DOT}[a-z0-9-]{{1,63}}){{0,4}}{_DOT}[a-z]{{2,10}}(?![\w-])")
+
+
+def mask_emails(text: str) -> str:
+    return _SPOKEN.sub(EMAIL, SPOKEN_EMAIL.sub(EMAIL, PATTERNS["email"].sub(EMAIL, text)))
 
 
 def _digits_pattern(d: str) -> str | None:
@@ -82,12 +111,15 @@ def _name_patterns(name: str) -> list[str]:
     init = rf"(?-i:[{''.join(sorted({p[0].upper() for p in parts}))}])\.?"  # an initial is a capital: "a demo" is no "Ana Demo"
     either = rf"(?:{tok}|{init})"
     # two or more tokens; each step atomic and bounded, so "M. M. M. ..." cannot backtrack exponentially (the export thread holds the GIL)
-    out = [rf"{_B}(?>{either}{_PART_SEP}){{1,4}}(?:{tok}){_E}", rf"{_B}(?:{tok})(?>{_PART_SEP}{either}){{1,4}}{_E}"]
+    plural = rf"(?:['’]?s)?"  # the Smiths, Smiths account
+    out = [rf"{_B}(?>{either}{_PART_SEP}){{1,4}}(?:{tok}){plural}{_E}", rf"{_B}(?:{tok})(?>{_PART_SEP}{either}){{1,4}}{_E}"]
+    long = [p for p in set(parts) if len(p) >= 2]
+    out += [rf"{_B}{re.escape(a)}[._]?{re.escape(b)}{plural}{_E}" for a in long for b in long if a != b]  # JaneSmith, jane.smith
     for p in set(parts):
         if len(p) >= MIN_PART:
             out.append(_B + r"[\s.\-]{1,2}".join(map(re.escape, p)) + _E)  # spelled out: L-I-N-D-Q-V-I-S-T
             if p.lower() not in COMMON:
-                out.append(rf"{_B}{re.escape(p)}{_E}")
+                out.append(rf"{_B}{re.escape(p)}{plural}{_E}")
     return out
 
 
@@ -104,7 +136,8 @@ def kind_of(value: str) -> str:
 
 
 def _clean(items) -> frozenset:
-    return frozenset((k, v.strip()) for k, v in items if isinstance(v, str) and len(v.strip()) >= 2)
+    """Values as the exported text is read: normalised as mask_text normalises it (NFKC, no format characters)."""
+    return frozenset((k, n) for k, v in items if isinstance(v, str) and len(n := _normalise(v).strip()) >= 2)
 
 
 class IdentityUnavailable(Exception):
@@ -112,30 +145,42 @@ class IdentityUnavailable(Exception):
 
 
 class Known:
-    """One call's identity strings, compiled once per change. Immutable: add returns a new one, so the export thread reads
-    either the old matcher or the new one. broken: a source of the call could not be read, so its text is never exported."""
+    """One call's identity strings. Immutable: add returns a new one, so the export thread reads either the old one or the new.
+    The matcher is compiled on first use, so several notes between two exports compile once. broken: a source of the call could
+    not be read, so its text is never exported; what it knew is kept. learned: how many names its caller's cues added."""
 
-    def __init__(self, items: Iterable[tuple[str, str]] = (), broken: bool = False):
-        self.items, self.broken = _clean(items), broken
-        groups: dict[str, list[str]] = {}
-        for kind, value in self.items:
-            kind = kind or kind_of(value)
-            if kind == "name":
-                pats = _name_patterns(value)
-            elif kind == "phone":
-                pats = [p] if (p := _digits_pattern(re.sub(r"\D", "", value))) else []
-            elif kind == "email":
-                local = value.split("@")[0]
-                pats = [_literal(value)] + ([_literal(local)] if len(local) >= MIN_PART else [])
-            else:
-                pats = [_literal(value)] if len(value) >= 4 else []
-            groups.setdefault(TOKENS.get(kind, NAME), []).extend(pats)
-        order = sorted(groups, key=lambda t: (t != EMAIL, t != PHONE))  # an email before a name part inside it
-        self.rules = [(re.compile("|".join(sorted(set(groups[t]), key=len, reverse=True)), re.I), t) for t in order if groups[t]]
+    def __init__(self, items: Iterable[tuple[str, str]] = (), broken: bool = False, learned: int = 0):
+        self.items, self.broken, self.learned = _clean(items), broken, learned
+        self._rules: list | None = None
 
-    def add(self, items: Iterable[tuple[str, str]]) -> "Known":
-        new = _clean(items)
-        return self if new <= self.items else Known(self.items | new, self.broken)
+    def add(self, items: Iterable[tuple[str, str]], learned: bool = False) -> "Known":
+        new = _clean(items) - self.items
+        if learned:
+            new = frozenset(sorted(new)[:max(0, LEARN_MAX - self.learned)])
+        return Known(self.items | new, self.broken, self.learned + len(new) * learned) if new else self
+
+    def marked_broken(self) -> "Known":
+        return Known(self.items, True, self.learned)
+
+    @property
+    def rules(self) -> list:
+        if self._rules is None:
+            groups: dict[str, list[str]] = {}
+            for kind, value in self.items:
+                kind = kind or kind_of(value)
+                if kind == "name":
+                    pats = _name_patterns(value)
+                elif kind == "phone":
+                    pats = [p] if (p := _digits_pattern(re.sub(r"\D", "", value))) else []
+                elif kind == "email":
+                    local = value.split("@")[0]
+                    pats = [_literal(value)] + ([_literal(local)] if len(local) >= MIN_PART else [])
+                else:
+                    pats = [_literal(value)] if len(value) >= 4 else []
+                groups.setdefault(TOKENS.get(kind, NAME), []).extend(pats)
+            order = sorted(groups, key=lambda t: (t != EMAIL, t != PHONE))  # an email before a name part inside it
+            self._rules = [(re.compile("|".join(sorted(set(groups[t]), key=len, reverse=True)), re.I), t) for t in order if groups[t]]
+        return self._rules
 
     def mask(self, text: str) -> str:
         if self.broken:
@@ -150,7 +195,7 @@ def _named(m: re.Match, learned: list[str]) -> str:
     words = m.group(1).split()
     take = 0
     for w in words:
-        if w.lower().strip("'’") in STOP or w.lower().endswith(("ly", "ing")):
+        if (b := w.lower().strip("'’")) in STOP or b in BRANDS or b.endswith(("ly", "ing")):
             break
         take += 1
     if not take:
@@ -164,7 +209,7 @@ def _named(m: re.Match, learned: list[str]) -> str:
 def mask_patterns(text: str) -> tuple[str, list[str]]:
     """Every shape and cue rule, in order. Returns the text and the names the cues caught (the call learns them)."""
     learned: list[str] = []
-    text = SPOKEN_EMAIL.sub(EMAIL, PATTERNS["email"].sub(EMAIL, text))
+    text = mask_emails(text)
     text = _DOB_BARE.sub(DOB, _DOB_CUED.sub(lambda m: m.group(1) + DOB, text))
     for p in _PHONES:
         text = p.sub(PHONE, text)
@@ -176,36 +221,73 @@ def mask_patterns(text: str) -> tuple[str, list[str]]:
 
 
 def mask_identity(text: str, known: Iterable[Known] = ()) -> tuple[str, list[str]]:
-    """The call's known strings first (each with its own token), then the patterns."""
+    """Emails first (a known name part must not split one), then the call's known strings, then the other patterns."""
+    text = mask_emails(text)
     for k in known:
         text = k.mask(text)
     return mask_patterns(text)
 
 
-_KEY_KINDS = ((re.compile(r"(?:full_?|first_?|last_?|given_?|family_?|customer_?|display_?|(?:account_?)?holder_?)?name|surname|(?:account_?)?holder", re.I), "name"),
-              (re.compile(r"e_?mail(?:_?address)?", re.I), "email"),
-              (re.compile(r"(?:phone|mobile|telephone|tel|contact)(?:_?number)?", re.I), "phone"),
-              (re.compile(r"post_?code|zip(?:_?code)?", re.I), "postcode"),
-              (re.compile(r"dob|date_?of_?birth|birth_?date", re.I), "dob"),
-              (re.compile(r"(?:home_?)?address(?:_?line_?\d)?|street", re.I), "address"))
+def _key(k: str) -> str:
+    """customerName, Customer-Name and customer_name all read customer_name."""
+    return re.sub(r"[^a-z0-9]+", "_", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", k).lower()).strip("_")
 
 
-def identity_fields(node, out: list | None = None) -> list[tuple[str, str]]:
-    """The (kind, value) pairs under identity keys of a tool result (a dict, a list, or their JSON text), at any depth."""
+# the caller's own record: a bare "name" counts only directly under one of these (or at the top of a result, the record itself)
+CALLER_PARENTS = frozenset({"customer", "caller", "holder", "account_holder", "person", "user", ""})
+_NAME_KEYS = frozenset({"full_name", "first_name", "last_name", "middle_name", "given_name", "given_names", "family_name", "surname",
+                        "customer_name", "caller_name", "display_name", "account_holder", "account_holder_name", "holder_name"})
+_PHONE_KEYS = frozenset({"phone", "mobile", "telephone", "tel", "phone_number", "mobile_number", "contact_number", "mobile_phone"})
+
+
+def _field_kind(key: str, parent: str) -> str | None:
+    if key in _NAME_KEYS or key == "name" and parent in CALLER_PARENTS:
+        return "name"
+    if key in ("email", "e_mail") or key.startswith("email_") or key.endswith("_email"):
+        return "email"
+    if key in _PHONE_KEYS or key.endswith(("_phone", "_mobile")):
+        return "phone"
+    if key == "contact":
+        return ""
+    if key in ("postcode", "post_code", "postal_code", "zip", "zip_code"):
+        return "postcode"
+    if key in ("dob", "date_of_birth", "birth_date", "birthdate"):
+        return "dob"
+    if key in ("address", "home_address", "street") or re.fullmatch(r"address_line_?\d", key):
+        return "address"
+    return None
+
+
+_LINE_KINDS = {"name": "name", "full name": "name", "customer": "name", "customer name": "name", "account holder": "name",
+               "caller": "name", "email": "email", "e-mail": "email", "phone": "phone", "mobile": "phone", "telephone": "phone",
+               "postcode": "postcode", "post code": "postcode", "address": "address", "date of birth": "dob", "dob": "dob"}
+_LINE = re.compile(rf"(?im)^[ \t]*({'|'.join(sorted(map(re.escape, _LINE_KINDS), key=len, reverse=True))})[ \t]*[:\-][ \t]*(\S[^\n]{{1,79}}?)[ \t]*$")
+
+
+def identity_fields(node, out: list | None = None, parent: str = "") -> list[tuple[str, str]]:
+    """The (kind, value) pairs under identity keys of a tool result (a dict, a list, their JSON text, or "Name: ..." lines), at any
+    depth. A card's, a merchant's or a payee's "name" is not the caller's."""
     out = [] if out is None else out
     if isinstance(node, str):
         try:
             node = json.loads(node)
         except ValueError:
+            out += [(_LINE_KINDS[m[1].lower()], m[2]) for m in _LINE.finditer(node)]
             return out
     if isinstance(node, dict):
         for k, v in node.items():
-            kind = next((kind for rule, kind in _KEY_KINDS if isinstance(k, str) and rule.fullmatch(k)), None)
-            if kind and isinstance(v, str):
+            key = _key(k) if isinstance(k, str) else ""
+            kind = _field_kind(key, parent)
+            if kind is not None and isinstance(v, str):
                 out.append((kind, v))
-            elif isinstance(v, dict | list):
-                identity_fields(v, out)
+            elif kind == "phone" and isinstance(v, int) and not isinstance(v, bool):
+                out.append(("phone", str(v)))
+            elif kind == "name" and isinstance(v, dict):  # {"name": {"first": ..., "last": ...}}
+                if parts := [x for x in v.values() if isinstance(x, str)]:
+                    out.append(("name", " ".join(parts)))
+            elif isinstance(v, dict | list) or isinstance(v, str) and v.lstrip()[:1] in ("{", "["):
+                identity_fields(v, out, key or "-")
     elif isinstance(node, list):
         for v in node:
-            identity_fields(v, out)
+            identity_fields(v, out, parent or "-")  # a list at the top is many records, none of them the caller's by position
     return out

@@ -127,6 +127,24 @@ def test_a_failed_warm_request_never_reaches_the_call(tmp_path, monkeypatch):
     assert h.assistant_texts()[-1].startswith("The Cash ISA pays 3.10% AER")
 
 
+@pytest.mark.parametrize("error, level", [(AttributeError("_opts"), "WARNING"), (TypeError("arg"), "WARNING"), (RuntimeError("down"), "DEBUG")])
+def test_an_sdk_shaped_failure_is_a_warning_once_per_process_and_any_other_a_debug(monkeypatch, caplog, error, level):
+    async def boom(*a):
+        raise error
+    monkeypatch.setattr(prefix_warm, "warm_prefix", boom)
+    monkeypatch.setattr(prefix_warm, "_sdk_warned", False)
+    deps = types.SimpleNamespace(call_id="c1")
+    agent = types.SimpleNamespace(model=lambda: None, _base_instructions="", tools=[])
+    caplog.set_level("DEBUG", logger=prefix_warm.log.name)
+
+    async def twice():
+        await prefix_warm._warm(agent, deps)
+        await prefix_warm._warm(agent, deps)
+    asyncio.run(twice())
+    levels = [r.levelname for r in caplog.records if r.name == prefix_warm.log.name]
+    assert levels == ([level, "DEBUG"] if level == "WARNING" else ["DEBUG", "DEBUG"])
+
+
 def test_closing_the_call_cancels_a_warm_request_still_running(tmp_path, monkeypatch):
     ended = []
 

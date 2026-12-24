@@ -12,6 +12,7 @@ log = logging.getLogger(__name__)
 
 WARM_AT_HANDOFF = os.environ.get("WARM_AT_HANDOFF") == "1"
 WARM_TIMEOUT_S = 5.0  # a cap on the background request; no reply waits for it
+_sdk_warned = False  # the first AttributeError or TypeError of the process was logged at WARNING
 
 
 def start(agent, deps) -> asyncio.Task | None:
@@ -27,4 +28,9 @@ async def _warm(agent, deps) -> None:
         if reply is not None:
             deps.evidence.ledger.record_sdk("warm", reply.usage, reply.model)
     except Exception as e:  # a missed warm-up costs one cold first request, never the call
+        global _sdk_warned
+        if isinstance(e, (AttributeError, TypeError)) and not _sdk_warned:  # a private attribute of the SDK that an upgrade moved: said once, not per hand-off
+            _sdk_warned = True
+            log.warning("call %s: prefix warm-up failed, the SDK may have changed: %s: %s", deps.call_id, type(e).__name__, e)
+            return
         log.debug("call %s: prefix warm-up failed: %s", deps.call_id, type(e).__name__)

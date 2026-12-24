@@ -9,7 +9,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns, vocab as _vocab
-from synapse.guard.masks import mask_all
+from synapse.guard.masks import apply_masks, mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
 
@@ -115,10 +115,21 @@ def mask_output(text: str) -> str:
     return patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
 
 
+# What speech drops outright: an IBAN, a card's expiry or CVV, a date of birth. The model never gets these from the caller, so this is the
+# defence for a tool result or a slip. A "[number withheld]" the model copied from its own masked context is never read aloud.
+_SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b"
+                            r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
+                            r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
+_SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
+_DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
+
+
 def mask_speech(text: str) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
-    a PIN loses its digits, and internal ids are removed."""
+    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
+    text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = patterns.NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)

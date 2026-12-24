@@ -62,7 +62,9 @@ class SensitivityDef(Strict):
 
 _MSG = {
     "baseline_loosened": "a class has the id of a baseline class, which no policy can redefine",
-    "secret_passes": "a secret or personal class must be masked",
+    "secret_passes": "class {id}: model_view of a secret or personal class must be mask",
+    "model_view_inert": "class {id}: model_view pass opens nothing; use pass_when_expected with a shape and a label, or mask",
+    "stored_unread": "class {id}: stored is not read; the engine stores the label of a pass_when_expected class and nothing else, so set label there and mask otherwise",
     "kind_downgraded": "a class cannot move from secret or personal to identifier or public",
     "identifier_names_secret": "an identifier's id, title or label names a secret",
     "identifier_card_shape": "an identifier shape must be 3 to 11 digits",
@@ -204,7 +206,11 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
             continue
         bad += [("literal_invalid", f"{at}.labels[{j}]") for j, w in enumerate(c.labels) if not LITERAL.fullmatch(w)]
         if c.kind in ("secret", "personal") and c.model_view != "mask":
-            bad.append(("secret_passes", at))
+            bad.append(("secret_passes", f"{at}.model_view"))
+        elif c.model_view == "pass":
+            bad.append(("model_view_inert", f"{at}.model_view"))
+        if c.stored != ("label" if c.model_view == "pass_when_expected" else "mask"):
+            bad.append(("stored_unread", f"{at}.stored"))
         if c.model_view != "mask" and (c.shape is None or not c.labels):
             bad.append(("pass_without_detector", at))
         if any(w in _GENERIC for w in c.labels):
@@ -227,4 +233,5 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
             new, old = mine.get(cid), was.get(cid)
             if new is None or (old is not None and (new.kind, new.shape) != (old.kind, old.shape)):
                 found.append(("class_in_use", f"classes.{cid}"))
-    return [BlockIssue(code, path, _MSG[code]) for code, path in found]
+    ids = {f"classes[{i}]": c.id for i, c in enumerate(s.classes)}
+    return [BlockIssue(code, path, _MSG[code].format(id=ids.get(path.split(".")[0], ""))) for code, path in found]

@@ -200,6 +200,38 @@ def test_a_class_that_passes_needs_a_shape_and_a_label():
     assert "pass_without_detector" not in issues({**v1(), "classes": [{**public, "model_view": "mask"}]})
 
 
+def issue_of(body, code):
+    return next(i for i in s.validate_sensitivity(s.SensitivityDef.model_validate(body)) if i.code == code)
+
+
+@pytest.mark.parametrize("kind", ["secret", "personal"])
+def test_a_secret_class_that_passes_is_refused_naming_the_class_and_field(kind):
+    body = with_class(id="health_no", kind=kind, model_view="pass", shape=None, labels=[], examples=None)
+    i = issue_of(body, "secret_passes")
+    assert "health_no" in i.message and i.path.endswith(".model_view")
+
+
+def test_a_pass_class_that_opens_nothing_is_refused_naming_the_class_and_field():
+    body = with_class(id="open_hours", kind="public", model_view="pass", examples=None)
+    i = issue_of(body, "model_view_inert")
+    assert "open_hours" in i.message and i.path.endswith(".model_view")
+
+
+@pytest.mark.parametrize("model_view, stored", [("pass_when_expected", "mask"), ("mask", "label")])
+def test_a_stored_form_the_engine_never_produces_is_refused_naming_the_class_and_field(model_view, stored):
+    body = with_class(id="order_ref", model_view=model_view, stored=stored, examples=None)
+    i = issue_of(body, "stored_unread")
+    assert "order_ref" in i.message and i.path.endswith(".stored")
+
+
+def test_the_shipped_default_and_seed_policies_still_load():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "seed" / "platform" / "sensitivity"
+    for f in sorted(root.glob("*.json")):
+        assert issues(json.loads(f.read_text())) == set(), f.name
+
+
 def test_lowering_min_digits_is_a_tightening_and_raising_it_a_loosening(monkeypatch):
     monkeypatch.setattr(lifecycle, "_table", lambda: {"sensitivity.edit": "R1"})
     assert not loosened({**v1(), "min_digits": 4}, {**v1(), "min_digits": 3})  # shorter runs are withheld: more is hidden

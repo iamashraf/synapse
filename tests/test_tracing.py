@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -315,3 +316,11 @@ def test_a_process_that_owns_no_call_root_never_starts_a_trace(monkeypatch, tmp_
     with t.start_as_current_span("observer.quality", context=extract({"traceparent": f"00-{'b' * 32}-{'c' * 16}-01"})):
         t.start_span("child").end()
     assert [s.name for s in mem.get_finished_spans()] == ["child", "observer.quality"]
+
+
+@pytest.mark.parametrize("text", ["my pin is\n£1999", "my card number is\n£4821", "your pin\nit's £1999 pounds"])
+def test_an_amount_on_the_line_after_a_secret_cue_is_withheld(text):
+    from synapse.guard import mask_display
+    from synapse.tracing import mask_text
+    assert not re.search(r"1999|4821", mask_text(text))
+    assert not re.search(r"1999|4821", mask_display(text))

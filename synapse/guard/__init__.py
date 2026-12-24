@@ -462,7 +462,7 @@ def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str
     """`line` with each plain money amount of 4 or more digits ("£25,000", "1,500 pounds") swapped for a placeholder, its text
     appended to `held`, so the masker does not take it for a code. Shorter amounts are not held: they stay joined with their
     neighbours as before ("£1, £2, £3, £4" is a split code). An amount with a number or number word joined on either side,
-    and every amount on a line that names a cue (a PIN, a card number, a birth) or already holds a placeholder, stay masked."""
+    and every amount on a line that names a cue (a PIN, a card number, a birth) or follows one or already holds a placeholder, stay masked."""
     if not _AMOUNT_RUN.search(line) or names_cue(line, vocab) or any(_AMOUNT <= ord(c) < _AMOUNT + AMOUNT_MAX for c in line):
         return line
     out, at = [], 0
@@ -479,7 +479,9 @@ def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str
 def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
     """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
     amounts: list[str] = []
-    out = run("\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n")))
+    lines = text.split("\n")
+    # a line after a cue line ("my pin is" / "£1999") holds nothing: the cue reaches the next line
+    out = run("\n".join(line if i and names_cue(lines[i - 1], vocab) else _hold_amounts(line, amounts, vocab) for i, line in enumerate(lines)))
     return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
 
 

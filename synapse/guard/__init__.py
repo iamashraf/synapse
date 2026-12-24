@@ -1,4 +1,5 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
+import logging
 import os
 import re
 import threading
@@ -12,6 +13,8 @@ from synapse.guard import patterns, vocab as _vocab
 from synapse.guard.masks import apply_masks, mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
+
+log = logging.getLogger(__name__)
 
 SOURCES = {"caller_speech", "agent_speech", "memory", "tool_result", "call_record", "admin_text", "admin_paste", "studio_definition",
            "document_excerpt"}
@@ -372,11 +375,18 @@ _CARD_CUE = _vocab.DEFAULT.card_cue
 
 
 def _env(name: str, default: float) -> float:
-    try:
-        v = type(default)(os.environ.get(f"SYNAPSE_CUE_{name}", default))
-    except ValueError:
+    """SYNAPSE_CUE_<name>, never below its default (the floor the policy gate keeps too): a lower or unreadable value is replaced and logged."""
+    raw = os.environ.get(f"SYNAPSE_CUE_{name}")
+    if raw is None:
         return default
-    return v if v > 0 else default
+    try:
+        v = type(default)(raw)
+    except ValueError:
+        v = None
+    if v is None or v < default:
+        log.warning("SYNAPSE_CUE_%s=%r is %s: using %s", name, raw, "not a number" if v is None else "below the default floor", default)
+        return default
+    return v
 
 
 class _CueState:

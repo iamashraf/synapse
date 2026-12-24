@@ -114,6 +114,11 @@ def test_speech_drops_what_it_never_says(text, gone):
     assert gone not in mask_speech(text), mask_speech(text)
 
 
+@pytest.mark.parametrize("ni", ["QQ123456C", "QQ 12 34 56 C", "AB123456C", "ab123456c"])
+def test_speech_drops_an_ni_number_whatever_its_prefix(ni):
+    assert not re.search(r"\d|(?i:qq|ab)", mask_speech(f"your NI is {ni} thanks")), mask_speech(f"your NI is {ni} thanks")
+
+
 def test_speech_never_says_a_withheld_marker():
     assert mask_speech("you can call on [number withheld] today and [withheld] too") == "you can call on today and too"
 

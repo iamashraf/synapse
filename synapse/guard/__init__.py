@@ -115,9 +115,10 @@ def mask_output(text: str) -> str:
     return patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
 
 
-# What speech drops outright: an IBAN, a card's expiry or CVV, a date of birth. The model never gets these from the caller, so this is the
+# What speech drops outright: an IBAN, an NI number of any prefix letters (the library's one skips the invalid ones), a card's expiry or CVV, a date of birth. The model never gets these from the caller, so this is the
 # defence for a tool result or a slip. A "[number withheld]" the model copied from its own masked context is never read aloud.
 _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b"
+                            r"|(?i:\b[a-z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[a-d]\b)"
                             r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
                             r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
 _SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud

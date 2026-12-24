@@ -224,7 +224,9 @@ def speech_to_text(vad=None):
     person's speech never counts in the caller's turn metrics. With `vad` and SPEECH_EARLY_STT=1 the utterance is sent
     before the VAD's end of speech (early_stt)."""
     from livekit.plugins import openai
-    stt = openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
+    from synapse.knowledge.stt_prompt import stt_prompt
+    prompt = stt_prompt()
+    stt = openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(), **({"prompt": prompt} if prompt else {}),
                      client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None))
     if vad is None or os.environ.get("SPEECH_EARLY_STT") != "1":
         return stt

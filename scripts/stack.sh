@@ -714,7 +714,7 @@ up() {
   if ! stt_pid >/dev/null; then
     # a simple command, so $! is the server's own pid (nohup execs it)
     if [ "${STACK_MTLS:-0}" = 1 ]; then
-      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 STT_PROMPT_SHIM="${STT_PROMPT_SHIM:-0}" nohup \
         "$ROOT/.venv-stt/bin/python" -m synapse.tls.serve_stt --folder "$live_pki/stt-server" \
         < /dev/null > "$OUT/stt.log" 2>&1 &
     else

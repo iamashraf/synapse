@@ -143,9 +143,11 @@ def transcribe_config(env=os.environ) -> TranscribeConfig:
     url = env.get("CONSOLE_STT_URL")
     if not url:
         return TranscribeConfig()
+    from synapse.knowledge.stt_prompt import stt_prompt
     from .transcribe_api import CONNECT, DEADLINE
     return TranscribeConfig(_client(url, DEADLINE, CONNECT),
-                            model=env.get("STT_MODEL") or TranscribeConfig.model, server_name=env.get("CONSOLE_STT_SERVER_NAME") or None)
+                            model=env.get("STT_MODEL") or TranscribeConfig.model, server_name=env.get("CONSOLE_STT_SERVER_NAME") or None,
+                            prompt=stt_prompt(env))
 
 
 def mcp_client(env=os.environ):

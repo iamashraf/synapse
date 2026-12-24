@@ -111,6 +111,8 @@ x-worker-env: &worker-env
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
   STT_MODEL: ${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}  # the model the agent asks Whisper for (stack.sh warms the same one)
+  STT_PROMPT: ${STT_PROMPT:-}  # Whisper prompt text; empty sends none (docs/ops/stt-prompt.md)
+  STT_PROMPT_FROM_CORPUS: ${STT_PROMPT_FROM_CORPUS:-0}  # 1: build the prompt from the product names; 0 sends none
   WORKER_HOST: 0.0.0.0
   SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
   DRAIN_TIMEOUT: "120"
@@ -304,6 +306,8 @@ services:
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CONSOLE_DATA_DIR: /data/console
+      STT_PROMPT: ${STT_PROMPT:-}  # Whisper prompt text; empty sends none (docs/ops/stt-prompt.md)
+      STT_PROMPT_FROM_CORPUS: ${STT_PROMPT_FROM_CORPUS:-0}  # 1: build the prompt from the product names; 0 sends none
       CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"

@@ -20,6 +20,7 @@ Open the file that matches what you are doing. The numbers give the order.
 | [ops/capacity.md](ops/capacity.md) | You size the stack for many concurrent calls |
 | [ops/results.md](ops/results.md) | You want the numbers and the command behind each |
 | [ops/latency-budget.md](ops/latency-budget.md) | You change a timing default on the voice path |
+| [ops/stt-prompt.md](ops/stt-prompt.md) | You tune Whisper's spelling of product names |
 | [ops/recovery-gate.md](ops/recovery-gate.md) | You run or demo the A2A recovery agent |
 | [ops/promptfoo-offline.md](ops/promptfoo-offline.md) | You try promptfoo red teaming with no data leaving the machine |
 | [ref-call-path.md](ref-call-path.md) | You want the path of one call through the services |

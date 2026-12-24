@@ -1,7 +1,7 @@
 """The document routes: list, read, upload a draft, approve, withdraw, reject. The write bearer only (gates.WriteGate)."""
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.concurrency import run_in_threadpool
 
 from synapse.knowledge.answerlog import db_path
 from synapse.knowledge.docstore import DocRefused, DocStore
@@ -57,7 +58,7 @@ def store_dirs() -> tuple[Path, Path, Path, Path]:
 
 
 def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None, purge: PurgeEngine | None = None,
-                        offers: Callable[[str], bool] | None = None) -> None:
+                        offers: Callable[[str], Awaitable[bool]] | None = None) -> None:
     """`sync`: the provider sync engine. Without one every document reports sync "none". `purge`: a purged document reads status "purged" with its purged_at.
     `offers`: whether an ingest format is on offer now; without it no format is."""
     def refused(e: DocRefused) -> JSONResponse:
@@ -104,10 +105,13 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
             return refused(e)
 
     @app.post("/documents")
-    def upload_document(body: UploadBody):
-        if body.format and not (offers and offers(body.format)):   # fail closed: capabilities unknown or stale refuse it
+    async def upload_document(body: UploadBody):
+        if body.format and not (offers and await offers(body.format)):   # fail closed: capabilities fetched again where due; unknown or stale refuse it
             log.info("document upload refused reason=okf unavailable")
             return refused(DocRefused("okf unavailable"))
+        return await run_in_threadpool(store_upload, body)   # the parse and the store block: off the event loop, as a plain route was
+
+    def store_upload(body: UploadBody):
         try:
             out = docstore.upload(body.filename, body.content_b64, body.audience, date.today(), tuple(body.tags))
         except DocRefused as e:

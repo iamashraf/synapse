@@ -61,7 +61,7 @@ function Providers() {
       <p className="sm muted">{m.providers.note}</p>
       {query.isError ? <p className="sm muted">{m.providers.unavailable}</p> : (
         <SkeletonHandoff loading={!query.data} skeleton={<SkeletonRows label={m.providers.loading} />}>
-          {query.data ? <div className="dc-scroll"><Table label={m.providers.tableLabel} columns={providerColumns} rows={query.data.providers} getRowId={(p) => p.name} /></div> : null}
+          {query.data ? <div className="dc-scroll"><Table label={m.providers.tableLabel} columns={providerColumns} rows={query.data.providers} getRowId={(p) => p.name} empty={<EmptyState title={m.providers.empty.title}>{m.providers.empty.body}</EmptyState>} /></div> : null}
         </SkeletonHandoff>
       )}
     </Panel>
@@ -72,7 +72,10 @@ function Upload() {
   const upload = useUpload();
   // Offered only while the knowledge service says a live provider entry takes it; loading or failed means not offered.
   const okf = useProviders().data?.ingest_formats.includes('okf_v2') === true;
-  const [format, setFormat] = useState<'plain' | 'okf_v2'>('plain');
+  const [chosen, setFormat] = useState<'plain' | 'okf_v2'>('plain');
+  // A choice the service no longer offers reads as Standard, and the form says so: never dropped silently at send time.
+  const format = okf ? chosen : 'plain';
+  const formatGone = !okf && chosen === 'okf_v2';
   const [file, setFile] = useState<File | null>(null);
   const [audience, setAudience] = useState<Audience>('verified');
   const [tags, setTags] = useState<readonly Tag[]>(() => TAGS.filter((t) => t === new URLSearchParams(window.location.search).get('tag')));
@@ -93,13 +96,14 @@ function Upload() {
     if (bad !== null) return;
     setStage(0);
     try {
-      const body = { filename: file.name, content_b64: await readBase64(file), audience, tags, ...(okf && format === 'okf_v2' ? { format } : {}) };
+      const body = { filename: file.name, content_b64: await readBase64(file), audience, tags, ...(format === 'okf_v2' ? { format } : {}) };
       setStage(1);
       const r = await upload.mutateAsync(body);
       if (still) setStage(null); else { setStage(2); clear.current = window.setTimeout(() => { setStage(null); }, 900); }
       setDone(r.id);
       setFile(null);
       setTags([]);
+      setFormat('plain');
       setKey((k) => k + 1);
     } catch { setStage(null); /* shown below from upload.error */ }
   };
@@ -118,6 +122,7 @@ function Upload() {
             <p className="sm muted">{m.upload.formatHint}</p>
           </>
         )}
+        {formatGone && <p className="sm" role="status">{m.upload.formatGone}</p>}
         <fieldset className="dc-topics" aria-describedby="dc-topics-hint">
           <legend>{m.upload.topics}</legend>
           <p id="dc-topics-hint" className="sm muted">{m.upload.topicsHint}</p>

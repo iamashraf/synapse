@@ -50,6 +50,31 @@ describe('knowledge providers, an OKF v2 entry', () => {
     expect(uploadCalls[1]).toHaveProperty('format', 'okf_v2');
   });
 
+  it('says plainly that OKF v2 changes nothing in the document yet', async () => {
+    fixtureControl.providers = 'okf';
+    mountList();
+    await screen.findByRole('group', { name: 'Ingest format' });
+    expect(screen.getByText(/changes nothing in the document/)).toBeTruthy();
+  });
+
+  it('when OKF v2 goes away while chosen, the form says so and goes back to Standard', async () => {
+    fixtureControl.providers = 'okf';
+    mountList();
+    const group = await screen.findByRole('group', { name: 'Ingest format' });
+    await userEvent.click(within(group).getByRole('button', { name: 'OKF v2' }));
+    fixtureControl.providers = 'okfDown';   // the provider leaves while the reader fills the form
+    await pick('flip.md');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
+    await waitFor(() => { expect(uploadCalls.length).toBe(1); });
+    expect(uploadCalls[0]).toHaveProperty('format', 'okf_v2');
+    expect(await screen.findByText('OKF v2 is no longer offered, so the format is back to Standard.')).toBeTruthy();
+    expect(formatControl()).toBeNull();
+    await pick('flip.md');
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload as draft' }, { timeout: 2000 }));
+    await waitFor(() => { expect(uploadCalls.length).toBe(2); });
+    expect(uploadCalls[1]).not.toHaveProperty('format');
+  });
+
   it('hides OKF v2 when the provider is not reachable: the flag reads unknown, never met', async () => {
     fixtureControl.providers = 'okfDown';
     mountList();
@@ -57,6 +82,12 @@ describe('knowledge providers, an OKF v2 entry', () => {
     expect(t.getByText('okf_nav unknown')).toBeTruthy();
     expect(t.getByText('Not reachable')).toBeTruthy();
     expect(formatControl()).toBeNull();
+  });
+
+  it('shows an empty state when no provider is configured', async () => {
+    fixtureControl.providers = 'none';
+    mountList();
+    expect(await screen.findByText('No knowledge providers')).toBeTruthy();
   });
 
   it('hides OKF v2 when the providers view itself fails', async () => {

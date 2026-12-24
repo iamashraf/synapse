@@ -8,13 +8,14 @@ import { routeLayer } from '@/api/fixtures/layer';
 type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused' | 'purgeMoving' | 'purgeDryError' | 'purgeUnknown' | 'purgeAlready';
 /** Every purge POST body the fixtures received, in order. */
 export const purgeCalls: { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string }[] = [];
-export const fixtureControl: { scenario: Scenario; writes: number; providers: 'shipped' | 'okf' | 'okfDown' } = { scenario: 'ok', writes: 0, providers: 'shipped' };
+export const fixtureControl: { scenario: Scenario; writes: number; providers: 'shipped' | 'okf' | 'okfDown' | 'none' } = { scenario: 'ok', writes: 0, providers: 'shipped' };
 /** Every upload POST body the fixtures received, in order. */
 export const uploadCalls: Record<string, unknown>[] = [];
 /** GET /api/documents/_providers: the shipped file (one entry, no flags), an OKF v2 entry its provider confirms, or one whose provider is not reachable. */
 const providersWire = () => {
   const citetrail = { name: 'citetrail', ground_path: '/v1/ground', store: 'citetrail', requires: [], health: 'ok', breaker: 'closed' };
   if (fixtureControl.providers === 'shipped') return { providers: [citetrail], ingest_formats: [] };
+  if (fixtureControl.providers === 'none') return { providers: [], ingest_formats: [] };
   const up = fixtureControl.providers === 'okf';
   return { providers: [citetrail, { name: 'citetrail-okf', ground_path: '/v2/ground', store: 'citetrail', requires: [{ flag: 'okf_nav', state: up ? 'met' : 'unknown' }], health: up ? 'ok' : 'unreachable', breaker: 'closed' }],
     ingest_formats: up ? ['okf_v2'] : [] };
@@ -79,6 +80,7 @@ export const documentsLayer = routeLayer([
   { method: 'POST', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
     const body = JSON.parse(r.body ?? '{}') as { filename?: string; audience?: 'public' | 'verified'; content_b64?: string; tags?: string[] };
     uploadCalls.push(body);
+    if ('format' in body && fixtureControl.providers !== 'okf') throw new ApiError('http', 'fixture okf', 422, 'document_refused', undefined, undefined, 'No document provider offers OKF v2 right now, so nothing was stored. Upload it without OKF v2, or try again later.');
     if (fixtureControl.scenario === 'refuse') throw new ApiError('http', 'The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.', 422, 'document_refused', 'e-4b2d19');
     const id = (body.filename ?? '').replace(/\.[a-z]+$/, '');
     if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');

@@ -272,9 +272,9 @@ The Documents page ends with a read-only Knowledge providers table, from `GET /d
 
 - Each entry the service built shows its `ground_path`, `store`, health and each `requires` flag.
 - A flag reads met or not met from the provider's last capabilities fetch. When that fetch failed it reads unknown, never met. Health is then Not reachable.
-- The view fetches capabilities again where they are over 5 s old. It shows no URL, token, peer or raw capabilities.
+- The view fetches capabilities again where they are over 5 s old (10 s while none have loaded), once for all callers. It shows no URL, token, peer or raw capabilities.
 
-The upload form offers the ingest format OKF v2 only when an entry that requires `okf_nav` is usable on live capabilities. Names and contract numbers play no part. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. An upload with `format = "okf_v2"` is refused (`okf unavailable`) unless the option is on offer at that moment. The document is stored and sent like any other: the provider builds the map.
+The upload form offers the ingest format OKF v2 only when an entry that requires `okf_nav` is usable on live capabilities. Names and contract numbers play no part. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. An upload with `format = "okf_v2"` is refused (`okf unavailable`) unless a fetch from the last 5 s confirms the option. The upload fetches again where due. The option only confirms OKF navigation support. It changes nothing in the document yet: it is stored and sent like any other. OKF upload checks come in phase 4.
 
 ## Document sync
 

@@ -90,7 +90,7 @@ def test_capabilities_that_loaded_once_and_then_failed_are_stale_so_unknown():
     out = snap(r)
     assert p.caps is not None   # the search path keeps its old capabilities, as before
     assert row(out, "okf")["requires"] == [{"flag": "okf_nav", "state": "unknown"}] and row(out, "okf")["health"] == "unreachable"
-    assert out["ingest_formats"] == [] and not r.offers("okf_v2")
+    assert out["ingest_formats"] == [] and not asyncio.run(r.offers("okf_v2"))
 
 
 def test_okf_nav_on_an_entry_that_does_not_require_it_offers_nothing():
@@ -103,6 +103,85 @@ def test_no_url_token_or_credential_leaves_in_the_snapshot():
     text = json.dumps(snap(router(entry("okf", Caps(OKF_CAPS), requires=("okf_nav",)))))
     for secret in ("secret-token", "user", "pw", "relay.internal", "8720", "https", "peer"):
         assert secret not in text
+
+
+@pytest.mark.parametrize("supports", [{"okf_nav": "true"}, {"okf_nav": 1}, ["okf_nav"], "okf_nav", None])
+def test_okf_nav_counts_only_as_the_boolean_true_in_a_supports_object(supports):
+    out = snap(router(entry("okf", Caps(CAPS | {"supports": supports}), requires=("okf_nav",))))
+    assert row(out, "okf")["requires"] == [{"flag": "okf_nav", "state": "unmet"}] and row(out, "okf")["health"] == "unusable"
+    assert out["ingest_formats"] == []
+
+
+class Counting(Caps):
+    def __init__(self, caps=OKF_CAPS, delay=0.0):
+        super().__init__(caps)
+        self.fetches, self.delay = 0, delay
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        self.fetches += 1
+        await asyncio.sleep(self.delay)
+        return self(request)
+
+
+def counted(up: Counting, clock: list[float], **kw) -> gr.RemoteProvider:
+    client = GroundClient("http://upstream", "secret-token", transport=httpx.MockTransport(up.handle))
+    p = gr.RemoteProvider("okf", client, judges=True, requires=("okf_nav",), clock=lambda: clock[0], **kw)
+    return p
+
+
+def test_repeated_snapshots_while_caps_are_unknown_fetch_once_per_retry_interval():
+    up, clock = Counting(delay=0.05), [0.0]
+    up.down = True
+    r = router(counted(up, clock))
+
+    async def many():
+        await asyncio.gather(*(r.snapshot() for _ in range(20)))
+    asyncio.run(many())
+    assert up.fetches == 1   # one flight for 20 callers
+    clock[0] = 5.0
+    snap(r)
+    assert up.fetches == 1   # caps unknown: never sooner than CAPS_RETRY_S, the search path's own pace
+    up.down, clock[0] = False, 10.0
+    assert snap(r)["ingest_formats"] == ["okf_v2"] and up.fetches == 2
+
+
+def test_a_snapshot_whose_caller_leaves_still_loads_the_capabilities():
+    up, clock = Counting(delay=0.2), [0.0]
+    p = counted(up, clock)
+    r = router(p)
+
+    async def leave():
+        t = asyncio.ensure_future(r.snapshot())
+        await asyncio.sleep(0.05)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await p._refresh   # shielded: the fetch runs to its end
+    asyncio.run(leave())
+    assert p.caps is not None and p.caps_ok and up.fetches == 1
+
+
+def test_offers_never_trusts_a_success_older_than_the_refresh_interval():
+    up, clock = Counting(), [0.0]
+    p = counted(up, clock)
+    r = router(p)
+    assert asyncio.run(r.offers("okf_v2"))
+    clock[0] = 60.0
+    up.down = True
+    assert not asyncio.run(r.offers("okf_v2"))   # refetched inside the check, and failed
+
+
+def test_offers_refuses_a_stale_success_even_when_no_refresh_ran(monkeypatch):
+    up, clock = Counting(), [0.0]
+    p = counted(up, clock)
+    r = router(p)
+    assert asyncio.run(r.offers("okf_v2"))
+
+    async def no_refresh(*a, **kw):
+        return None
+    monkeypatch.setattr(p, "refresh_due", no_refresh)
+    clock[0] = 60.0
+    assert p.caps_ok and not asyncio.run(r.offers("okf_v2"))
 
 
 # ---- the route ----
@@ -191,7 +270,6 @@ def test_the_shipped_config_keeps_every_existing_payload_byte_identical(tmp_path
     assert call("GET", "/healthz", bearer=None).content == b'{"status":"ok","providers":{"citetrail":false},"mode":"routed"}'
     docs = call("GET", "/documents")
     assert docs.status_code == 200
-    assert docs.json() == {"documents": [{"id": "bank-doc", "title": "Bank doc", "audience": "public", "effective_date": "2026-01-01", "tags": [],
-                                          "chars": docs.json()["documents"][0]["chars"], "sha256": docs.json()["documents"][0]["sha256"], "status": "approved",
-                                          "builtin": True, "sync": {"state": "none", "providers": []}}], "reconciler": {}}
-    assert list(docs.json()) == ["documents", "reconciler"]
+    assert docs.content == (b'{"documents":[{"id":"bank-doc","title":"Bank doc","audience":"public","effective_date":"2026-01-01","tags":[],"chars":42,'
+                            b'"sha256":"493f59cf17f116bd78c9b122e900e1a219d3ab86da1a2aa0662bc2556c2d091b","status":"approved","builtin":true,'
+                            b'"sync":{"state":"none","providers":[]}}],"reconciler":{}}')

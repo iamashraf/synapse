@@ -236,14 +236,19 @@ class GroundRouter:
     async def snapshot(self) -> dict:
         """The providers view (GET /documents/_providers): each entry's ground path, required flags against its live capabilities, store and health,
         and the ingest formats on offer. Capabilities are fetched again where due. No URL, token, peer or raw capabilities leave here."""
-        await asyncio.gather(*(p.refresh_caps() for p in self.providers.values() if p.caps_due()))
+        await asyncio.gather(*(p.refresh_due() for p in self.providers.values()))
         rows = [{"name": n, "ground_path": p.client.ground_path, "store": p.store, "requires": [{"flag": f, "state": p.flag(f)} for f in p.requires],
                  "health": p.health(), "breaker": p.breaker.state()} for n, p in self.providers.items()]
-        return {"providers": rows, "ingest_formats": [f for f in INGEST_FORMATS if self.offers(f)]}
+        return {"providers": rows, "ingest_formats": [f for f in INGEST_FORMATS if self._offered(f)]}
 
-    def offers(self, fmt: str) -> bool:
-        """Whether an entry that requires the format's flag is usable on its last fetched capabilities: never by name or version, unknown is no."""
-        return any(INGEST_FORMATS[fmt] in p.requires and p.health() == "ok" for p in self.providers.values())
+    async def offers(self, fmt: str) -> bool:
+        """For an upload in that format: the entries that could offer it are fetched again where due, then checked."""
+        await asyncio.gather(*(p.refresh_due() for p in self.providers.values() if INGEST_FORMATS[fmt] in p.requires))
+        return self._offered(fmt)
+
+    def _offered(self, fmt: str) -> bool:
+        """Whether an entry that requires the format's flag is usable on capabilities fetched at most CAPS_REFRESH_S ago: never by name or version, unknown is no."""
+        return any(INGEST_FORMATS[fmt] in p.requires and p.fresh() and p.health() == "ok" for p in self.providers.values())
 
     def caps_loaded(self) -> dict[str, bool]:
         """Per provider: whether its capabilities have loaded (until then none of its evidence is used). For /healthz."""

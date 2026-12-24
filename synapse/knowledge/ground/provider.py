@@ -63,6 +63,7 @@ class RemoteProvider:
         self.index_version: str | None = None   # the last one the provider reported: a change of content changes the cache key
         self.caps: dict | None = None
         self.caps_ok = False   # whether the last capabilities fetch succeeded: the providers view reads kept capabilities as unknown, never as met
+        self.caps_ok_at = float("-inf")   # when it last succeeded: an ingest format is never offered on an older success than CAPS_REFRESH_S
         self.judges = judges   # whether its none may be trusted as final; false: a score gate only (search sets its none and its low-confidence found aside)
         self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
@@ -79,7 +80,7 @@ class RemoteProvider:
         self._caps_try = self.clock()
         try:
             self.caps = await self.client.capabilities(budget_s)
-            self.caps_ok = True
+            self.caps_ok, self.caps_ok_at = True, self.clock()
             if isinstance(version := self.caps.get("index_version"), str) and version:
                 self.index_version = version
         except Unavailable as e:
@@ -111,6 +112,19 @@ class RemoteProvider:
     def sent_budget(self) -> int | None:
         """The max_evidence_chars a search sends now, None when none is sent."""
         return self.evidence_chars if self.budget_sized() else None
+
+    async def refresh_due(self) -> None:
+        """The providers view's refresh: one flight shared with kick_refresh, never sooner than the search path would ask (CAPS_RETRY_S while
+        nothing has loaded), shielded so a caller that leaves does not stop it."""
+        if not (self._refresh and not self._refresh.done()):
+            if self.clock() - self._caps_try < (CAPS_RETRY_S if self.caps is None else CAPS_REFRESH_S):
+                return
+            self._refresh = asyncio.create_task(self.refresh_caps())
+        await asyncio.shield(self._refresh)
+
+    def fresh(self) -> bool:
+        """The last capabilities fetch succeeded, at most CAPS_REFRESH_S ago."""
+        return self.caps_ok and self.clock() - self.caps_ok_at <= CAPS_REFRESH_S
 
     def flag(self, f: str) -> str:
         """met, unmet or unknown: unknown unless the last capabilities fetch succeeded, so a provider that went away never reads met."""

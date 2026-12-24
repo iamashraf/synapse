@@ -68,7 +68,9 @@ def load(env=os.environ) -> DomainPack:
             raise DomainPackError(f"{where}: not valid JSON (line {getattr(e, 'lineno', '?')})") from None
         if not isinstance(data, dict):
             raise DomainPackError(f"{where}: must be a JSON object")
-        if unknown := [k for k in data if k not in SECTIONS]:
+        if "version" in data and (type(data["version"]) is not int or data["version"] != 1):   # bool is an int: refused by type
+            raise DomainPackError(f"{where}: version: must be 1")
+        if unknown := [k for k in data if k not in (*SECTIONS, "version")]:   # version is the file format, not a section or hashed
             raise DomainPackError(f"{where}: {unknown[0][:40]!r}: unknown section; allowed: {', '.join(SECTIONS)}")
         if "tags" in data:
             tags = _tags(where, data["tags"])

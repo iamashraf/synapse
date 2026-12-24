@@ -65,7 +65,9 @@ def test_an_alias_file_alone_is_hashed_by_its_content_and_logged_by_its_path(tmp
     ('{"tags": ["fees"],', "not valid JSON"),
     ("[]", "must be a JSON object"),
     ({"tags": ["fees"], "products": []}, "'products': unknown section"),
-    ({"version": 1}, "'version': unknown section"),
+    ({"version": 2}, "version: must be 1"),
+    ({"version": "1"}, "version: must be 1"),
+    ({"version": True}, "version: must be 1"),
     ({"tags": []}, "tags: must be a list"),
     ({"tags": "fees"}, "tags: must be a list"),
     ({"tags": [f"t{i}" for i in range(33)]}, "tags: must be a list"),
@@ -82,6 +84,37 @@ def test_a_named_bad_pack_is_refused_with_its_file_and_key(tmp_path, body, key):
     with pytest.raises(DomainPackError) as e:
         load({PACK_ENV: str(p)})
     assert str(p) in str(e.value) and key in str(e.value)
+
+
+def test_version_1_is_allowed_and_not_in_the_hash(tmp_path):
+    a = load({PACK_ENV: str(pack(tmp_path, {"tags": ["billing"]}, "a.json"))})
+    b = load({PACK_ENV: str(pack(tmp_path, {"version": 1, "tags": ["billing"]}, "b.json"))})
+    assert b.tags == {"billing"} and a.sha256 == b.sha256   # the hash covers what is in effect, not the file format
+
+
+def test_the_answer_record_holds_a_pack_of_the_most_tags_allowed(tmp_path, monkeypatch):
+    many = [f"t{i}" for i in range(domain_pack.MAX_TAGS)]
+    assert len(many) == 32
+    monkeypatch.setenv(PACK_ENV, str(pack(tmp_path, {"tags": many})))
+    domain_pack.active.cache_clear()
+    assert rec(tags=many, searched_tags=many).tags == many
+    with pytest.raises(ValidationError):
+        rec(tags=[*many, "t0"])
+
+
+def test_the_default_config_reads_no_file_and_keeps_todays_values(monkeypatch):
+    from synapse.console.documents_models import TAGS
+    monkeypatch.delenv(PACK_ENV, raising=False)
+    monkeypatch.delenv(ALIASES_ENV, raising=False)
+    def no_read(*a, **k):
+        raise AssertionError("the default config read a file")
+    monkeypatch.setattr(Path, "read_text", no_read)
+    assert domain_pack.active() is DEFAULT
+    monkeypatch.undo()
+    assert DEFAULT.tags == DOMAIN_TAGS == set(TAGS) and len(DOMAIN_TAGS) == 10
+    assert DEFAULT.aliases_path is None and DEFAULT.sha256 == "" and DEFAULT.source == ""
+    assert rec(tags=sorted(DOMAIN_TAGS), searched_tags=sorted(DOMAIN_TAGS)).tags == sorted(DOMAIN_TAGS)
+    assert answers.search_query("Premiere") == "Premier"   # answers.ALIASES_PATH, the built-in file
 
 
 def test_a_named_pack_that_is_missing_is_refused(tmp_path):

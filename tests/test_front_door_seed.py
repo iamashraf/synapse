@@ -35,6 +35,14 @@ def test_a_request_to_change_a_product_is_a_transfer_to_its_team():
     assert "call transfer with products_loans, say nothing first" in seed["prompt"]["role"]
 
 
+def test_a_general_fee_or_rules_question_goes_to_a_knowledge_team_not_a_verified_one():
+    root = Path(__file__).parents[1]
+    seed = json.loads((root / "seed/sample-bank/studio/agent/front_door.json").read_text())
+    assert "A general fee or rules question not about the caller's own account goes to general_help or products_loans." in seed["prompt"]["role"]
+    lost = json.loads((root / "seed/sample-bank/studio/agent/lost_card.json").read_text())
+    assert {"card fees", "account charges"} <= set(lost["routing"]["intents_no"])
+
+
 @pytest.mark.parametrize("route", sorted(ROUTES))
 @pytest.mark.parametrize("active", ["front_door", "lost_card"])
 def test_a_worker_route_needs_the_active_agents_grant(tmp_path, active, route):

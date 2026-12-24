@@ -1,0 +1,20 @@
+{
+  "id": "35-lost_card",
+  "behaviour": null,
+  "turns": [
+    "Why was my card declined at the shop just now?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

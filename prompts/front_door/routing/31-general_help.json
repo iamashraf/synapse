@@ -1,0 +1,20 @@
+{
+  "id": "31-general_help",
+  "behaviour": null,
+  "turns": [
+    "What is the fee for using my card abroad?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

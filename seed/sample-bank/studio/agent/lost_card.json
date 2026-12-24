@@ -316,7 +316,10 @@
     "intents_no": [
       "mortgage rates",
       "opening hours",
-      "savings account"
+      "savings account",
+      "card fees",
+      "account charges",
+      "cash withdrawal abroad"
     ],
     "queue": "general"
   },

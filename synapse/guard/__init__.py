@@ -465,6 +465,13 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     A plain money amount of 4 or more digits ("£25,000", "1,500 pounds") stays readable too, except on a line that names a cue or
     where a number is joined on either side (_hold_amounts).
     `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes).
+def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
+    """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
+    amounts: list[str] = []
+    out = run("\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n")))
+    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+
+
     `vocab`: the call's sensitivity policy words (guard/vocab.py); None is the default."""
     try:
         strict = bool(call_id) and cue_state.step(call_id, text, vocab)
@@ -502,12 +509,9 @@ def mask_caller(text: str, call_id: str | None = None) -> str:
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:
-    amounts: list[str] = []
-    if not strict:
-        text = "\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n"))
-    out = mask_output(redact_keypad(mask_all(redact_secrets(text)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,
-                                    years=years and not strict, durations=durations and not strict, vocab=vocab))
-    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+    run = lambda t: mask_output(redact_keypad(mask_all(redact_secrets(t)), 1 if strict else (vocab or _vocab.DEFAULT).min_digits, dates=dates,  # noqa: E731
+                                              years=years and not strict, durations=durations and not strict, vocab=vocab))
+    return run(text) if strict else keeping_amounts(text, run, vocab)
 
 
 _MARK_TEXT = "[number withheld]"

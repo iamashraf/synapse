@@ -33,7 +33,7 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, ALWAYS_ON, Decision, Pa
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import patterns
-from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, keeping_amounts, mask_digits, redact_keypad, redact_secrets
 from synapse.guard.masks import mask_all
 
 if TYPE_CHECKING:
@@ -139,10 +139,12 @@ def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
     mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
-    year or an amount in content text is withheld too: failing safe costs a masked year. A value an agent hides from the caller
+    year in content text is withheld too: failing safe costs a masked year; a plain amount stays, as in mask_display. A value an agent hides from the caller
     must not reach Langfuse readable, and an agent's own extra masks are a subset of the library, so none needs its profile here."""
-    text = mask_all(redact_secrets(text))  # secrets first, so the phone pattern cannot cut into a hex token
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, bare=bare, dates=dates)))
+    def chain(t: str) -> str:
+        t = mask_all(redact_secrets(t))  # secrets first, so the phone pattern cannot cut into a hex token
+        return _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(t, bare=bare, dates=dates)))
+    text = keeping_amounts(text, chain)  # a plain money amount ("£50,000") stays readable, as in mask_display
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

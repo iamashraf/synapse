@@ -1,0 +1,20 @@
+{
+  "id": "33-products_loans",
+  "behaviour": null,
+  "turns": [
+    "Is there a monthly charge on a savings account?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

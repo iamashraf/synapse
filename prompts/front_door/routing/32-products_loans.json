@@ -1,0 +1,20 @@
+{
+  "id": "32-products_loans",
+  "behaviour": null,
+  "turns": [
+    "Can a mortgage be paid off early without a penalty?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

@@ -559,14 +559,36 @@ def public_numbers(texts) -> list[str]:
     return list(dict.fromkeys(m.group() for t in texts for m in _PUBLIC_RUN.finditer(t)))
 
 
-def mask_keeping_numbers(text: str, keep, mask=mask_display) -> str:
-    """`mask`, except a number in `keep` (public_numbers of the public passages a reply cited) that stands whole in the text
-    passes. `mask` runs once on the whole text, so a call's cue state steps once."""
-    keep = sorted({k for k in keep or () if isinstance(k, str) and re.fullmatch(PUBLIC_NUMBER, k)}, key=len, reverse=True)[:KEEP_MAX]
-    if not keep or any(_SLOT <= ord(c) < _SLOT + KEEP_MAX for c in text):
+def _canon(number: str) -> str:
+    """A published number as digits, its +44 form as the leading-0 form: "+44 20 7946 0100" and "020 7946 0100" are one number."""
+    digits = re.sub(r"\D", "", number)
+    return "0" + digits[2:] if number.lstrip().startswith("+44") else digits
+
+
+def said_numbers(numbers, spoken: str) -> list[str]:
+    """The `numbers` the spoken text says, in any written form of the same number."""
+    said, seen = {_canon(n) for n in public_numbers([spoken])}, set()
+    return [n for n in numbers if _canon(n) in said and not (_canon(n) in seen or seen.add(_canon(n)))]  # one entry per number: the keep match is by digits
+
+
+def mask_keeping_numbers(text: str, keep, mask=mask_display, agent_only: str | None = None) -> str:
+    """`mask`, except a number that is one of `keep` (public_numbers of the public passages a reply was shown: an exact allow-list,
+    never a pattern) passes, whatever its spacing, with a +44 or a leading 0. `mask` runs once on the whole text, so a call's
+    cue state steps once. `agent_only`: only a line starting with it may keep a number (a call's text where a caller's lines are
+    mixed in)."""
+    allowed = {_canon(k) for k in keep or () if isinstance(k, str) and re.fullmatch(PUBLIC_NUMBER, k)}
+    if not allowed or any(_SLOT <= ord(c) < _SLOT + KEEP_MAX for c in text):
         return mask(text)
-    held = re.sub(_WHOLE % "|".join(map(re.escape, keep)), lambda m: chr(_SLOT + keep.index(m.group())), text)
-    return re.sub(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]", lambda m: keep[ord(m.group()) - _SLOT], mask(held))
+    forms: list[str] = []
+
+    def hold(m: re.Match) -> str:
+        if _canon(m.group()) not in allowed or (m.group() not in forms and len(forms) >= KEEP_MAX):
+            return m.group()
+        if m.group() not in forms:
+            forms.append(m.group())
+        return chr(_SLOT + forms.index(m.group()))
+    held = "\n".join(line if agent_only and not line.startswith(agent_only) else _PUBLIC_RUN.sub(hold, line) for line in text.split("\n"))
+    return re.sub(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]", lambda m: forms[ord(m.group()) - _SLOT], mask(held))
 
 
 # a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")

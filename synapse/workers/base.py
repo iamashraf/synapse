@@ -88,6 +88,7 @@ class CallDeps:
     waiting_told: bool = False
     screen_policy: tuple | None = None  # (level, slots, vocab, version) the owning agent last screened under (common.remember_policy)
     pump: object | None = None
+    presearch: Any = None  # the knowledge search of a hand-off in progress (workers.handoff_presearch)
     knowledge: "KnowledgeClient | None" = None  # None: a knowledge agent refuses
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call
     provider_report: object = None
@@ -1142,7 +1143,7 @@ class SynapseAgent(Agent):
         """
         # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
         why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
-        from synapse.workers import defined_agent
+        from synapse.workers import defined_agent, handoff_presearch
         known = defined_agent.known(target)
 
         def route(outcome: str, code: str) -> None:
@@ -1180,10 +1181,12 @@ class SynapseAgent(Agent):
                 self._claim = None
                 route("refused", "route_verify_first")
                 return self._verify_hint(target)
+            handoff_presearch.begin(context.userdata, context.session, target)  # the ground time overlaps the speech and the join
             # the target joins only after this speech has played: call-state's join window starts at the request, so ask after it
             await asyncio.wait_for(context.wait_for_playout(), PLAYOUT_WAIT)
         except asyncio.CancelledError:
             record.cancel()
+            handoff_presearch.drop(context.userdata)
             raise
         except Exception as e:  # a failed or late wait never drops the transfer
             log.warning("call %s: wait for speech before handoff to %s: %s", context.userdata.call_id, target, type(e).__name__)
@@ -1196,6 +1199,7 @@ class SynapseAgent(Agent):
                 if r["refused"].startswith("tier too low"):
                     self._claim = None
                     route("refused", "route_verify_first")
+                    handoff_presearch.drop(context.userdata)
                     return self._verify_hint(target)
                 if r["refused"] == "not in this step" and self._step is not None:
                     # this agent's step has the edge and call-state's position has not: the two disagree, so a person
@@ -1223,6 +1227,7 @@ class SynapseAgent(Agent):
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
             route("error", "route_failed")
+        handoff_presearch.drop(context.userdata)
         if line:
             context.session.say(line)
         raise StopResponse()

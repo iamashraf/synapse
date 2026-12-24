@@ -465,6 +465,13 @@ def _hold_amounts(line: str, held: list[str], vocab: _vocab.Vocab | None) -> str
     return "".join(out) + line[at:]
 
 
+def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
+    """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
+    amounts: list[str] = []
+    out = run("\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n")))
+    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
+
+
 def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False,
                  vocab: _vocab.Vocab | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
@@ -476,13 +483,6 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False, 
     A plain money amount of 4 or more digits ("£25,000", "1,500 pounds") stays readable too, except on a line that names a cue or
     where a number is joined on either side (_hold_amounts).
     `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes).
-def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
-    """`run(text)` with each plain money amount of 4 or more digits (_hold_amounts) set aside while it runs and put back after."""
-    amounts: list[str] = []
-    out = run("\n".join(_hold_amounts(line, amounts, vocab) for line in text.split("\n")))
-    return re.sub(f"[{chr(_AMOUNT)}-{chr(_AMOUNT + AMOUNT_MAX - 1)}]", lambda m: amounts[ord(m.group()) - _AMOUNT], out) if amounts else out
-
-
     `vocab`: the call's sensitivity policy words (guard/vocab.py); None is the default."""
     try:
         strict = bool(call_id) and cue_state.step(call_id, text, vocab)
@@ -492,6 +492,12 @@ def keeping_amounts(text: str, run, vocab: _vocab.Vocab | None = None) -> str:
     if text in FIXED:
         return text
     return _masked(text, strict, strict, vocab, years=years, durations=durations)
+
+
+def mask_caller(text: str, call_id: str | None = None) -> str:
+    """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
+    call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
+    return mask_display(text, call_id, years=True)
 
 
 def search_strict(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> bool:
@@ -511,12 +517,6 @@ def mask_search(text: str, call_id: str, vocab: _vocab.Vocab | None = None) -> s
     strict = search_strict(text, call_id, vocab)
     # "the 5th" withheld whole, not "the [number withheld]th"; a query only, so the partial and display layers still agree
     return _ORDINAL_TAIL.sub(_MARK_TEXT, _masked(text, strict, True, vocab, years=True))
-
-
-def mask_caller(text: str, call_id: str | None = None) -> str:
-    """mask_display for a caller's line: a plain year in a question ("back in 2025") stays readable, as in mask_search. With a
-    call_id a live cue window keeps every number withheld; a year beside a secret, a birth or a cue is withheld either way."""
-    return mask_display(text, call_id, years=True)
 
 
 def _masked(text: str, strict: bool, dates: bool, vocab: _vocab.Vocab | None, *, years: bool = False, durations: bool = False) -> str:

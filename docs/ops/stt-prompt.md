@@ -20,8 +20,13 @@ The existing `premiere` to `Premier` alias in `search_aliases.json` stays as the
 
 ## Runbook step for the next live window (not done yet)
 
-1. Pick one recorded clip where the caller says a product name (for example "Cash ISA").
-2. Restart Whisper with neither `STT_PROMPT` nor the shim. Transcribe the clip with curl (`-F file=@clip.wav -F model=... -F response_format=json`). Note the text.
-3. Restart Whisper with `STT_PROMPT_SHIM=1`. Send the same request plus `-F prompt="Premier, Cash ISA, Everyday"`.
-4. Compare. The prompt works if the spelling changes toward the prompt. Same text on a clip Whisper already got wrong is a fail: check the server log, then try `STT_PROMPT_SHIM=1` with a prompt that starts with the misheard word's correct form.
-5. Only then set `STT_PROMPT_FROM_CORPUS=1` on the agent worker and console.
+Env rows `STT_PROMPT`, `STT_PROMPT_FROM_CORPUS` and `STT_PROMPT_SHIM` are wired in `deploy/compose.yaml` and `scripts/stack.sh` (shim: mTLS Whisper only) with empty or 0 defaults.
+
+Known side effect to look for: Whisper can leak prompt words into the transcript of unrelated speech.
+
+1. Pick two recorded clips: clip A says a product word (for example "Cash ISA"); clip B has no product word.
+2. Restart Whisper with the shim off and no prompt. Transcribe both clips with curl (`-F file=@clip.wav -F model=... -F response_format=json`). Keep both texts.
+3. Restart Whisper with `STT_PROMPT_SHIM=1`. Send both clips again with `-F prompt="Premier, Cash ISA, Everyday"`.
+4. Pass only if both hold: clip A has the product word right with the prompt, and clip B's transcript is identical with and without the prompt.
+5. If clip B changes (a prompt word leaks in), do not enable it. Try a shorter prompt, or leave it off.
+6. Only then set `STT_PROMPT_FROM_CORPUS=1` for the agent and console.

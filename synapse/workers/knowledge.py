@@ -154,6 +154,7 @@ class Grounding(Searching, Recording, Offering):
     def _say_filler(self) -> None:
         if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):
             self.session.say(line)
+            self._mark("ack")
 
     def _wait_s(self) -> float:
         """Idle seconds after a search starts before the caller hears the ack (or the legacy filler)."""

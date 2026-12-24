@@ -103,6 +103,7 @@ class Searching:
             if filler:
                 filler.cancel()
             self._search_stage(began, ended, early[2] if early else "turn" if filler else "reply", self._requests(text))
+        self._early_kept = early is not None
         for body in bodies:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
@@ -157,6 +158,7 @@ class Searching:
         self._mark("search_sent")
         bodies = []
         for i, query in enumerate(queries):
+            self._sent += 1
             try:
                 body = await client.search(query, tags=self.tags, past=past)
             except Exception as e:
@@ -236,6 +238,7 @@ class Searching:
     def turn_start(self, new_message) -> asyncio.Task | None:
         raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
+        self._heard_eot(new_message)
         try:
             answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
         except RuntimeError:
@@ -274,6 +277,7 @@ class Searching:
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
                 self._mark("search_sent")
+                self._sent += 1
                 body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
                 self._mark("ground_returned")
                 self._observe(body)

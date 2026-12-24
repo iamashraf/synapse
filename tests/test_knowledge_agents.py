@@ -1612,3 +1612,77 @@ def test_a_failed_plain_search_after_an_unrelated_topic_passage_is_not_answered_
     h = follow_up_calls(tmp_path, line, {joined: PREMIER_FEE, line: {"status": "bad"}})
     assert [c for c, _ in h.knowledge.calls] == [QPREM, joined, line]
     assert h.knowledge_log()[-1]["status"] != "cited"
+
+
+NEW_KEYS = ("end_of_turn_wait_ms", "ack_at_ms", "searches", "early_kept")
+
+
+@pytest.mark.parametrize("kind", ["cited", "none", "declined", "refused", "unavailable"])
+def test_the_turn_fields_ride_every_kind_of_reply_as_numbers_only(tmp_path, kind):
+    know, resp = {Q: SWIFT}, [say(Q, "A SWIFT payment costs £15 [1].")]
+    if kind == "none":
+        know, resp = {Q: NOT_IN_CONTEXT}, []
+    if kind == "declined":
+        resp = [say(Q, "I don't have that information.")]
+    if kind == "refused":
+        know, resp = {Q: NOT_IN_CONTEXT}, []
+    if kind == "unavailable":
+        know = FakeKnowledge({}, fail=True)
+    h = kharness(tmp_path, knowledge=know, responses=resp)
+    h.run(Q)
+    h.close()
+    line, rec = h.knowledge_log()[-1], h.knowledge.records[0]
+    for out in (line, rec):
+        assert all(k in out for k in NEW_KEYS)
+        assert out["end_of_turn_wait_ms"] == 420 and out["ack_at_ms"] is None   # the harness's end_of_turn_delay; chat plays no ack
+        assert out["searches"] == 1 and isinstance(out["early_kept"], bool)
+    assert Q not in json.dumps({k: line[k] for k in NEW_KEYS})
+
+
+def test_a_typed_line_has_no_end_of_turn_wait(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    g = h.session.current_agent.grounding
+    for bad in ({}, {"end_of_turn_delay": "0.5"}, {"end_of_turn_delay": True}, {"end_of_turn_delay": float("nan")}):
+        g._heard_eot(types.SimpleNamespace(metrics=bad))
+        assert g._eot_ms is None
+    g._heard_eot(types.SimpleNamespace(metrics={"end_of_turn_delay": -0.3}))
+    assert g._eot_ms == 0
+    g._heard_eot(types.SimpleNamespace(metrics=None))
+    assert g._eot_ms is None
+
+
+def test_a_search_marked_before_the_turn_reads_zero_not_negative(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    g = h.session.current_agent.grounding
+    mark = g._mark
+
+    def early(stage):
+        mark(stage)
+        if stage == "search_sent":
+            g._at[stage] -= 10.0   # begun on the transcript, long before the commit
+        if stage == "ground_returned":
+            g._at["ack"] = g._at["search_sent"] + 0.8
+    g._mark = early
+    h.run(Q)
+    h.close()
+    line, rec = h.knowledge_log()[-1], h.knowledge.records[0]
+    assert line["stage_search_sent_ms"] == 0 == rec["stage_search_sent_ms"]
+    assert line["ack_at_ms"] == 800 == rec["ack_at_ms"]
+
+
+def test_the_ack_is_marked_when_the_filler_is_said(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
+    h = kharness(tmp_path, knowledge={}, channel="voice")
+    h.session.say = lambda text, **kw: None
+    g = h.session.current_agent.grounding
+    h.runner.run(g._filler_after_delay())
+    assert "ack" in g._at
+
+
+def test_the_counters_reset_after_each_reply(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT, Q2: ok(CARD_NOW)},
+                 responses=[say(Q, "A SWIFT payment costs £15 [1]."), say(Q2, "Card use abroad costs 2.75% [2].")])
+    h.run(Q)
+    h.run(Q2)
+    h.close()
+    assert [r["searches"] for r in h.knowledge.records] == [1, 1]

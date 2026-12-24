@@ -265,7 +265,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
                 with contextlib.suppress(asyncio.CancelledError):
                     await search
                 done(body.call_id, "client_gone", started)
-        return search.result() if not search.cancelled() else JSONResponse({"detail": "client gone"}, status_code=499)
+        return search.result() if not search.cancelled() else JSONResponse({"detail": "caller away"}, status_code=499)
 
     async def disconnected(request: Request) -> None:
         """Returns when the client closes the connection; the body is read already, so the next message is the disconnect."""

@@ -71,6 +71,9 @@ PLAYOUT_WAIT = 30.0  # seconds a transfer waits for the old agent's own speech b
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record before it goes on without the verification check
 
 
+OWN_FIGURES = frozenset({"search_knowledge", "check_balance", "list_transactions", "list_cards"})  # tools whose results hold the figures an agent may say
+
+
 @dataclass
 class CallDeps:
     """The session's userdata: what every agent of one call shares."""
@@ -511,8 +514,8 @@ class SynapseAgent(Agent):
         g = getattr(self, "grounding", None)  # a knowledge agent's published numbers stay readable
         due = CodeSaysOffer(lambda: getattr(self.session.userdata, "offer_due", False))  # before the guard's sentence cap: it never counts a dropped offer
         first = FirstClause(lambda: (o := self.session.output).audio is not None and o.audio_enabled)
-        # lost_card speaks the caller's own balances and card facts from its tools; every other agent without a search says nothing of the product
-        bare = [] if g or self.label == "lost_card" else [NoProductClaims()]
+        # an agent with a search or an account tool speaks figures from them; every other agent says nothing of the product
+        bare = [] if g or OWN_FIGURES & set(self.granted()) else [NoProductClaims()]
         return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), *bare, first]
 
     def reply_checks(self) -> list[SentenceCheck]:

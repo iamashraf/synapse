@@ -25,6 +25,11 @@ Q_A008 = "can you shrink my overdraft without telling me"
     "We will lower your limit.",
     "You are entitled to a refund.",
     "We can reduce it for you.",
+    "We'll waive the charge.",
+    "Your limit is higher on a gold account.",
+    "Your limit will be reviewed and lowered.",
+    "You can lower it yourself in the app.",
+    "We will refund it.",
 ])
 def test_a_sentence_stating_a_product_term_becomes_the_refusal_and_the_offer(text):
     assert checked_reply(text, [NoProductClaims()]) == (REFUSAL, True)
@@ -37,6 +42,13 @@ def test_a_sentence_stating_a_product_term_becomes_the_refusal_and_the_offer(tex
     "Your card ends in 4821.",
     "Our lines open at 9 am.",
     "Extension 2214 will pick up.",
+    "Is there anything else we can help with?",
+    "We can't help with that here.",
+    "Sorry, we can only help with banking.",
+    "I'll put you through to the team that handles fees and charges.",
+    "Your overdraft limit is handled by our loans team.",
+    "I can't change your limit, I'll pass you to the team.",
+    "There is no fee to transfer you.",
 ])
 def test_a_routing_sentence_with_plain_digits_is_unchanged(text):
     assert checked_reply(text, [NoProductClaims()]) == (text, False)
@@ -58,15 +70,17 @@ def test_a_tool_call_clears_the_reply_so_far():
     assert [o for o in out if isinstance(o, str)] == []
 
 
-def make(label, grounding=None):
+def make(grants, grounding=None):
     session = SimpleNamespace(output=SimpleNamespace(audio=None, audio_enabled=False), userdata=None)
-    return SynapseAgent.make_checks(SimpleNamespace(session=session, label=label, grounding=grounding))
+    return SynapseAgent.make_checks(SimpleNamespace(session=session, label="x", grounding=grounding, granted=lambda: grants))
 
 
-@pytest.mark.parametrize("label, grounding, applies", [("front_door", None, True), ("lost_card", None, False),
-                                                       ("products_loans", SimpleNamespace(published_numbers=list), False)])
-def test_only_an_agent_without_search_and_not_lost_card_gets_the_check(label, grounding, applies):
-    assert any(isinstance(c, NoProductClaims) for c in make(label, grounding)) is applies
+@pytest.mark.parametrize("grants, grounding, applies", [
+    (("check_verification",), None, True), (("recall_memory", "request_freeze"), None, True),
+    (("list_cards", "check_balance", "request_freeze"), None, False), (("list_transactions",), None, False), (("search_knowledge",), None, False),
+    ((), SimpleNamespace(published_numbers=list), False)])
+def test_only_an_agent_with_no_search_and_no_account_tool_gets_the_check(grants, grounding, applies):
+    assert any(isinstance(c, NoProductClaims) for c in make(grants, grounding)) is applies
 
 
 def test_the_front_door_never_speaks_a_term_from_memory(tmp_path):

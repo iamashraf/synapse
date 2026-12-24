@@ -21,7 +21,6 @@ from synapse.knowledge.answers import (
     is_farewell,
     is_routing,
     is_unclear,
-    worth_searching,
 )
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.escalation import (
@@ -40,14 +39,14 @@ from synapse.workers.knowledge_offer import (
     _speech_var,
 )
 from synapse.workers.knowledge_record import Recording
-from synapse.workers.knowledge_search import UNAVAILABLE, Searching
+from synapse.workers import handoff_presearch
+from synapse.workers.knowledge_search import BLOCK_ID, UNAVAILABLE, Searching, earlier_question, last_user
 from synapse.workers.output import CodeSaysOffer
 
 log = logging.getLogger(__name__)
 # A waiting line is about 1.8 s of audio and the answer queues behind it (1.83 s at the median, n10d): said before a
 # reply that starts sooner than this, it only makes the answer later
 FILLER_WORTH_S = 1.5
-BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. If that is all they say, do not search and do not "
                    "repeat an earlier answer: call end_call. If they ask a new question, answer it and do not call end_call.")
 
@@ -106,6 +105,8 @@ class Grounding(Searching, Recording, Offering):
 
     async def on_exit(self) -> None:
         self.stt_closed()
+        if (p := self.session.userdata.presearch) is not None and p.key[0] == self.label:  # a hand-off to this agent that did not hold
+            await handoff_presearch.drop(self.session.userdata)
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
@@ -229,10 +230,15 @@ class Grounding(Searching, Recording, Offering):
         kw = {} if created_at is None else {"created_at": created_at}
         return llm.ChatMessage(id=BLOCK_ID + question_id, role="user", content=[formatted.text], **kw)
 
-    @staticmethod
-    def _last_user(items: list) -> int | None:
-        return next((i for i in range(len(items) - 1, -1, -1) if items[i].type == "message" and items[i].role == "user"
-                     and not items[i].id.startswith(BLOCK_ID)), None)
+    _last_user = staticmethod(last_user)
+
+    async def _carry(self, message_id: str, asked: str) -> None:
+        """The first reply of an agent entered by a transfer: the search the transfer started for these words, if there is one."""
+        deps = self.session.userdata
+        if p := await handoff_presearch.claim(deps, handoff_presearch.key(deps, self.label, self.tags, asked)):
+            p.into, p.count, self._sent = self._at, self._count_sent, self._sent + p.sent_n
+            self._at.update({k: v for k, v in p.marks.items() if k not in self._at})
+            self._early = message_id, p.task, p.at, "handoff"
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         ctx = chat_ctx.copy()
@@ -263,8 +269,7 @@ class Grounding(Searching, Recording, Offering):
             elif question and (PLACEMENT == "llm_node" or (self._by_handoff and not self._started)):
                 asked = self._question
                 if self._by_handoff and not self._started and is_routing(asked):
-                    asked = next((t for m in reversed(ctx.items[:at]) if m.type == "message" and m.role == "user" and not m.id.startswith(BLOCK_ID)
-                                  and worth_searching(t := m.text_content or "") and not is_routing(t)), "")
+                    asked = earlier_question(ctx.items[:at])
                     if not asked:
                         self._started = True
                         line = lines.ENTRY_ASK
@@ -272,6 +277,8 @@ class Grounding(Searching, Recording, Offering):
                         yield line
                         return
                     self._question = self._asked = asked
+                if self._by_handoff and not self._started:
+                    await self._carry(question.id, asked)
                 result = await self._look_up(question.id, {self._question}, asked, filler=False)
             else:
                 result = None

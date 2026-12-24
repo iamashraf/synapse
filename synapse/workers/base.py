@@ -88,6 +88,7 @@ class CallDeps:
     waiting_told: bool = False
     screen_policy: tuple | None = None  # (level, slots, vocab, version) the owning agent last screened under (common.remember_policy)
     pump: object | None = None
+    presearch: Any = None  # the knowledge search of a hand-off in progress (workers.handoff_presearch)
     knowledge: "KnowledgeClient | None" = None  # None: a knowledge agent refuses
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call
     provider_report: object = None
@@ -1142,7 +1143,7 @@ class SynapseAgent(Agent):
         """
         # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
         why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
-        from synapse.workers import defined_agent
+        from synapse.workers import defined_agent, handoff_presearch
         known = defined_agent.known(target)
 
         def route(outcome: str, code: str) -> None:
@@ -1217,6 +1218,7 @@ class SynapseAgent(Agent):
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")
+                    await handoff_presearch.begin(context.userdata, context.session, target)  # after the allow: the ground time overlaps the join
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
                                            tier=record["tier"], humans=self._humans, edge_line=edge, **({"step": step} if step else {}))
                 route("error", "route_interrupted")

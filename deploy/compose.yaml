@@ -440,6 +440,8 @@ services:
       SPEECH_FILLER_VARIANTS: ${SPEECH_FILLER_VARIANTS:-1}  # 1: the first waiting line rotates, so none is heard twice in a row
       SPEECH_VOICE: ${SPEECH_VOICE:-}  # empty: each call's voice (female or male) comes from its id; af_heart or am_liam forces one
       SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
+      SPEECH_KNOWLEDGE_ACK: ${SPEECH_KNOWLEDGE_ACK:-1}   # 1: a knowledge search gets one short ack; 0 brings back the rotating filler
+      SPEECH_ACK_DELAY: ${SPEECH_ACK_DELAY:-0.8}   # idle time before that ack
       SPEECH_AWAY_TIMEOUT: ${SPEECH_AWAY_TIMEOUT:-15}  # seconds of silence before "Are you still there?"; the next as long again ends the call
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}

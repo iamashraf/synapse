@@ -537,7 +537,7 @@ def test_the_opener_does_not_follow_the_voice():
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.sentences()) <= 144  # the warm-set bound, kept in step with test_fixed_audio
+    assert len(fixed_audio.sentences()) <= 146  # the warm-set bound, kept in step with test_fixed_audio
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

@@ -932,14 +932,14 @@ class SynapseAgent(Agent):
         return "\n\n".join(filter(None, [await hook(tier, wait) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod
-    def checking(context: RunContext, source=None):
+    def checking(context: RunContext, source=None, delay: float | None = None):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never model
-        text, never a promise). `source` replaces the default line sequence."""
+        text, never a promise). `source` replaces the default line sequence; `delay` the idle time before it."""
         deps = context.session.userdata
         if deps.lines is lines.CHAT:
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(source or lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
+        return context.with_filler(source or lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay if delay is None else delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:

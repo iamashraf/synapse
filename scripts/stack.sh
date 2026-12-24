@@ -1,21 +1,22 @@
 #!/bin/sh
-# Start, stop or inspect the Synapse stack: fourteen containers (agent runs five replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop or inspect the Synapse stack: fourteen containers (agent runs AGENT_REPLICAS replicas, default five; six are Langfuse unless STACK_LANGFUSE=0) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: STACK_MTLS=1 scripts/stack.sh up [--test] (up refuses without it: ground_check) | down (down needs STACK_CONFIRM_DESTROY=1; to wipe state use scripts/scratch_reset) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
-# STACK_MTLS, STACK_DEMO, STACK_MCP, STACK_OTEL, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
-# A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
+# STACK_MTLS, STACK_DEMO, STACK_MCP, STACK_OTEL, STACK_LANGFUSE, STUDIO_USE_ANT_LOGIN and STACK_QUIC each change the stack's overlays or transport, so a recreate from a shell without them would silently drop it.
+# A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it (STACK_LANGFUSE is on by default: 1 drops its 0).
+# STACK_LANGFUSE=0 leaves out the six Langfuse services and turns tracing off (the langfuse compose profile and an empty LANGFUSE_HOST).
 # STACK_QUIC is off by default (stock LiveKit over WebRTC); STACK_QUIC=1 is the opt-in QUIC caller, which needs STACK_MTLS=1 and the forks (docs/ref-quic-mode.md).
 OUT="$ROOT/results/stack"
 remember_choices() {
-  for k in STACK_MTLS STACK_DEMO STACK_MCP STACK_OTEL STUDIO_USE_ANT_LOGIN STACK_QUIC; do
+  for k in STACK_MTLS STACK_DEMO STACK_MCP STACK_OTEL STACK_LANGFUSE STUDIO_USE_ANT_LOGIN STACK_QUIC; do
     f="${STACK_CHOICE_DIR:-$OUT}/choice.$k"  # the tests point STACK_CHOICE_DIR away from the machine's own choices
     eval "v=\${$k-}"
     case "$v" in
-      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2; fi ;;
+      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=$([ "$k" = STACK_LANGFUSE ] && echo 1 || echo 0) to drop it)" >&2; fi ;;
       0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "${f%/*}"; echo "$v" > "$f" ;; esac ;;
       *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
     esac
@@ -52,6 +53,7 @@ PIDFILE_TTS="$OUT/tts-mlx.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; scripts/scratch_reset deletes
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
+[ "${STACK_LANGFUSE:-1}" = 1 ] || SERVICES="livekit tts callstate memory knowledge agent"
 # Ids (not credentials) that stay in .env: the LiveKit key id (make_env), the Langfuse public key and MinIO user, generated when absent.
 LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
 # Credentials are files: NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
@@ -60,9 +62,14 @@ LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
 SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token CALLSTATE_PG_PASSWORD=callstate/pg_password CALLSTATE_PG_ADMIN_PASSWORD=callstate/pg_admin_password GRAFANA_ADMIN_PASSWORD=grafana/admin_password OTEL_TRACES_TOKEN=otel/traces_token"
 SECRETS_DIR="$ROOT/.secrets"  # not relocatable: compose mounts ../.secrets/... in places that cannot follow an override
 export SECRETS_DIR  # absolute: compose resolves the secrets block's file sources from it
-# the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
-N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
-REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
+# the containers of the one service that has replicas: agent-1 .. agent-N. N is AGENT_REPLICAS (the shell, else .env), else the default in
+# `deploy.replicas: ${AGENT_REPLICAS:-5}` in compose. Exported: the process env beats --env-file, so compose and this script agree.
+N="${AGENT_REPLICAS:-}"
+[ -n "$N" ] || [ ! -f "$ENV_FILE" ] || N="$(sed -n 's/^AGENT_REPLICAS=//p' "$ENV_FILE" | tail -1)"
+[ -n "$N" ] || N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\${AGENT_REPLICAS:-\([0-9][0-9]*\)}.*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
+case "$N" in *[!0-9]* | 0) echo "AGENT_REPLICAS must be a positive integer (got '$N'); nothing started" >&2; exit 1 ;; esac
+export AGENT_REPLICAS="$N"
+REPLICAS="$(seq 1 "${N:-0}" | sed 's/^/agent-/' | paste -sd' ' -)"
 P="${COMPOSE_PROJECT:-synapse}"  # compose.yaml takes its project name from this too: container and volume names derive from it
 export COMPOSE_PROJECT="$P"
 cd "$ROOT"
@@ -78,6 +85,9 @@ compose() {
   # the address the mcp-apps services (which compose.otel.yaml cannot name) export to: empty means off, as with the profile
   export STACK_OTEL_ENDPOINT=
   [ "${STACK_OTEL:-0}" = 1 ] && export STACK_OTEL_ENDPOINT=http://otel-collector:4318
+  # STACK_LANGFUSE=0: no langfuse profile, and an empty host (not unset: compose's `-` default form keeps a set, empty value) so the services run with tracing off
+  unset STACK_LANGFUSE_HOST
+  if [ "${STACK_LANGFUSE:-1}" = 1 ]; then set -- --profile langfuse "$@"; else export STACK_LANGFUSE_HOST=; fi
   # Langfuse's release and environment on every span (deploy/compose.yaml x-trace-labels): the commit synapse-app was built from
   # (its revision label, short; unknown without an image) and the posture. Read on every compose call, so a recreate keeps them.
   SYNAPSE_RELEASE="$(command podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' localhost/synapse-app:latest 2>/dev/null | cut -c1-12)"
@@ -505,6 +515,7 @@ placeholders_for_missing() {
 # Langfuse's page answers on the Mac. After a down and up, Podman's port forward can accept a connection and send nothing back
 # while the container is healthy, so a healthy container is not enough.
 langfuse_port_ok() {
+  [ "${STACK_LANGFUSE:-1}" = 1 ] || return 0  # no Langfuse in this stack
   for t in 1 2 3; do
     if [ "${STACK_MTLS:-0}" = 1 ]; then  # langfuse-tls serves the page over TLS (server-only)
       curl -s -o /dev/null -m 5 --fail --cacert "$live_pki/ops-client/ca.crt" https://127.0.0.1:3000/api/public/health && return 0

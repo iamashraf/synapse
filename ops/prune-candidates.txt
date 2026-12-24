@@ -1,0 +1,19 @@
+PRUNE CANDIDATES (synapse only). Nothing here has been run. Run each line by hand after the owner agrees.
+Source: podman efficiency report in cite-providers/DECISIONS.md (2026-12-24).
+
+== CANDIDATES ==
+
+# Old rollback tag of the app image, not the current image and not prev-4f0ebbcc (the kept rollback). Shares layers: about 17 kB unique.
+podman image rm localhost/synapse-app:prev-2ef504c7 localhost/synapse-app:prev-6a1eeb49
+
+# Observer's old state volume, 38 B, left from the spend-cap code that was removed (tests/test_compose.py asserts "observer-state" is gone from compose.yaml).
+podman volume rm synapse_observer-state
+
+== NEEDS THE OWNER'S OK ==
+
+# `podman image prune` removes untagged images (365 of them, about 31.6 GB reclaimable) MACHINE-WIDE, so it also hits other projects' images. Do not run it without the owner's OK.
+
+== HOLD (not candidates unless the user says so) ==
+
+# rollback-20261214, rollback-20261214-old and rollback-20261214-evals: each shows 815 MB but about 17 kB unique (shared layers), so the gain is tiny.
+#   The report also lists synapse-tts:rollback-20261214 as a keeper: check which repository each tag belongs to before any removal.

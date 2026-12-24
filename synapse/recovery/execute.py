@@ -22,7 +22,7 @@ PRECHECK_TIMEOUT_S = 60.0
 RECREATE_TIMEOUT_S = 300.0
 # Every variable stack.sh reads for `up`, `recreate` and `precheck` that changes overlays, transport, paths or models; `env -i` would drop each one.
 # A test lists what stack.sh reads and fails on a variable that is neither here nor deliberately left out.
-FLAGS = ("STACK_MTLS", "STACK_OTEL", "STACK_OTEL_ENDPOINT", "STACK_DEMO", "STACK_TTS_MLX", "STACK_QUIC", "STACK_MCP",
+FLAGS = ("STACK_MTLS", "STACK_OTEL", "STACK_OTEL_ENDPOINT", "STACK_LANGFUSE", "STACK_LANGFUSE_HOST", "AGENT_REPLICAS", "STACK_DEMO", "STACK_TTS_MLX", "STACK_QUIC", "STACK_MCP",
          "STACK_CONSOLE_TLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_MODEL_PROFILE", "SYNAPSE_PKI_DIR", "SYNAPSE_TEST_POSTURE",
          "SYNAPSE_RELEASE", "KNOWLEDGE_CORPUS_DIR", "COMPOSE_PROJECT", "STORE_BACKEND", "FLOW_EXEC", "CONSOLE_TRACE_URL",
          "AUDIT_KEYS", "SDK_DIST", "STT_MODEL", "STT_BASE", "TTS_MLX_MODEL", "KNOWLEDGE_TIMEOUT_S")

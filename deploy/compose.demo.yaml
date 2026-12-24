@@ -163,7 +163,7 @@ services:
       callstate: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8901),3);s.sendall(b'GET /customer/lines HTTP/1.1\\r\\nHost: 127.0.0.1:8901\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 10s
@@ -184,9 +184,9 @@ services:
     command: ["python", "-m", "synapse.demo_connector", "mock"]
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8080),3);s.sendall(b'GET /branch/AAA HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
       start_period: 5s
   egress:
     restart: unless-stopped
@@ -206,7 +206,7 @@ services:
       demo-crm: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',3128),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:3128\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 2
       start_period: 5s

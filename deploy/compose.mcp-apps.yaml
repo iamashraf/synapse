@@ -28,7 +28,7 @@ services:
     command: ["python", "-m", "synapse.mcpserver"]
     secrets: [langfuse_secret_key]
     environment:
-      LANGFUSE_HOST: https://langfuse-web:3443  # spans go to langfuse-tls's mTLS listener (this file assumes the mTLS overlay)
+      LANGFUSE_HOST: ${STACK_LANGFUSE_HOST-https://langfuse-web:3443}  # spans go to langfuse-tls's mTLS listener (this file assumes the mTLS overlay)
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
       LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
       SYNAPSE_RELEASE: ${SYNAPSE_RELEASE:-unknown}  # Langfuse's release and environment labels (compose.yaml x-trace-labels)
@@ -57,9 +57,10 @@ services:
       mcp-sample: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8822/healthz", "--server-name", "mcp"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
+      start_period: 10s
 
   # the console lists the registered MCP servers and their tools (read-only) from the gateway
   console:
@@ -85,9 +86,10 @@ services:
       - crm-data:/data
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8820),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8820\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
+      start_period: 10s
 
   delivery:
     <<: *app
@@ -103,9 +105,10 @@ services:
       - delivery-data:/data
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8821),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8821\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
+      start_period: 10s
 
   mcp-sample:
     <<: *app
@@ -115,9 +118,10 @@ services:
       MCP_SAMPLE_PORT: "8823"
     healthcheck:
       test: ["CMD", "python", "-I", "-S", "-c", "import socket,sys;s=socket.create_connection(('127.0.0.1',8823),3);s.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1:8823\\r\\nConnection: close\\r\\n\\r\\n');sys.exit(0 if s.recv(12)[9:10]==b'2' else 1)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
+      start_period: 10s
 
 networks:
   apps:

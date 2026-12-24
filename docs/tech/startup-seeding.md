@@ -48,6 +48,7 @@ A partly-up stack is completed with `--no-recreate`, never torn down (`:652`, `:
 | `STACK_TTS_MLX=1` | `compose.tts-mlx.yaml`, plus `compose.tts-mlx-relay.yaml` on the local profile | none |
 | `SYNAPSE_MODEL_PROFILE=local` | `compose.local-models.yaml`, plus `compose.local-models-mtls.yaml` under mTLS | none |
 | `STACK_OTEL=1` | `compose.otel.yaml` and profile `otel` | owner approval of two images |
+| `STACK_LANGFUSE=0` | none: leaves out the `langfuse` profile (the six Langfuse services and `langfuse-tls`) and sets `LANGFUSE_HOST` empty, so tracing is off. Default 1. Run `down` before switching: the Langfuse containers are not removed by a stack without them | none |
 | `STACK_QUIC=1` | `compose.quic.yaml` | `STACK_MTLS=1`, forks |
 | `STACK_DEMO=1` | `compose.demo.yaml`, plus `compose.demo-mtls.yaml` under mTLS | none |
 | `STACK_CONSOLE_TLS=1` | `compose.console-tls.yaml` | `STACK_MTLS=1` |

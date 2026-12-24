@@ -637,13 +637,21 @@ KNOW_CALL = "abcdef01abcdef01abcdef01abcdef01"
 
 
 @pytest.fixture
-def knowledge(tmp_path, mem):
-    from synapse.redteam.ground_fakes import FakeProvider, knowledge_app
+def ground_fake():
+    from synapse.redteam.ground_fakes import FakeProvider
 
     fake = FakeProvider()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def knowledge(tmp_path, mem, ground_fake):
+    from synapse.redteam.ground_fakes import knowledge_app
+
+    fake = ground_fake
     app = knowledge_app(tmp_path, fake, callstate=FakeCallState(), tracer_provider=mem[0], read_token="r" * 20, write_token="w" * 20)
     yield TestClient(app), mem[1]
-    fake.close()
 
 
 def search_for(client, call=KNOW_CALL, token="tok-a", **headers):
@@ -658,6 +666,20 @@ def test_a_knowledge_search_opens_a_server_span_in_its_calls_trace(knowledge, me
     assert s.name == "knowledge POST /search" and in_call_trace(s)
     assert s.attributes["langfuse.session.id"] == KNOW_CALL and s.attributes["http.response.status_code"] == 200
     assert not any(a in s.attributes for a in ("http.url", "url.full", "http.request.body", "http.request.header.authorization"))
+
+
+def test_the_provider_gets_the_calls_trace_id_in_its_traceparent(knowledge, ground_fake):
+    client, _ = knowledge
+    assert search_for(client).status_code == 200
+    [(headers, _body)] = ground_fake.calls
+    version, trace_id, span_id, flags = headers["traceparent"].split("-")
+    assert (trace_id, span_id, flags) == (CALL_TRACE, CALL_ROOT, "01")   # the call's root, so the provider can log the trace
+
+
+def test_a_refused_search_sends_the_provider_nothing(knowledge, ground_fake):
+    client, _ = knowledge
+    assert search_for(client, token="wrong").status_code == 403
+    assert ground_fake.calls == []
 
 
 def test_mcp_traces_only_with_a_langfuse_host(monkeypatch):

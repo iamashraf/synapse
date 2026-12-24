@@ -30,7 +30,7 @@ from synapse.knowledge.escalation import (
 )
 from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.quote import Formatted
-from synapse.workers import lines, pace
+from synapse.workers import lines, pace, prefix_warm
 from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import record_dropped
 from synapse.workers.knowledge_client import NOT_IN_CONTEXT
@@ -82,6 +82,7 @@ class Grounding(Searching, Recording, Offering):
         self._init_record()
         self._init_offer()
         self._started = False
+        self._warming: asyncio.Task | None = None  # the prefix warm-up a hand-off started
         self._question = ""
         self._block: llm.ChatMessage | None = None
         self._refusal = lines.knowledge_refusal()
@@ -99,12 +100,16 @@ class Grounding(Searching, Recording, Offering):
 
     async def on_enter(self) -> None:
         self._deps = self.session.userdata
+        if self._by_handoff:
+            self._warming = prefix_warm.start(self.agent, self._deps)
         model = self.agent.model()
         if hasattr(model, "on"):
             model.on("metrics_collected", self._metric)
             self._metrics_from = model
 
     async def on_exit(self) -> None:
+        if self._warming is not None:
+            self._warming.cancel()
         self.stt_closed()
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)

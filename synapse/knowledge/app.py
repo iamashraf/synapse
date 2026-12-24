@@ -221,6 +221,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         if served:
             span.set_attribute("synapse.knowledge.route_why", served.why)
             span.set_attribute("synapse.knowledge.provider_ms", round(served.provider_ms, 1))
+            span.set_attribute("synapse.knowledge.wait_ms", round(served.wait_ms, 1))
             span.set_attribute("synapse.knowledge.breaker", served.breaker)
             span.set_attribute("synapse.knowledge.verify", served.verify)
 

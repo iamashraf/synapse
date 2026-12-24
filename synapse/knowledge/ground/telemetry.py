@@ -9,6 +9,12 @@ def evidence_rejected(provider: str, code: str, n: int) -> None:
     otel.count(__name__, "synapse.knowledge.evidence.rejected", n, {"synapse.knowledge.provider": provider, "synapse.knowledge.code": code}, unit="{item}")
 
 
+def busy_wait(provider: str, code: str, outcome: str) -> None:
+    """One wait on a busy or shed provider. code: busy or overloaded; outcome: ok, the code the retry failed with, or cancelled."""
+    otel.count(__name__, "synapse.knowledge.provider.busy_waits", attrs={"synapse.knowledge.provider": provider, "synapse.knowledge.code": code,
+                                                                       "synapse.knowledge.wait_outcome": outcome}, unit="{wait}")
+
+
 def provider_call(provider: str, route: str | None, outcome: str, code: str, seconds: float) -> None:
     """outcome: found, none or unavailable. code: ok, or the fixed reason an unavailable call failed with."""
     attrs = {"synapse.knowledge.provider": provider, "synapse.knowledge.route": route or "-", "synapse.knowledge.outcome": outcome}

@@ -64,7 +64,8 @@ DOMAIN_KEYS = {
     "synapse.gate.action": re.compile(r"[a-z][a-z0-9_.]{0,39}"),
     # the knowledge service's provider calls (knowledge/ground/telemetry.py): a provider and a route name as the grounding file validates them ("-" is an unnamed route)
     "synapse.knowledge.provider": ENTRY_NAME, "synapse.knowledge.route": re.compile(rf"{ENTRY_NAME.pattern}|-"),
-    "synapse.knowledge.outcome": re.compile(r"found|none|unavailable"), "synapse.knowledge.code": _ENUM}
+    "synapse.knowledge.outcome": re.compile(r"found|none|unavailable"), "synapse.knowledge.code": _ENUM,
+    "synapse.knowledge.wait_outcome": _ENUM}   # a busy wait's end: ok, the code its retry failed with, or cancelled
 # value shapes for METRIC_KEYS entries; a key in neither table is capped only
 _METRIC_SHAPES = {"gen_ai.tool.name": _ENUM, "gen_ai.agent.name": _ENUM, "synapse.observer": _ENUM,
                   "synapse.observer.value": _ENUM, "synapse.prompt.version": re.compile(r"(?:v[0-9]{3})?"),

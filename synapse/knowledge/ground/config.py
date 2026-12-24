@@ -42,6 +42,7 @@ class GroundProvider(_Strict):
     breaker_threshold: int = Field(BREAKER_THRESHOLD, ge=1, le=100)
     breaker_cooldown_s: float = Field(BREAKER_COOLDOWN_S, gt=0, le=3600)
     max_evidence_chars: int = Field(EVIDENCE_CHARS, ge=1, le=MAX_ITEM_CHARS)   # total over all items; sent only when its capabilities declare supports.evidence_budget
+    busy_wait: bool = Field(True, strict=True)   # false: a busy or shed reply fails at once, never waited out inside the caller's deadline
     ground_path: str = "/v1/ground"   # where the ground request goes; capabilities, documents and purge stay on /v1
     requires: list[Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]] = []   # supports flags that must be true, else the entry answers unsupported_flag
     store: str | None = None   # the entry that owns the documents this one serves: sync writes only through it. None: this entry's own

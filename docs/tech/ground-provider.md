@@ -51,6 +51,7 @@ A route is a knowledge type. One route picks both the providers a document is se
 | `verify_evidence` | top level | `log` | `off`, `log` or `enforce`. Whether each evidence item must be part of the host's approved text. See Evidence rules |
 | `breaker_threshold` | provider | 3 | Failures in a row that open its breaker |
 | `breaker_cooldown_s` | provider | 10.0 | Seconds it stays open before one probe |
+| `busy_wait` | provider | true | Whether a caller may wait out a short busy or shed park (at most 5 s, with 1.5 s left after it) and ask once more. Only on a route with no fallback. false: it fails at once |
 | `max_evidence_chars` | provider | 1280 | Evidence budget in characters, total over all items (320 tokens at 4 characters each). Sent only to a provider whose capabilities declare `supports.evidence_budget = true`. 1 to 50000 |
 | `ground_path` | provider | `/v1/ground` | Path of the ground request. Capabilities, documents and purge stay on `/v1`. A path with a scheme, host, query, dot segment or trailing slash is refused at start |
 | `requires` | provider | `[]` | `supports` flags that must be true. A missing or false flag makes the entry answer `unsupported_flag`, so the route's fallback (if any) is asked |
@@ -343,7 +344,7 @@ A new edition can replace an old one in two ways. A provider that declares `supp
 
 **Labels.** A new edition whose labels are not a subset of a replaced edition's is not retained (the provider would answer 422 for good). Nothing is deleted: no retain PUT is sent, the old edition stays exactly as the provider holds it, and its status is a conflict (`retain_labels_narrowed`) for a person to decide.
 
-A default ask never gets an old edition: the provider's `superseded_by`, or the host's own superseded set, fails it. A 503 whose body is `overloaded` is deferred, not failed. The router falls through, the provider is skipped until its `Retry-After` (whole seconds, at most 300), and its breaker is not touched.
+A default ask never gets an old edition: the provider's `superseded_by`, or the host's own superseded set, fails it. A 503 whose body is `overloaded` is deferred, not failed. The provider is parked until its `Retry-After` (whole seconds, at most 300), and its breaker is not touched. On a route with a fallback the router falls through at once. On a route with no fallback, a caller whose deadline still has 1.5 s left after a park of at most 5 s waits it out and asks once more, at most 2 callers per park. Any other caller fails at once. A 429 `busy` is handled the same way. Each wait logs `busy_wait reason=<code> wait_ms=<ms> outcome=<ok, the retry's code, or cancelled>` and counts `synapse.knowledge.provider.busy_waits`. The wait is the answer's `wait_ms`, kept out of `provider_ms`.
 
 ### How each provider type holds superseded editions
 

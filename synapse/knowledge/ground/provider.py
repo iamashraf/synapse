@@ -7,7 +7,7 @@ from datetime import date
 
 from synapse.knowledge.ground.breaker import Breaker
 from synapse.knowledge.ground.client import GroundClient
-from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD
+from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD, EVIDENCE_CHARS
 from synapse.knowledge.ground.ingest_client import IngestClient
 from synapse.knowledge.ground.mapping import PREFIX, Unavailable
 from synapse.knowledge.pastrange import PastRange
@@ -41,7 +41,7 @@ class RemoteProvider:
 
     def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
                  ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
-                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S):
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S, evidence_chars: int = EVIDENCE_CHARS):
         self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
         self.timeout_s = timeout_s   # the router caps this provider's deadline at it
         self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
@@ -50,6 +50,7 @@ class RemoteProvider:
         self.judges = judges   # whether its none may be trusted as final; false: a score gate only (search sets its none and its low-confidence found aside)
         self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
+        self.evidence_chars = evidence_chars   # the evidence budget, sent only to a provider that sizes its evidence
         self.shed_until = 0.0   # a 503 overloaded's Retry-After: this provider is skipped until then, and the breaker never hears of it
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
@@ -79,6 +80,15 @@ class RemoteProvider:
         """True when the capabilities declare supports.supersedes_mode = retain and include_superseded (contract v0.4 E1, E2): an edition's PUT may keep what it replaces."""
         supports = (self.caps or {}).get("supports")
         return isinstance(supports, dict) and supports.get("supersedes_mode") == "retain" and supports.get("include_superseded") is True
+
+    def budget_sized(self) -> bool:
+        """True when the capabilities declare supports.evidence_budget (contract v0.5): it sizes its evidence to max_evidence_chars."""
+        supports = (self.caps or {}).get("supports")
+        return isinstance(supports, dict) and supports.get("evidence_budget") is True
+
+    def sent_budget(self) -> int | None:
+        """The max_evidence_chars a search sends now, None when none is sent."""
+        return self.evidence_chars if self.budget_sized() else None
 
     def usable(self) -> bool:
         """Whether its capabilities have loaded and allow its evidence to be used."""
@@ -144,9 +154,10 @@ class RemoteProvider:
         keeps = supports.get("include_superseded") is True   # a provider that keeps history is asked for it, never for a date: as_of would hide an unchanged document dated at upload (E21)
         as_of = ask.as_of if ask.as_of is not None and not keeps and supports.get("as_of") is True else None
         past = (ask.include_superseded or ask.as_of is not None) and as_of is None   # a date the provider does not take is asked as a range (E21), never both (E11)
+        budget = {"max_evidence_chars": b} if (b := self.sent_budget()) is not None else {}
         try:
             got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
-                                           include_superseded=past and keeps)
+                                           include_superseded=past and keeps, **budget)
         except Unavailable as e:
             if e.reason == "overloaded":   # deferred, not failed (S11): skip for Retry-After, no failure, no trip
                 self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once

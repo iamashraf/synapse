@@ -522,10 +522,21 @@ def _mask_value(v, call_id: str = ""):
     return v
 
 
+# A knowledge answer's own timings and counts (workers.knowledge_record._record, knowledge.app) and livekit's first-frame delay: a
+# number under one of these keys is a measure, never caller text, so it is not read as a card number. Any other numeric key stays masked.
+_MEASURE_KEYS = re.compile(r"synapse\.knowledge\.(?:\w+_ms|\w+_s|tokens_\w+|searches|dropped|dropped_figure|model_calls|top_k)|lk\.first_frame_delay")
+
+
+def _is_measure(key: str, v) -> bool:
+    return isinstance(v, bool | int | float) and (isinstance(v, bool) or math.isfinite(v)) and bool(_MEASURE_KEYS.fullmatch(key))
+
+
 def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     out = {}
     for k, v in (attrs or {}).items():
-        if k in SPAN_KEYS:
+        if _is_measure(k, v):
+            out[k] = v
+        elif k in SPAN_KEYS:
             out[k] = v if _span_value_ok(k, v) else WITHHELD
         elif k.startswith("synapse.turn."):
             out[k] = v if _turn_value_ok(k, v) else WITHHELD

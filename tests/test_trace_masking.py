@@ -394,3 +394,28 @@ def test_livekit_latency_timings_export_as_written_but_content_stays_masked():
     s = export_one({**timings, "lk.user_input": "my pin is 4821, four eight two one"})
     assert all(s.attributes[k] == v for k, v in timings.items())
     assert "4821" not in str(s.attributes["lk.user_input"])
+
+
+KNOWLEDGE_NUMBERS = {"synapse.knowledge.stage_first_token_ms": 12345, "synapse.knowledge.stage_search_sent_ms": -1200,
+                     "synapse.knowledge.first_text_ms": 4321, "synapse.knowledge.total_ms": 98765, "synapse.knowledge.provider_ms": 4123.5,
+                     "synapse.knowledge.tokens_cache_read": 31000, "synapse.knowledge.searches": 2, "synapse.knowledge.dropped": 1}
+
+
+def test_knowledge_timings_and_counts_stay_readable():
+    assert {k: v for k, v in export_one(KNOWLEDGE_NUMBERS).attributes.items() if k in KNOWLEDGE_NUMBERS} == KNOWLEDGE_NUMBERS
+
+
+def test_a_number_under_an_unlisted_key_stays_masked_even_beside_a_listed_one():
+    attrs = export_one({**KNOWLEDGE_NUMBERS, "synapse.knowledge.account": 12345678, "synapse.ops": 12345678, "x.stage_a_ms": 12345}).attributes
+    assert all(str(n) not in str(attrs[k]) for k, n in (("synapse.knowledge.account", 12345678), ("synapse.ops", 12345678), ("x.stage_a_ms", 12345)))
+
+
+@pytest.mark.parametrize("key", ["synapse.knowledge.total_ms", "synapse.knowledge.searches", "synapse.knowledge.stage_end_ms"])
+def test_a_string_under_a_listed_numeric_key_stays_masked(key):
+    assert "4821" not in str(export_one({key: "sort code 4821"}).attributes)
+
+
+def test_caller_numbers_in_content_stay_masked_beside_readable_timings():
+    s = export_one({**KNOWLEDGE_NUMBERS, "lk.pii.user_input": "my sort code is 12 34 56 and card 4929123456781234"})
+    assert "4929123456781234" not in str(s.attributes) and "12 34 56" not in str(s.attributes)
+    assert s.attributes["synapse.knowledge.total_ms"] == 98765

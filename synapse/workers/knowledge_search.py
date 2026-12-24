@@ -122,10 +122,11 @@ async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[
             if bodies:   # a topic none: the plain search has no time, the none is the answer
                 break
             raise TimeoutError("search budget spent")
+        reserve = MIN_SEARCH_S * (len(queries) - 1 - i)   # the topic search leaves the plain one its floor: it never takes the whole budget
         sent()
         try:
             async with asyncio.timeout(left):
-                body = await client.search(query, tags=tags, past=past, budget_s=min(left, TIMEOUT))
+                body = await client.search(query, tags=tags, past=past, budget_s=min(max(left - reserve, MIN_SEARCH_S), left, TIMEOUT))
         except Exception as e:
             if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
                 raise
@@ -209,6 +210,10 @@ class Searching:
 
     def _past(self, raw: str) -> PastRange | None:
         return past_of(raw, self.session.userdata)
+
+    def _left_s(self) -> float | None:
+        """What is left of this turn's one search budget (counted from the turn's start, as the prefetch's is); None before a turn began."""
+        return None if self._began is None else self._began + PREFETCH_BUDGET - time.monotonic()
 
     def _count_sent(self) -> None:
         self._sent += 1
@@ -320,9 +325,13 @@ class Searching:
             async with self.checking(context, self._filler, self._wait_s()):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
+                left = self._left_s()
+                if left is not None and left < MIN_SEARCH_S:   # as the prefetch: no time for a useful search, it is not sent
+                    raise KnowledgeUnavailable("search budget spent", "timeout")
                 self._mark("search_sent")
                 self._sent += 1
-                body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
+                body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question),
+                                                   budget_s=None if left is None else min(left, TIMEOUT))
                 self._mark("ground_returned")
                 self._observe(body)
         except Exception as e:

@@ -47,6 +47,8 @@ class Grade:
     cited: list[str] = field(default_factory=list)   # passage ids the released sentences cite
     spoken: str = ""   # what the caller would hear after the check, fixed lines included
     failures: list[str] = field(default_factory=list)
+    dropped: int = 0
+    dropped_figure: int = 0
 
 
 def grade_prefetch(passages: Sequence[dict]) -> list[str]:
@@ -69,16 +71,16 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     check = KnowledgeCheck(visible, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE)
     run_check(check, reply, None)
     o = check.outcome
-    if o.status == "cited" and "uncited" not in o.failures:  # a dropped uncited sentence is the model's fault: never grounded
+    if o.status == "cited" and not {"uncited", "declined"} & set(o.failures):  # a dropped uncited sentence is the model's fault: never grounded
         status = "grounded"
     elif o.status == "partial":
         status = "partial"
     else:
-        mapped = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"), ("source", "ungrounded_uncited"))
+        mapped = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"), ("declined", "ungrounded_uncited"), ("source", "ungrounded_uncited"))
                        if kind in o.failures), None)
         # no failure at all is a reply released as it stands (a question): the refusal line. A failure kind not mapped above is "error".
         status = mapped or (("refused" if refusal_ok else "false_refusal") if o.failures == [] else "error")
-    return Grade(status, o.cited, o.spoken, o.failures)
+    return Grade(status, o.cited, o.spoken, o.failures, o.dropped, o.dropped_figure)
 
 
 def load_cases(path: Path = CASES) -> list[dict]:

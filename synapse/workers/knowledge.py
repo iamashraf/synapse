@@ -325,7 +325,8 @@ class Grounding(Searching, Recording, Offering):
             if blocked := next((c.line for c in made if isinstance(c, TopicCheck) and c.fired), None):
                 self._record("refused_in_code", spoken=blocked)
                 return
-            self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
+            self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()),
+                         dropped=o.dropped, dropped_figure=o.dropped_figure)
             if speech is not None and o.spoken.strip():
                 speech.add_done_callback(functools.partial(self._heard_or_told, self._open["answer_id"]))
 

@@ -68,6 +68,8 @@ class AnswerRecord(BaseModel):
     model_calls: int = Field(ge=0)
     tokens: dict[Literal["input", "cache_read", "cache_creation", "output"], int]
     first_text_ms: int | None = None
+    dropped: int = Field(0, ge=0)   # unmarked sentences the check dropped, and how many of them carried a figure: counts only
+    dropped_figure: int = Field(0, ge=0)
     total_ms: int = Field(ge=0)
     escalation_eid: str | None = None
     gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
@@ -111,6 +113,8 @@ def miss_reason(a: dict) -> tuple[str, str | None] | None:
         return "failed_check", "model_error"
     if status == "replaced":
         f = a.get("failures") or []
+        if f == ["declined"]:
+            return "not_in_corpus", None   # the model said it has no information: the documents had no answer
         sub = "uncited" if "uncited" in f or "source" in f else next((c for c in ("figures", "advice") if c in f), None)
         return "failed_check", sub or ("currency" if (a.get("checks") or {}).get("currency") == "fail" else "other")
     if status == "partial":

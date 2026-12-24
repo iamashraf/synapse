@@ -502,6 +502,23 @@ def test_record_carries_low_confidence_and_the_agents_search_tags(tmp_path):
     assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.args[0].tags)
 
 
+def test_the_dropped_counts_reach_the_log_line_and_the_answer_record(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "Sure. A SWIFT payment costs £15 [1]. That is common.")])
+    h.run(Q)
+    h.close()
+    line, rec = h.knowledge_log()[-1], h.knowledge.records[0]
+    assert (line["dropped"], line["dropped_figure"]) == (2, 0) and (rec["dropped"], rec["dropped_figure"]) == (2, 0)
+    assert "Sure" not in json.dumps(line)
+
+
+def test_the_models_own_refusal_is_recorded_as_declined(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "I don't have that information.")])
+    h.run(Q)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["status"] == "replaced" and r["failures"] == ["declined"] and r["checks"]["citation"] == "pass"
+
+
 def test_failed_check_is_recorded(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)

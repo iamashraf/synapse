@@ -68,7 +68,7 @@ class Budgeted:
     def __init__(self, hold):
         self.hold, self.budgets = hold, []
 
-    async def search(self, query, tags=(), past=None, budget_s=None):
+    async def search(self, query, tags=(), past=None, budget_s=None, speculative=False):
         self.budgets.append(budget_s)
         await asyncio.sleep(self.hold if len(self.budgets) == 1 else 0)
         return TOPIC_PASSAGE if len(self.budgets) == 1 else NONE

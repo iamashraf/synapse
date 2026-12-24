@@ -125,7 +125,7 @@ _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]
                             r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
                             r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
 _SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud
-# A bare 4 to 7 digit run (a longer one is a number, a prefixed one such as ORD-4821 an identifier the policy lets through, a figure with a sign, point, colon or slash a figure).
+# A bare digit run of up to 7 digits: not one joined to a letter or prefix (ORD-4821 stays, as the policy lets it through), a sign, a point, a colon or a slash (a figure).
 _BARE_RUN = re.compile(r"(?<![\w£$€.,:/+%-])\d{1,7}(?![\w:/%-]|[.,]\d)")
 _SENTENCE = re.compile(r"[^\n]*?(?:[.!?]+(?=\s|$)|$)")
 _ENDING = re.compile(r"(?i)\b(?:ending|ends|last)(?:\s+in)?\W{0,3}$")  # "card ending 4821": the last four a caller is told
@@ -154,7 +154,8 @@ def _hold_ids(text: str, v: _vocab.Vocab) -> str:
 
 def mask_speech(text: str, vocab: _vocab.Vocab | None = None) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
-    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed."""
+    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed.
+    A short digit run the call's policy (`vocab`) names, by an id word before it or a cue in its sentence, is removed too (_hold_ids)."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
     text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
@@ -398,7 +399,7 @@ _CARD_CUE = _vocab.DEFAULT.card_cue
 
 
 def _env(name: str, default: float) -> float:
-    """SYNAPSE_CUE_<name>, never below its default (the floor the policy gate keeps too): a lower or unreadable value is replaced and logged."""
+    """SYNAPSE_CUE_<name>, never below its default: a lower or unreadable value is replaced and logged."""
     raw = os.environ.get(f"SYNAPSE_CUE_{name}")
     if raw is None:
         return default

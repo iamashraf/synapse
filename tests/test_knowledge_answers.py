@@ -206,7 +206,9 @@ PREMIER_P = {"document": "Premier account", "text": "The Premier account costs Â
     ("and what about overdrafts", False), ("and what about the monthly fee", False),
     ("and what about the costs", True),   # a plain word form of a passage word
     ("and what about it", True), ("and what about", True),   # no content word of its own, or a referent: the topic is the subject
-    ("can I check how much it is for me", True),
+    ("can I check how much it is for me", True), ("how much is it for me", True), ("and what about the fee", True),
+    ("and the Gold card interest rate", False), ("does that apply to a student account too", False),   # a new word, though "that" is a referent
+    ("and what about the premier fee", True), ("does that apply to a Premier account too", True),   # its naming word is in a passage
 ])
 def test_a_topic_passage_must_share_a_content_word_with_a_line_that_has_its_own(line, shares):
     assert shares_content_word(line, "What does the Premier account cost each month", [PREMIER_P]) is shares

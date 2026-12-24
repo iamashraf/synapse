@@ -94,6 +94,9 @@ def names_new_subject(line: str, topic: str) -> bool:
 
 
 _FOLLOW_FILLER = frozenset({"about", "also", "too", "then", "so", "just", "please"})
+# Words every product shares ("the fee", "the rate"): they say what is asked, not which product, so they never tie a line to a passage.
+# Keep it small: a word here can no longer name a subject. Compared after _stem.
+GENERIC_WORDS = frozenset({"fee", "rate", "interest", "account", "card", "charge", "cost", "much", "limit", "apply", "pay", "check"})
 
 
 def _stem(word: str) -> str:
@@ -101,14 +104,12 @@ def _stem(word: str) -> str:
 
 
 def shares_content_word(line: str, topic: str, passages: Sequence[Mapping]) -> bool:
-    """A passage found for the line joined to the last topic carries a content word of the line (not a stopword, a topic word or
-    a follow-up filler). A line leaning on a referent word ("it"), or with no content word of its own, takes its subject from the topic."""
-    words = _ack_words(line)
-    if any(w in REFERENT_WORDS for w in words):
-        return True
-    keep = STOPWORDS | _FOLLOW_FILLER | set(_WORD.findall(topic.lower()))
-    content = {_stem(w) for w in _WORD.findall(line.lower()) if w not in keep}
-    return not content or any(content & {_stem(w) for w in _WORD.findall(f"{p.get('document', '')} {p.get('text', '')}".lower())} for p in passages)
+    """A passage found for the line joined to the last topic carries a naming word of the line: a content word (not a stopword, a
+    referent word, a topic word, a follow-up filler or a GENERIC_WORDS one). A line with no naming word ("and the fee?", "how much is it") takes its
+    subject from the topic. A line with one needs it in a passage, referent word or not ("and the Gold card rate?" is about Gold)."""
+    keep = STOPWORDS | _FOLLOW_FILLER | REFERENT_WORDS | set(_WORD.findall(topic.lower()))
+    naming = {_stem(w) for w in _WORD.findall(line.lower()) if w not in keep} - {_stem(w) for w in GENERIC_WORDS}
+    return not naming or any(naming & {_stem(w) for w in _WORD.findall(f"{p.get('document', '')} {p.get('text', '')}".lower())} for p in passages)
 
 
 def search_query(text: str) -> str:

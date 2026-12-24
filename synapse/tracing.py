@@ -317,10 +317,29 @@ def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
     year or an amount in content text is withheld too: failing safe costs a masked year. A value an agent hides from the caller
     must not reach Langfuse readable, and an agent's own extra masks are a subset of the library, so none needs its profile here."""
+    out = _chain(text, bare, dates, "first")
+    # the identity patterns must never let a digit run through that the masker alone withholds (an "@" or "." inside a
+    # separator-split run can read as an email and cut the run under the keypad threshold): then identity runs after the keypad
+    if identity_masking() and (n := _digit_count(out)):
+        base = _digit_count(_chain(text, bare, dates, None))
+        if n > base and _digit_count(out := _chain(text, bare, dates, "after")) > base:
+            raise _identity.IdentityUnavailable  # withheld by the caller, never exported with the extra digits
+    return out
+
+
+def _digit_count(text: str) -> int:
+    return sum(c.isdigit() for c in text)
+
+
+def _chain(text: str, bare: bool, dates: bool, identity: str | None) -> str:
+    """mask_text's chain; identity: "first" (before the library, so an email reads [email]), "after" (after the keypad rule) or None."""
     v = _VOCAB.get()  # the span's call policy words (MaskingExporter._copy); None: the default
-    # secrets first, so the phone pattern cannot cut into a hex token; identity before the library, so an email reads [email]
-    text = mask_all(_mask_identity(redact_secrets(text)))
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, v.min_digits if v else 4, bare=bare, dates=dates, vocab=v)))
+    text = redact_secrets(text)  # secrets first, so the phone pattern cannot cut into a hex token
+    text = mask_all(_mask_identity(text) if identity == "first" else text)
+    text = redact_keypad(text, v.min_digits if v else 4, bare=bare, dates=dates, vocab=v)
+    if identity == "after":
+        text = _mask_identity(text)
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(text))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

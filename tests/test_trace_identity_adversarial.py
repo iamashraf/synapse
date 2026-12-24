@@ -138,3 +138,16 @@ def test_joined_and_plural_forms_of_a_known_name(said):
 def test_near_misses_of_the_low_shapes_stay(said):
     note_call_identity(CID, [("name", "Jane Smith")])
     assert in_call(said) == said
+
+
+# ---- the identity patterns never let a split digit run through -------------------------------------------------------
+
+@pytest.mark.parametrize("said", ["so \uff17\u200c'~\xad\uff19\u200b \xad\uff13\ufeff~)~\u3000\uff19\u200c@\u200d\uff10.\xad\uff16.", "so 7'~9 3~)~ 9@0.6.", "call 07700 900101 or 9 @ 0 . 6 now"])
+def test_identity_masking_never_reveals_more_digits_than_the_masker_without_it(said, monkeypatch):
+    note_call_identity(CID, [("name", "Marta Lindqvist"), ("phone", "+44 7700 900101")])
+    out = in_call(said)
+    monkeypatch.setenv(tracing.IDENTITY_FLAG, "0")
+    base = in_call(said)
+    assert sum(c.isdigit() for c in out) <= sum(c.isdigit() for c in base), (out, base)
+    if said.startswith("so ") and not said.isascii():  # the pinned case of test_guard_split_runs: every digit withheld
+        assert not any(c.isdigit() for c in out), out

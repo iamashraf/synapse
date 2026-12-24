@@ -265,7 +265,7 @@ def test_each_search_of_a_follow_up_is_sent_what_is_left_of_the_one_budget(monke
     client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), (0.1, {"status": "not_in_context", "passages": []})])
     assert error is None and len(client.budgets) == 2
     assert not clock_bound or elapsed <= 1.0
-    assert client.budgets[0] == pytest.approx(1.0, abs=0.05) and client.budgets[1] == pytest.approx(0.7, abs=0.1)
+    assert client.budgets[0] == pytest.approx(0.5, abs=0.05) and client.budgets[1] == pytest.approx(0.7, abs=0.1)   # the topic search keeps the plain one's floor back
 
 
 @pytest.mark.parametrize("plain,line", [((5.0, None), lines.KNOWLEDGE_SLOW),
@@ -274,7 +274,7 @@ def test_a_rejected_topic_search_then_a_plain_one_that_fails_declines_by_its_cau
     client, result, error, elapsed = ground_follow_up(monkeypatch, [(0.3, TOPIC_PASSAGE), plain])
     assert result is None and knowledge_search.down_line(error) == line
     assert not clock_bound or elapsed <= 1.05
-    assert client.budgets[1] < client.budgets[0] - 0.25   # the plain search was sent what the topic search left
+    assert client.budgets[1] < 1.0 - 0.25   # the plain search was sent what the topic search left
 
 
 def test_a_spent_budget_sends_no_plain_search_and_declines_slow(monkeypatch, clock_bound):

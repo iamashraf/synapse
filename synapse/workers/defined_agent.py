@@ -38,6 +38,9 @@ class DefinedAgent(SynapseAgent):
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants
 
+    def has_data_tool(self) -> bool:
+        return super().has_data_tool() or bool(self.pinned.http or self.pinned.connectors)  # an MCP or connector tool is a data tool too
+
     def http_tools(self) -> list:
         return mcp_tools.make_tools(self, self.pinned.http)
 

@@ -8,7 +8,7 @@ from typing import Protocol
 from livekit.agents import FlushSentinel, llm
 from synapse.guard import mask_keeping_numbers, mask_speech
 from synapse.guard.patterns import is_digit_word
-from synapse.knowledge.answers import product_claim
+from synapse.knowledge.answers import has_number, product_claim
 from synapse.workers import lines
 from synapse.workers.fixed_audio import clause_cut
 
@@ -160,7 +160,7 @@ class NoProductClaims:
     is dropped, since only the bank's documents may say it. A reply left with nothing says the refusal and the offer of a person,
     as a knowledge agent does. A tool call clears the reply so far: the answer after it is judged on its own.
     A first clause that names no caller, no "we" and no claim ("Thanks for waiting on that,") goes on at once, so the voice
-    starts early; any other head is held and judged with the rest of its sentence."""
+    starts early; any other head, and any head with a digit or a number word, is held and judged with the rest of its sentence."""
     _ADDRESSES = re.compile(r"(?i)\b(?:you|your|you're|we|we'll|our|it|they|the)\b")
 
     def __init__(self) -> None:
@@ -168,7 +168,7 @@ class NoProductClaims:
 
     def push_clause(self, head: str) -> list[str]:
         self._head = head
-        if product_claim(head) or self._ADDRESSES.search(head):
+        if product_claim(head) or self._ADDRESSES.search(head) or has_number(head):
             return []
         self._sent = head  # already on its way: only the rest of the sentence is released by push()
         return [head]

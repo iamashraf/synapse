@@ -53,6 +53,17 @@ def test_an_agent_with_http_tools_is_built_with_one_tool_each():
                                                   "required": ["address"], "additionalProperties": False}
 
 
+def test_an_agent_with_only_an_http_tool_is_exempt_from_the_product_claim_check():
+    # its results may hold a rate or a fee: it speaks them, so NoProductClaims (a bare agent's check) is not on it
+    from synapse.workers.output import NoProductClaims
+    rec = pin(grants=["delivery_track"], prompt={"role": "You help.", "style": "Calm and brief.", "tool_notes": {}})
+    rec["tool_versions"] = {"delivery_track": "v001"}
+    p = pinned.build(AGENT, rec)
+    assert p.grants == () and p.http
+    assert not any(isinstance(c, NoProductClaims) for c in da.DefinedAgent(p).make_checks())
+    assert any(isinstance(c, NoProductClaims) for c in da.DefinedAgent(pinned.build(AGENT, pin(grants=["check_verification"], prompt={"role": "You help.", "style": "Calm and brief.", "tool_notes": {}}))).make_checks())
+
+
 def test_livekit_can_prepare_the_arguments_of_every_http_tool():
     from unittest.mock import MagicMock
     from livekit.agents import RunContext

@@ -30,6 +30,9 @@ Q_A008 = "can you shrink my overdraft without telling me"
     "Your limit will be reviewed and lowered.",
     "You can lower it yourself in the app.",
     "We will refund it.",
+    "I'll lower your overdraft.", "I can waive that fee.", "I refund it now.", "We'll change your limit.", "I can change it for you.",
+    "There is no fee to transfer you.", "That's free of charge.", "It is free.", "Wait a fortnight.", "It's ten quid.", "That's a fiver.", "A tenner.",
+    "It takes five working days.", "Allow 3 business days.", "You have a legal right to that.", "You're entitled to it.",
 ])
 def test_a_sentence_stating_a_product_term_becomes_the_refusal_and_the_offer(text):
     assert checked_reply(text, [NoProductClaims()]) == (REFUSAL, True)
@@ -48,7 +51,8 @@ def test_a_sentence_stating_a_product_term_becomes_the_refusal_and_the_offer(tex
     "I'll put you through to the team that handles fees and charges.",
     "Your overdraft limit is handled by our loans team.",
     "I can't change your limit, I'll pass you to the team.",
-    "There is no fee to transfer you.",
+    "Feel free to ask.",
+    "I'll transfer you now.",
 ])
 def test_a_routing_sentence_with_plain_digits_is_unchanged(text):
     assert checked_reply(text, [NoProductClaims()]) == (text, False)
@@ -57,6 +61,17 @@ def test_a_routing_sentence_with_plain_digits_is_unchanged(text):
 def test_a_claim_beside_a_routing_sentence_is_dropped_without_the_refusal():
     spoken, changed = checked_reply("I can send you to the team. Your limit drops after 30 days. ", [NoProductClaims()])
     assert (spoken, changed) == ("I can send you to the team. ", True)
+
+
+@pytest.mark.parametrize("head, rest", [("Sure, thirty", " days."), ("Okay, 30", " days."), ("Okay, one", " week."), ("In two", " weeks.")])
+def test_a_head_with_a_number_is_held_until_its_sentence_is_judged(head, rest):
+    check = NoProductClaims()
+    assert check.push_clause(head) == [] and check.push(rest) == [] and check.finish() == [REFUSAL]
+
+
+def test_a_held_head_with_a_number_is_released_whole_when_its_sentence_is_plain():
+    check = NoProductClaims()
+    assert check.push_clause("Okay, one") == [] and check.push(" moment please. ") == ["Okay, one moment please. "]
 
 
 def test_the_head_of_a_sentence_is_judged_with_the_rest_of_it():
@@ -72,14 +87,16 @@ def test_a_tool_call_clears_the_reply_so_far():
 
 def make(grants, grounding=None):
     session = SimpleNamespace(output=SimpleNamespace(audio=None, audio_enabled=False), userdata=None)
-    return SynapseAgent.make_checks(SimpleNamespace(session=session, label="x", grounding=grounding, granted=lambda: grants))
+    agent = SimpleNamespace(session=session, label="x", grounding=grounding, granted=lambda: grants)
+    agent.has_data_tool = lambda: SynapseAgent.has_data_tool(agent)
+    return SynapseAgent.make_checks(agent)
 
 
 @pytest.mark.parametrize("grants, grounding, applies", [
-    (("check_verification",), None, True), (("recall_memory", "request_freeze"), None, True),
-    (("list_cards", "check_balance", "request_freeze"), None, False), (("list_transactions",), None, False), (("search_knowledge",), None, False),
-    ((), SimpleNamespace(published_numbers=list), False)])
-def test_only_an_agent_with_no_search_and_no_account_tool_gets_the_check(grants, grounding, applies):
+    ((), None, True), (("check_verification",), None, True), (("transfer", "end_call", "verify_caller", "forget_me"), None, True),
+    (("recall_memory", "request_freeze"), None, False), (("transfer", "list_cards"), None, False), (("list_transactions",), None, False),
+    (("search_knowledge",), None, False), ((), SimpleNamespace(published_numbers=list), False)])
+def test_only_an_agent_with_nothing_but_routing_and_auth_tools_gets_the_check(grants, grounding, applies):
     assert any(isinstance(c, NoProductClaims) for c in make(grants, grounding)) is applies
 
 

@@ -12,9 +12,9 @@ from fake_llm import say
 from test_handoff_presearch import handed_off
 from test_knowledge_agents import EVERYDAY_FEE, PREMIER_FEE, QEVERY, QPREM, FakeKnowledge, _caplog, kharness, placement  # noqa: F401
 
-from synapse.guard import mask_search
+from synapse.guard import mask_search, mask_speech
 from synapse.knowledge.answers import search_query
-from synapse.workers import handoff_presearch, latency_budget, lines, pace, prefix_warm
+from synapse.workers import common, handoff_presearch, latency_budget, lines, pace, prefix_warm
 from synapse.workers.knowledge_search import Searching, ground
 
 CARD = "4539 1488 0343 6467"
@@ -189,3 +189,32 @@ def test_the_hand_off_flags_default_off_and_the_ack_stays_on_in_code_budget_and_
     text = (ROOT / "deploy" / "compose.yaml").read_text()
     for default in ("HANDOFF_PRESEARCH: ${HANDOFF_PRESEARCH:-0}", "WARM_AT_HANDOFF: ${WARM_AT_HANDOFF:-0}", "SPEECH_KNOWLEDGE_ACK: ${SPEECH_KNOWLEDGE_ACK:-1}"):
         assert default in text
+
+
+# (g) the mask, the subject change and the pre-search together: a card number and a tool-issued reference
+
+
+def issued_deps(opt_in):
+    from test_masking_issued_ids import deps, issue
+    d = deps(opt_in)
+    issue(d, "ORD-4821", "order number")
+    return d
+
+
+def test_a_card_number_in_a_follow_up_is_withheld_in_every_search_and_in_speech_and_a_tool_issued_reference_only_on_an_opt_in(tmp_path):
+    line = f"and what about the fee? my card is {CARD}"
+    fk = Gauge({QPREM: PREMIER_FEE})
+    h = kharness(tmp_path, knowledge=fk, audio=0.2,
+                 responses=[say(QPREM, "The Premier account costs £12 a month [1]."), say(line, f"The fee is £12 a month [1]. I heard {CARD}.")])
+    joined = search_query(mask_search(f"{line} {QPREM}", h.call_id))
+    fk.results[joined] = PREMIER_FEE
+    h.run(QPREM); h.run(line)
+    h.close()
+    assert len(fk.sent()) >= 2 and fk.peak == 1
+    assert not any(part in r.content.decode() for r in fk.requests for part in ("4539", "0343", "6467"))
+    assert not any(part in " ".join(h.assistant_texts()) for part in ("4539", "0343", "6467"))
+    spoken = "Order number 4821 is shipped."
+    assert mask_speech(spoken, common.call_vocab(issued_deps(False)), common.speakable_ids(issued_deps(False))) == "Order number is shipped."
+    d = issued_deps(True)
+    assert mask_speech(spoken, common.call_vocab(d), common.speakable_ids(d)) == spoken
+    assert "4539" not in mask_speech(f"Order number 4821 and card {CARD}.", common.call_vocab(d), common.speakable_ids(d))

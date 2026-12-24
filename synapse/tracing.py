@@ -526,7 +526,7 @@ def _mask_value(v, call_id: str = ""):
 # number under one of these keys is a measure, never caller text, so it is not read as a card number. Any other numeric key stays masked.
 _MEASURE_KEYS = frozenset({"lk.first_frame_delay"} | {f"synapse.knowledge.{k}" for k in (
     "stage_search_sent_ms", "stage_ground_returned_ms", "stage_model_request_ms", "stage_first_token_ms", "stage_first_release_ms", "stage_end_ms",
-    "first_text_ms", "total_ms", "provider_ms", "end_of_turn_wait_ms", "ack_at_ms", "tokens_input", "tokens_cache_read", "tokens_cache_creation", "tokens_output",
+    "first_text_ms", "total_ms", "provider_ms", "wait_ms", "end_of_turn_wait_ms", "ack_at_ms", "tokens_input", "tokens_cache_read", "tokens_cache_creation", "tokens_output",
     "dropped", "dropped_figure", "model_calls", "top_k")})
 
 

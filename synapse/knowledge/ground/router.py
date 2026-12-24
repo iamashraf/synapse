@@ -53,6 +53,7 @@ class Served:
     breaker: str = "closed"   # the serving provider's breaker after the call
     verify: str = "-"   # evidence against the approved documents: ok, mismatch (kept, log mode), dropped, cached, off or - (nothing to check)
     budget: int | None = None   # the max_evidence_chars the serving provider was sent, None when it sizes nothing
+    wait_ms: float = 0.0   # time spent waiting out a busy provider before it answered, kept out of provider_ms
 
 
 def _past(ask: Ask) -> bool:
@@ -156,9 +157,9 @@ class GroundRouter:
                     items, verdict = kept, "dropped"
         return (result if items is result.passages else SearchResult(result.status, result.gate_score, items)), items is result.passages, verdict
 
-    async def _ask(self, p: RemoteProvider, route: Route, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool, str]:
+    async def _ask(self, p: RemoteProvider, route: Route, ask: Ask, deadline_s: float, waits: list[float] | None = None) -> tuple[SearchResult, bool, str]:
         """(result, cacheable, verify verdict) of one provider. Raises Unavailable."""
-        result, cacheable = await p.search(ask, deadline_s)
+        result, cacheable = await p.search(ask, deadline_s, waits)
         result, whole = self._screen(p, result, _past(ask))
         result, vetted, verdict = self._vet(p, route, ask, result, await self._lookup(p, route, result))
         return in_range(p.name, p.retains(), ask, self.editions, result), cacheable and whole and vetted, verdict
@@ -188,14 +189,14 @@ class GroundRouter:
             why = "tags" if route.tags else "scope" if route.scope else "default"
             if i:
                 why = f"fallback:{first_error}"
-            began = time.perf_counter()
+            began, waits = time.perf_counter(), [] if len(chain) == 1 else None   # a busy provider is waited for only when there is no fallback to go to
             try:
                 if (hit := self._cache.get(key := self._key(p, ask))) and start - hit[0] < CACHE_TTL_S:
                     if again := await self._recheck(p, route, ask, hit[1]):
                         return Served(again[0], "cache", first_error, p.name, why, 0.0, p.breaker.state(), again[1], p.sent_budget())
                     self._cache.pop(key, None)
                 deadline = remaining_s - (self.clock() - start) - GRACE_S
-                result, cacheable, verdict = await self._ask(p, route, ask, min(deadline, p.timeout_s or deadline))
+                result, cacheable, verdict = await self._ask(p, route, ask, min(deadline, p.timeout_s or deadline), waits)
             except Unavailable as e:
                 spent = time.perf_counter() - began
                 if e.reason == NONE_UNJUDGED and len(chain) == 1:   # nobody to ask instead: a none as today, but never cached
@@ -209,7 +210,7 @@ class GroundRouter:
                     "ground provider=%s unavailable code=%s fallbacks_left=%d", p.name, e.reason, len(chain) - i - 1)
                 first_error, last = (e.reason if first_error == "-" else first_error), e
                 continue
-            spent = time.perf_counter() - began
+            spent = time.perf_counter() - began - sum(waits or ())
             telemetry.provider_call(p.name, route.name, "found" if result.status == "ok" else "none", "ok", spent)
             if cacheable:   # found and none only; every Unavailable stays out
                 key = self._key(p, ask)   # again: the answer may have told us a new index version
@@ -217,7 +218,8 @@ class GroundRouter:
                 self._cache.move_to_end(key)
                 while len(self._cache) > CACHE_MAX:
                     self._cache.popitem(last=False)
-            return Served(result, p.name, first_error, p.name, why, spent * 1000, p.breaker.state(), verdict, p.sent_budget())
+            return Served(result, p.name, first_error, p.name, why, spent * 1000, p.breaker.state(), verdict, p.sent_budget(),
+                          sum(waits or ()) * 1000)
         raise last
 
     async def probe(self) -> list[str]:

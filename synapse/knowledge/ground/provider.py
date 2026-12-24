@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 
+from synapse.knowledge.ground import telemetry
 from synapse.knowledge.ground.breaker import Breaker
 from synapse.knowledge.ground.client import GroundClient
 from synapse.knowledge.ground.config import BREAKER_COOLDOWN_S, BREAKER_THRESHOLD, EVIDENCE_CHARS
@@ -140,27 +141,39 @@ class RemoteProvider:
         wanted = (tag,) if isinstance(tag, str) else tag or ()
         return [t for t in wanted if isinstance(declared, list) and t in declared]
 
-    async def search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
-        """(result, cacheable). Raises Unavailable. A busy provider whose park ends inside the deadline is waited for once, then asked again."""
+    async def search(self, ask: Ask, deadline_s: float, waits: list[float] | None = None) -> tuple[SearchResult, bool]:
+        """(result, cacheable). Raises Unavailable. waits: None never waits (the router passes None when the route has a fallback to go to instead);
+        a list lets a busy provider whose park ends inside the deadline be waited for once and asked again, and gets the seconds waited."""
         end = self.clock() + deadline_s
         try:
             return await self._search(ask, deadline_s)
         except Unavailable as e:
-            if e.reason not in BUSY or not await self._waited(end - self.clock()):
+            if waits is None or e.reason not in BUSY or (park := self._park(end - self.clock())) is None:
                 raise
-        return await self._search(ask, end - self.clock())   # its own busy fails: one wait per request
-
-    async def _waited(self, left_s: float) -> bool:
-        """Waits out the park when it is short, fits the deadline with time to spare and a waiter's place is free; False (no wait) otherwise."""
-        park = self.shed_until - self.clock()
-        if not (self.busy_wait and 0 < park <= BUSY_WAIT_CAP_S and park + BUSY_RETRY_MIN_S <= left_s and self._waiters < BUSY_WAITERS):
-            return False
-        self._waiters += 1
+            reason = e.reason
+        outcome, began = "cancelled", self.clock()
         try:
-            await self.sleep(park)
+            self._waiters += 1
+            try:
+                await self.sleep(park)
+            finally:
+                self._waiters -= 1
+            waits.append(self.clock() - began)
+            got = await self._search(ask, end - self.clock())   # its own busy fails: one wait per request
+            outcome = "ok"
+            return got
+        except Unavailable as e:
+            outcome = e.reason
+            raise
         finally:
-            self._waiters -= 1
-        return True
+            log.info("ground provider=%s busy_wait reason=%s wait_ms=%d outcome=%s", self.name, reason, round((self.clock() - began) * 1000) if outcome == "cancelled" else round(sum(waits) * 1000), outcome)
+            telemetry.busy_wait(self.name, reason, outcome)
+
+    def _park(self, left_s: float) -> float | None:
+        """The seconds to wait when the park is short, fits the deadline with time to spare and a waiter's place is free; None (no wait) otherwise."""
+        park = self.shed_until - self.clock()
+        ok = self.busy_wait and 0 < park <= BUSY_WAIT_CAP_S and park + BUSY_RETRY_MIN_S <= left_s and self._waiters < BUSY_WAITERS
+        return park if ok else None
 
     async def _search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
         if deadline_s < 0.05:

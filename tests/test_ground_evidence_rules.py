@@ -189,13 +189,13 @@ def test_a_slow_unjudged_none_leaves_the_fallback_what_is_left_of_the_search_bud
     now, deadlines = [0.0], []
     a, t = provider("a", answer(item(END)), judges=False), provider("t", answer(item(END, n=2)))
 
-    async def slow_none(ask, deadline_s):
+    async def slow_none(ask, deadline_s, waits=None):
         now[0] += 0.6
         raise Unavailable(NONE_UNJUDGED)
 
-    async def fallback(ask, deadline_s):
+    async def fallback(ask, deadline_s, waits=None):
         deadlines.append(deadline_s)
-        return await real(ask, deadline_s)
+        return await real(ask, deadline_s, waits)
     real = t.search
     a.search, t.search = slow_none, fallback
     r = two(a, t)

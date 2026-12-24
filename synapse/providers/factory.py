@@ -117,6 +117,28 @@ class BoundSDK:
         return await self._inner.list_models()
 
 
+async def warm_prefix(model: Any, system: str, tools: list) -> Any:
+    """One max_tokens 1 request that writes the provider's cache for an agent's fixed prefix: its system text (cut at
+    CALLER_SECTION by the proxy, as for a real request) and its tools. It goes through the model's own client, so the proxy
+    marks it exactly as a real request, and the reply is metered as one usage event. Returns the reply, or None for a model
+    with no ephemeral caching. No caller text is sent."""
+    from livekit.agents import llm as lk_llm
+    from livekit.plugins import anthropic as lk_anthropic
+    from synapse import usage  # lazy: usage imports the eval client, which imports this module
+    one = getattr(model, "_llm_instances", [model])[0]  # a fallback list: its primary, which answers an unpinned call
+    if not isinstance(one, lk_anthropic.LLM) or not getattr(one._client.messages, "_static", False):
+        return None
+    schemas = lk_llm.ToolContext(tools).parse_function_tools("anthropic", strict=one._opts.strict_tool_schema)
+    started = time.perf_counter()
+    reply = await one._client.messages.create(model=one.model, max_tokens=1, system=system, messages=[{"role": "user", "content": "."}],
+                                              **({"tools": schemas} if schemas else {}))
+    g = lambda k: getattr(reply.usage, k, 0) or 0  # noqa: E731
+    usage.emit(usage.event_of(role="voice", entry=one.synapse_entries.get(one.label, ""), model=one.model, kind="livekit",
+                              input=g("input_tokens"), cache_read=g("cache_read_input_tokens"), cache_write=g("cache_creation_input_tokens"),
+                              output=g("output_tokens"), seconds=time.perf_counter() - started))
+    return reply
+
+
 def _prefix_sha(kw: dict) -> str | None:
     """A short hash of what the provider caches: the system up to CALLER_SECTION, and the tools. Equal hashes are the same
     cached prefix, so a per-prefix hit rate can be read without storing the text."""

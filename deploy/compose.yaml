@@ -431,6 +431,7 @@ services:
       SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
       SPEECH_EARLY_STT: ${SPEECH_EARLY_STT:-}  # 1: the utterance goes to Whisper after 0.2 s of silence, not at the VAD's end of speech
       HANDOFF_PRESEARCH: ${HANDOFF_PRESEARCH:-0}  # 1: a transfer to a knowledge agent starts its search at the transfer call, so the ground time overlaps the hand-off
+      WARM_AT_HANDOFF: ${WARM_AT_HANDOFF:-0}  # 1: a hand-off sends one 1-token request that writes the new agent's prompt cache
       SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
       SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}
       SPEECH_ENDPOINT_MAX: ${SPEECH_ENDPOINT_MAX:-2.5}

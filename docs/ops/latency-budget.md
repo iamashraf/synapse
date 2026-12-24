@@ -32,6 +32,8 @@ Read from the worker modules by `latency_budget.current()`.
 | `llm_max_retry` | `1` | one retry, sent 0.1 s after the failure by the library |
 | `first_token_deadline` | `4.5` | the caller hears a fixed line when the model is this late; it adds no wait |
 | `handoff_first_token_deadline` | `6.0` | a new agent's first request writes the prompt cache |
+| `warm_at_handoff` | `False` | one 1-token request at a hand-off writes the new agent's prompt cache (about 2k tokens); off until a live A/B |
+| `warm_timeout` | `5.0` | a cap on that background request; no reply waits for it |
 | `speech_conn_timeout` | `3.0` | a cap on one speech request; Whisper answers in 0.7 s at the 90th percentile |
 | `speech_max_retry` | `1` | one retry, sent 0.1 s after the failure by the library |
 | `min_clause_chars` | `20` | a shorter head leaves an audible gap before the rest of its sentence |
@@ -83,6 +85,7 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `KNOWLEDGE_PLACEMENT` | not set | not set: the code default (prefetch) applies |
 | `LLM_ATTEMPT_TIMEOUT` | not set | not set: the code default applies |
 | `FIRST_TOKEN_DEADLINE` | not set | not set: the code default applies |
+| `WARM_AT_HANDOFF` | `0` | as warm_at_handoff |
 
 ## Compose CPU limits
 

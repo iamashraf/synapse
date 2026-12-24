@@ -35,6 +35,7 @@ from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 from synapse.guard import patterns
 from synapse.guard import unquote, _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
 from synapse.guard.masks import mask_all
+from synapse.guard.vocab import Vocab
 
 if TYPE_CHECKING:
     from synapse.studio.blocks.tool import OpSpec
@@ -133,6 +134,24 @@ _WORD = patterns._WORD
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
+# call id -> the policy words the worker last screened that call with (workers.common.remember_policy); None: the default
+_CALL_VOCAB: dict[str, Vocab | None] = {}
+CALL_VOCAB_MAX = 64
+# the words of the call whose span MaskingExporter._copy is masking, read by mask_text, _mask_leaves and _strict; unset: the default
+_VOCAB: ContextVar[Vocab | None] = ContextVar("synapse_trace_vocab", default=None)
+
+
+def _call_cue() -> re.Pattern:
+    return v.cue if (v := _VOCAB.get()) else _CUE
+
+
+def note_call_vocab(call_id: str, vocab: Vocab | None) -> None:
+    """Keep the call's policy words for its spans' export; the oldest call is forgotten past CALL_VOCAB_MAX."""
+    if call_id not in _CALL_VOCAB and len(_CALL_VOCAB) >= CALL_VOCAB_MAX:
+        _CALL_VOCAB.pop(next(iter(_CALL_VOCAB)), None)
+    _CALL_VOCAB[call_id] = vocab
+
+
 def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     """The chain, in order: redact_secrets (tokens, keys, ids), the whole guard mask library (mask_all: email, sort code, phone,
     NI number; before redact_keypad, so an email's digits are not cut out of it), redact_keypad (a run of 4 or more digits, number words,
@@ -141,8 +160,9 @@ def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
     year or an amount in content text is withheld too: failing safe costs a masked year. A value an agent hides from the caller
     must not reach Langfuse readable, and an agent's own extra masks are a subset of the library, so none needs its profile here."""
+    v = _VOCAB.get()  # the span's call policy words (MaskingExporter._copy); None: the default
     text = mask_all(redact_secrets(text))  # secrets first, so the phone pattern cannot cut into a hex token
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, bare=bare, dates=dates)))
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(text, v.min_digits if v else 4, bare=bare, dates=dates, vocab=v)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -490,7 +510,7 @@ def _mask_leaves(node, cue=False):
         return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
         return {mask_text(k) if isinstance(k, str) else k:
-                _mask_leaves(v, cue or (isinstance(k, str) and bool(_CUE.search(_key_words(k))))) for k, v in node.items()}
+                _mask_leaves(v, cue or (isinstance(k, str) and bool(_call_cue().search(_key_words(k))))) for k, v in node.items()}
     return node
 
 
@@ -499,7 +519,7 @@ trace_cues = _CueState()
 
 
 def _strict(call_id: str, text: str) -> bool:
-    return bool(call_id) and trace_cues.step(call_id, _unescape(text))
+    return bool(call_id) and trace_cues.step(call_id, _unescape(text), _VOCAB.get())
 
 
 def _mask_value(v, call_id: str = ""):
@@ -644,6 +664,13 @@ class MaskingExporter(SpanExporter):
 
     def _copy(self, s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
+        token = _VOCAB.set(_CALL_VOCAB.get(call_id))
+        try:
+            return self._masked_copy(s, call_id)
+        finally:
+            _VOCAB.reset(token)
+
+    def _masked_copy(self, s: ReadableSpan, call_id: str) -> ReadableSpan:
         events = tuple(Event(e.name, _mask(_without_results(e.attributes), call_id), e.timestamp) for e in s.events)
         attrs = _mask(_without_results(s.attributes), call_id)
         if s.name in _NOT_GENERATIONS:

@@ -31,7 +31,7 @@ from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_free_models, use_moments
+from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, note_call_vocab, use_free_models, use_moments
 from synapse.workers import lines
 from synapse.workers.turn_trace import TurnTrace
 from synapse.knowledge.settings import sampling_offered
@@ -1008,6 +1008,8 @@ def remember_policy(deps, level: str, slots, vocab, version: str) -> None:
     """The screen the owning agent applied to its latest turn (its pinned policy, as synced), kept on the call's deps for the
     tasks and holding agents that take turns without a policy of their own."""
     deps.screen_policy = (level, tuple(slots), vocab, version)
+    if cid := getattr(deps, "call_id", None):  # the trace export masks this call's spans with the same words
+        note_call_vocab(cid, vocab)
 
 
 def call_vocab(deps):

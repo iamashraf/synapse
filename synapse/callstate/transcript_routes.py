@@ -11,6 +11,7 @@ from synapse.guard import KEEP_MAX, PUBLIC_NUMBER, PUBLIC_VALUE, PUBLIC_VALUES_M
 from synapse.tiers import tier_ok
 
 from .ctx import Ctx
+from .studiopin import call_vocab
 from .transcript import MAX_TEXT, actor_of, add_line, mark_truncated, mask, update_line
 
 log = logging.getLogger(__name__)
@@ -217,7 +218,7 @@ def router(ctx: Ctx) -> APIRouter:
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
                             grounding=body.grounding.model_dump() if body.grounding else None,
                             timings=body.timings.model_dump(exclude_none=True) if body.timings else None,
-                            seg=body.seg, truncated=body.truncated)
+                            seg=body.seg, truncated=body.truncated, vocab=call_vocab(call))
             if line and body.who == "agent" and (by := actor_of(call)):
                 line["by"] = by
             if line and person:
@@ -261,7 +262,7 @@ def router(ctx: Ctx) -> APIRouter:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             done = update_line(call.setdefault("transcript", []), seq, body.text, body.final,
-                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
+                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id, vocab=call_vocab(call))
             if done == "missing":
                 raise HTTPException(404, "no such line")
             if done == "final":

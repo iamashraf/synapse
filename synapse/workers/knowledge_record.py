@@ -18,6 +18,7 @@ from synapse.knowledge.answers import asks_about_past
 from synapse.knowledge.pastrange import utc_today
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.workers.base import CallDeps
+from synapse.workers.common import call_vocab
 from synapse.workers.knowledge_offer import _is_no, _is_yes
 from synapse.workers.knowledge_search import UNAVAILABLE
 
@@ -187,7 +188,8 @@ class Recording:
         past = asks_about_past(self._asked, utc_today())
         shown = list(shown)[:6] if modelled else []
         checks = checks_for(status, failures, shown, past)
-        question = mask_display(self._asked)[:300]
+        masker = lambda t: mask_display(t, vocab=call_vocab(deps))  # noqa: E731  the call's policy words, as the transcript save masks
+        question = masker(self._asked)[:300]
         if status not in ("ack", UNAVAILABLE) and question.strip() and not (_is_yes(self._asked) or _is_no(self._asked)):
             self._last_q, self._last_status = question, status
             if status in ("cited", "partial"):
@@ -196,7 +198,7 @@ class Recording:
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
             "question": question,
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} | ({"doc_id": p["doc_id"]} if "doc_id" in p else {}) for p in shown],   # the id a purge is keyed on; the title is not one
-            "cited": list(passages)[:6], "spoken": mask_keeping_numbers(spoken, self._published(shown))[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
+            "cited": list(passages)[:6], "spoken": mask_keeping_numbers(spoken, self._published(shown), masker)[:2000], "status": status, "failures": list(failures)[:10], "dropped": dropped, "dropped_figure": dropped_figure,
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, **stages, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), **self._served, "created_at": datetime.now(UTC).isoformat(timespec="seconds")}

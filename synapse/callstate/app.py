@@ -80,7 +80,7 @@ from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
 from .narrowing import narrow_pinned
-from .studiopin import PinError
+from .studiopin import PinError, call_vocab
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import NO_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
@@ -1370,6 +1370,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
     app.state.store = store
     store.secrets_of = lambda cid: (calls[cid].get("keypad_token") or "", calls[cid].get("worker_token") or "") if cid in calls else ()
+    store.vocab_of = lambda cid: call_vocab(calls[cid]) if cid in calls else None
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()

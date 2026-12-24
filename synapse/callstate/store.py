@@ -218,6 +218,7 @@ class Store:
         if self.backend not in BACKENDS:
             raise ValueError("STORE_BACKEND must be one of " + ", ".join(BACKENDS))
         self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
+        self.vocab_of = lambda call_id: None  # create_app swaps in the call's pinned policy words (studiopin.call_vocab); None: the default
         self._tx = self.lock_factory()  # the one lock over the one connection; create_app uses it as the app's lock
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
@@ -447,7 +448,7 @@ class Store:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
-        text = mask(text, self.secrets_of(call_id), call_id=call_id)[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
+        text = mask(text, self.secrets_of(call_id), call_id=call_id, vocab=self.vocab_of(call_id))[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def write():  # the cap is counted inside the insert's transaction so two writers cannot both pass it

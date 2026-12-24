@@ -108,6 +108,20 @@ def test_flag_must_be_true_not_truthy(fakes):
     assert "max_evidence_chars" not in sized.calls[-1][1]
 
 
+def test_real_v05_capabilities_are_accepted_and_sized(fakes):
+    """citetrail's own 0.5 capabilities body, verbatim (fixtures/ground_capabilities_0.5.json)."""
+    real = json.loads((Path(__file__).parent / "fixtures" / "ground_capabilities_0.5.json").read_text(encoding="utf-8"))
+    sized, _ = fakes
+    sized.caps = Reply(payload=real)
+    sized.reply = Reply(payload=body(evidence=[ev(text="x" * 381, evidence_truncated=False)]))   # the shape citetrail sent for 1280: a whole 381-char section
+    r = router(("a", sized))
+    p = r.providers["a"]
+    asyncio.run(p.refresh_caps())
+    assert p.usable() and p.budget_sized() and p.sent_budget() == 1280
+    (got, _), = search(r).result.passages
+    assert sized.calls[-1][1]["max_evidence_chars"] == 1280 and got.sized and not got.evidence_truncated and not got.exceeds_budget
+
+
 def test_grounding_file_key_default_and_refusal(tmp_path, fakes):
     from synapse.knowledge.ground.config import load_grounding
     from synapse.providers.secrets import ConfigError

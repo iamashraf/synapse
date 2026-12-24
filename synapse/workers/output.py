@@ -105,11 +105,16 @@ class FirstClause:
 
 
 class MaskCheck:
-    def __init__(self, keep: Callable[[], Iterable[str]] | None = None) -> None:
+    def __init__(self, keep: Callable[[], Iterable[str]] | None = None, report: Callable[[str], None] | None = None) -> None:
         self._keep = keep  # the reply's published numbers (guard.public_numbers), read at check time: a search adds passages
+        self.report = report  # a guarded agent's audit hook: the speech mask is the first to act on a value, so it reports like the extra mask
 
     def push(self, sentence: str) -> list[str]:
-        return [mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)]
+        out = mask_keeping_numbers(sentence, self._keep() if self._keep else (), mask_speech)
+        if self.report and out != sentence:  # that a mask fired, never what it hid
+            self.report("reply_masked")
+            self.report = None
+        return [out]
 
     def finish(self) -> list[str]:
         return []

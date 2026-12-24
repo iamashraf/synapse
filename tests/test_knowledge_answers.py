@@ -5,8 +5,8 @@ import pytest
 
 from knowledge_fakes import psg
 from synapse.knowledge.answers import (NO_PASSAGES, SEARCH_DOWN, Sources, asks_about_past, asks_for_advice, figures_supported,
-                                        is_ack, is_advice, is_farewell, numeric_claims, search_query, search_result_text, select_current,
-                                        worth_searching)
+                                        is_ack, is_advice, is_farewell, names_new_subject, numeric_claims, search_query,
+                                        search_result_text, select_current, shares_content_word, worth_searching)
 from synapse.workers import lines
 from synapse.workers.lines import knowledge_refusal
 from test_knowledge_corpus import DOCS
@@ -175,11 +175,38 @@ def test_the_longest_alias_wins_and_a_bad_file_stops_startup(tmp_path, monkeypat
     from synapse.knowledge import answers
     path = tmp_path / "a.json"
     monkeypatch.setattr(answers, "ALIASES_PATH", path)
-    path.write_text('{"premier plus": "Premier Plus", "premier": "Premier", "a.c": "AC"}')
+    path.write_text('{"aliases": {"premier plus": "Premier Plus", "premier": "Premier", "a.c": "AC"}, "products": []}')
     answers._aliases.cache_clear()
     assert search_query("a premier plus account, premier, abc") == "a Premier Plus account, Premier, abc"
-    path.write_text('{"premiere": 1}')
+    path.write_text('{"aliases": {"premiere": 1}, "products": []}')
     answers._aliases.cache_clear()
     with pytest.raises(ValueError):
         search_query("x")
     answers._aliases.cache_clear()
+
+
+@pytest.mark.parametrize("line, topic, new", [
+    ("and what about for Everyday", "What does the Premier account cost", True),
+    ("and what about Premiere", "What does the Everyday account cost", True),   # an alias counts as its product
+    ("and what about Premiere", "What does the Premier account cost", False),
+    ("and for the premiere account", "What does the Premiere account cost", False),
+    ("and what about the Cash ISA", "What does the Easy Access Saver pay", True),
+    ("and what about the fee", "What does the Premier account cost", False),   # names none
+    ("can I get it for Everyday or Premier", "What does the Premier account cost", True),
+    ("and what about Everyday", "", True),
+])
+def test_a_line_naming_a_product_the_topic_did_not_changes_the_subject(line, topic, new):
+    assert names_new_subject(line, topic) is new
+
+
+PREMIER_P = {"document": "Premier account", "text": "The Premier account costs £12 a month."}
+
+
+@pytest.mark.parametrize("line, shares", [
+    ("and what about overdrafts", False), ("and what about the monthly fee", False),
+    ("and what about the costs", True),   # a plain word form of a passage word
+    ("and what about it", True), ("and what about", True),   # no content word of its own, or a referent: the topic is the subject
+    ("can I check how much it is for me", True),
+])
+def test_a_topic_passage_must_share_a_content_word_with_a_line_that_has_its_own(line, shares):
+    assert shares_content_word(line, "What does the Premier account cost each month", [PREMIER_P]) is shares

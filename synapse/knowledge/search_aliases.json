@@ -1,1 +1,16 @@
-{"premiere": "Premier"}
+{
+ "aliases": {
+  "premiere": "Premier"
+ },
+ "products": [
+  "Premier",
+  "Everyday",
+  "Cash ISA",
+  "Easy Access Saver",
+  "Fixed Term Bond",
+  "Personal Loan",
+  "Fixed Rate Mortgage",
+  "Rewards Credit Card",
+  "Standard Credit Card"
+ ]
+}

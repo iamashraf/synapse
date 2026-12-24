@@ -14,6 +14,7 @@ from synapse.knowledge.citations import MARKER
 from synapse.knowledge.idtokens import canon, id_tokens, within
 from synapse.knowledge.pastrange import past_range
 from synapse.knowledge.quote import Formatted, format_passages
+from synapse.knowledge.trim import STOPWORDS
 
 WORTH_SEARCHING_WORDS = 3
 MAX_QUERY_CHARS = 300   # the grounding file's default query limit (default_max_query_chars): a longer search would be refused, never truncated, by the service
@@ -60,22 +61,60 @@ def asks_for_human(text: str) -> bool:
     return len(_WORD.findall(text)) <= MAX_HUMAN_WORDS and bool(_ASK_HUMAN.search(text) or _ASK_HUMAN_BARE.search(text))
 
 
-ALIASES_PATH = Path(__file__).with_name("search_aliases.json")   # {"heard word": "product name"}; plain words, no regex
+ALIASES_PATH = Path(__file__).with_name("search_aliases.json")   # {"aliases": {"heard word": "product name"}, "products": [names]}; plain words, no regex
+
+
+def _whole_words(words) -> re.Pattern:
+    longest_first = sorted(words, key=len, reverse=True)   # so a phrase wins over a word inside it
+    return re.compile(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, longest_first)) + r")(?!\w)" if longest_first else r"(?!)")
 
 
 @functools.cache
-def _aliases() -> tuple[re.Pattern, dict[str, str]]:
-    aliases = json.loads(ALIASES_PATH.read_text(encoding="utf-8"))
-    if not all(isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in aliases.items()):
-        raise ValueError(f"{ALIASES_PATH.name} maps a word to a name, both text")
-    heard = sorted(aliases, key=len, reverse=True)   # the longest first, so a phrase wins over a word inside it
-    return re.compile(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, heard)) + r")(?!\w)" if heard else r"(?!)"), {k.lower(): v for k, v in aliases.items()}
+def _aliases() -> tuple[re.Pattern, dict[str, str], re.Pattern, dict[str, str]]:
+    """The alias pattern and its names, then the product pattern (every product name and every alias) and the product each means."""
+    data = json.loads(ALIASES_PATH.read_text(encoding="utf-8"))
+    aliases, products = data["aliases"], data["products"]
+    if not all(isinstance(k, str) and k.strip() and isinstance(v, str) for k, v in aliases.items()) or not all(isinstance(p, str) and p.strip() for p in products):
+        raise ValueError(f"{ALIASES_PATH.name} maps a word to a name and lists names, all text")
+    names = {k.lower(): v for k, v in aliases.items()}
+    meant = {p.lower(): p for p in products} | {k: v for k, v in names.items()}
+    return _whole_words(aliases), names, _whole_words(meant), meant
+
+
+def products_named(text: str) -> set[str]:
+    """The known products a line names, a misheard one (Premiere) as the product it means. The worker's vocabulary is this file: it
+    has no catalogue of document titles or tags to read without a call."""
+    _, _, pattern, meant = _aliases()
+    return {meant[m.group().lower()] for m in pattern.finditer(text)}
+
+
+def names_new_subject(line: str, topic: str) -> bool:
+    """The line names a known product the last topic did not: a change of subject, so the topic must not be joined to it."""
+    return bool(products_named(line) - products_named(topic))
+
+
+_FOLLOW_FILLER = frozenset({"about", "also", "too", "then", "so", "just", "please"})
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def shares_content_word(line: str, topic: str, passages: Sequence[Mapping]) -> bool:
+    """A passage found for the line joined to the last topic carries a content word of the line (not a stopword, a topic word or
+    a follow-up filler). A line leaning on a referent word ("it"), or with no content word of its own, takes its subject from the topic."""
+    words = _ack_words(line)
+    if any(w in REFERENT_WORDS for w in words):
+        return True
+    keep = STOPWORDS | _FOLLOW_FILLER | set(_WORD.findall(topic.lower()))
+    content = {_stem(w) for w in _WORD.findall(line.lower()) if w not in keep}
+    return not content or any(content & {_stem(w) for w in _WORD.findall(f"{p.get('document', '')} {p.get('text', '')}".lower())} for p in passages)
 
 
 def search_query(text: str) -> str:
     """The query /search gets: the masked words, spaces tidied, a product name the speech-to-text mishears put right, and cut
     to the service's limit. The one place the search text is built; the transcript, the answer log and speech keep the heard words."""
-    pattern, names = _aliases()
+    pattern, names, _, _ = _aliases()
     q = pattern.sub(lambda m: names[m.group().lower()], " ".join(text.split()))
     if len(q) <= MAX_QUERY_CHARS:
         return q

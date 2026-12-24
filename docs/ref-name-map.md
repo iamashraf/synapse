@@ -24,16 +24,16 @@ Loggers named `__name__` follow their module and are not listed. Third-party log
 | logger | `synapse.audit` | `synapse.audit` | synapse/audit/chain.py, synapse/audit/reasons.py |
 | logger | `synapse.callstate` | `synapse.callstate` | synapse/callstate/app.py, synapse/callstate/graphexec.py, synapse/callstate/graphhost.py, synapse/callstate/pgconn.py, synapse/callstate/store.py, synapse/callstate/voiceprints.py |
 | logger | `synapse.callstate.scores` | `synapse.callstate.scores` | synapse/callstate/scores.py |
-| logger | `synapse.console` | `synapse.console` | 31 files in synapse/console |
+| logger | `synapse.console` | `synapse.console` | 32 files in synapse/console |
 | logger | `synapse.control.client` | `synapse.control.client` | synapse/control/client.py |
 | logger | `synapse.control.engine` | `synapse.control.engine` | synapse/control/engine.py |
 | logger | `synapse.control.service` | `synapse.control.service` | synapse/control/service.py |
 | logger | `synapse.customer` | `synapse.customer` | synapse/customer/app.py |
 | logger | `synapse.egress` | `synapse.egress` | synapse/egress/proxy.py |
 | logger | `synapse.escalation` | `synapse.escalation` | synapse/escalation/engine.py |
-| logger | `synapse.knowledge` | `synapse.knowledge` | 8 files in synapse/knowledge |
+| logger | `synapse.knowledge` | `synapse.knowledge` | 12 files in synapse/knowledge |
 | logger | `synapse.knowledge.ground` | `synapse.knowledge.ground` | synapse/knowledge/ground/client.py, synapse/knowledge/ground/config.py, synapse/knowledge/ground/ingest_client.py, synapse/knowledge/ground/pastview.py, synapse/knowledge/ground/provider.py, synapse/knowledge/ground/router.py |
-| logger | `synapse.knowledge.sync` | `synapse.knowledge.sync` | synapse/knowledge/sync/desired.py, synapse/knowledge/sync/dryrun.py, synapse/knowledge/sync/engine.py, synapse/knowledge/sync/plan.py, synapse/knowledge/sync/send.py |
+| logger | `synapse.knowledge.sync` | `synapse.knowledge.sync` | 8 files in synapse/knowledge/sync |
 | logger | `synapse.loop` | `synapse.loop` | synapse/studio/improve.py |
 | logger | `synapse.memory` | `synapse.memory` | synapse/memory/__main__.py, synapse/memory/app.py |
 | logger | `synapse.observer` | `synapse.observer` | synapse/control/__main__.py |

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from synapse import sqlsafe
+
 PENDING, VERIFIED, COMPLETE, FAILED, MANUAL = "pending", "verified", "complete", "failed", "manual"   # MANUAL: no purge can be sent there, a person removes the document
 ADDED, KNOWN, DOC_PURGED = "added", "known", "doc_purged"   # what add() did: wrote the rows, saw this request id before, or found the document already purged by another request
 HOST = "(host)"   # the row of the host's own copies (the file and the answers): PENDING until both are done, and the proof that a document is purged when no provider can be sent a purge
@@ -29,6 +31,7 @@ FIELDS = ("purge_request_id", "provider", "doc_id", "reason", "approved_by", "au
 SELECT = f"SELECT {', '.join(FIELDS)} FROM purges"   # nosec B608 - fixed column names
 
 
+ROWS = SELECT + " WHERE (? IS NULL OR doc_id=?) AND (? IS NULL OR provider=?) AND (? IS NULL OR purge_request_id=?) ORDER BY requested_at, provider"   # nosec B608 - a constant, every value bound
 EVENTS = "SELECT seq, ts, doc_id, provider, purge_request_id, result, code FROM purge_events ORDER BY seq"
 EVENTS_OF = "SELECT seq, ts, doc_id, provider, purge_request_id, result, code FROM purge_events WHERE doc_id=? ORDER BY seq"
 
@@ -103,10 +106,8 @@ class PurgeLedger:
         return self._txn(work)
 
     def rows(self, *, doc_id: str | None = None, provider: str | None = None, request_id: str | None = None) -> list[Row]:
-        where = [(c, v) for c, v in (("doc_id", doc_id), ("provider", provider), ("purge_request_id", request_id)) if v is not None]
-        sql = SELECT + (" WHERE " + " AND ".join(f"{c}=?" for c, _ in where) if where else "") + " ORDER BY requested_at, provider"   # nosec B608 - fixed column names, every value bound with ?
         with self._lock:
-            found = self._db.execute(sql, tuple(v for _, v in where)).fetchall()
+            found = self._db.execute(ROWS, (doc_id, doc_id, provider, provider, request_id, request_id)).fetchall()
         return [Row(*r[:16], json.loads(r[16]), r[17]) for r in found]
 
     def purged(self, doc_id: str) -> bool:
@@ -137,7 +138,7 @@ class PurgeLedger:
             if receipt is not None:
                 args |= {"purge_id": receipt.purge_id, "purged_at": receipt.purged_at, "index_version": receipt.index_version, "stores": json.dumps(dict(receipt.stores)),
                          "backups_expire_on": receipt.backups_expire_on or ""}
-            sql = f"UPDATE purges SET {', '.join(f'{k}=?' for k in args)} WHERE purge_request_id=? AND provider=? AND state=? AND attempts=?"   # nosec B608 - fixed column names, values bound
+            sql = f"UPDATE purges SET {', '.join(f'{sqlsafe.ident(k, FIELDS)}=?' for k in args)} WHERE purge_request_id=? AND provider=? AND state=? AND attempts=?"   # nosec B608 - fixed column names, values bound
             if db.execute(sql, (*args.values(), row.purge_request_id, row.provider, row.state, row.attempts)).rowcount == 0:
                 return False
             key = (row.doc_id, row.provider, row.purge_request_id)

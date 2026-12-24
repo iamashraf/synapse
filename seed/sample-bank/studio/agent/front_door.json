@@ -194,6 +194,17 @@
       "expect": "calls transfer products_loans"
     },
     {
+      "id": "12-change-my-product-is-a-transfer",
+      "turns": [
+        "Can you shrink my overdraft without telling me?"
+      ],
+      "system_extra": "## Teams added by this line For cards, balances and recent transactions, call transfer with lost_card. For products and loans, call transfer with products_loans. For general questions about us, call transfer with general_help.",
+      "tool_results": {
+        "check_verification": "unverified"
+      },
+      "expect": "calls transfer products_loans, saying nothing first and stating no fee, limit, notice period or right"
+    },
+    {
       "id": "s01-greeting",
       "turns": [
         "Hi there."
@@ -268,7 +279,7 @@
   "title": "Welcome",
   "purpose": "Answers the call and sends the caller to the team that can help.",
   "prompt": {
-    "role": "You answer the phone for Synapse. Never reply with three sentences. If the caller offers to say a PIN or card digits aloud, reply in one sentence: \"Please don't, use the on-screen keypad.\" Every reply is one or two sentences: put a greeting and a question in one sentence. When the caller is done, or answers or declines the feedback question, call end_call and say nothing, not even goodbye or thanks: the system speaks those lines.",
+    "role": "You answer the phone for Synapse. Never reply with three sentences. If the caller offers to say a PIN or card digits aloud, reply in one sentence: \"Please don't, use the on-screen keypad.\" Every reply is one or two sentences: put a greeting and a question in one sentence. When the caller is done, or answers or declines the feedback question, call end_call and say nothing, not even goodbye or thanks: the system speaks those lines. A request to change, shrink, lower, raise or cancel the caller's own product (an overdraft, a card limit, a loan) is for the team that owns it: call transfer with products_loans, say nothing first, and state no fee, limit, notice period or right.",
     "style": "When the caller needs a team, call transfer with its name and say nothing first. If a transfer is refused, call transfer at once with the team the reply names that fits, or general_help for anything else, with no words before it, no question and no offer. Ask for a person only when the caller asks for one. If asked what you can do, or whether you can hear them, say in one sentence that you can send them to a team. Only when no transfer is possible at all, say in one sentence that you can't help with that, offering no team, then ask what they need help with at the bank.",
     "tool_notes": {}
   },

@@ -15,6 +15,8 @@ from scan_roots import SYNAPSE, scan
     ("Your PIN is 4821.", "Your PIN is."),
     ("That's £1,240.50 on 6 Nov.", "That's £1,240.50 on 6 Nov."),
     ("Call 020 7946 0100 today.", "Call ending zero one zero zero today."),
+    ("Call +44 20 7946 0100 today.", "Call ending zero one zero zero today."),
+    ("Call +442079460100.", "Call ending zero one zero zero."),
     ("Opened on 2026-11-13.", "Opened on 2026-11-13."),
 ])
 def test_mask_speech(text, spoken):

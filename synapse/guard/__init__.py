@@ -120,6 +120,7 @@ def mask_output(text: str) -> str:
 _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b"
                             r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
                             r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
+_SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud
 _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
 _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
 
@@ -131,7 +132,7 @@ def mask_speech(text: str) -> str:
     text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
     text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
     text = patterns.PIN.sub(lambda m: m.group(1), text)
-    text = patterns.NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
+    text = _SPOKEN_NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
     text = patterns.INTERNAL_ID.sub("", text)
     return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))

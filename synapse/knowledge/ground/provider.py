@@ -52,6 +52,7 @@ class RemoteProvider:
         self.breaker = Breaker(clock, threshold=breaker_threshold, cooldown_s=breaker_cooldown_s)
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
         self.evidence_chars = evidence_chars   # the evidence budget, sent only to a provider that sizes its evidence
+        self.shed_reason = "overloaded"   # the code that parked it ("busy" for a 429), so the skip inside Retry-After reads the same in logs
         self.shed_until = 0.0   # a 503 overloaded's Retry-After: this provider is skipped until then, and the breaker never hears of it
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
@@ -140,7 +141,7 @@ class RemoteProvider:
         if self.breaker.blocked():
             raise Unavailable("breaker_open")
         if self.clock() < self.shed_until:
-            raise Unavailable("overloaded")
+            raise Unavailable(self.shed_reason)
         start = self.clock()
         await self._ensure_caps(deadline_s)
         prefix = self._prefix()
@@ -191,6 +192,7 @@ class RemoteProvider:
                                            include_superseded=past and keeps, **budget)
         except Unavailable as e:
             if e.reason in ("overloaded", "busy"):   # deferred, not failed (S11; a 429 busy is the same for a provider at its max_concurrency): skip for Retry-After, no failure, no trip
+                self.shed_reason = e.reason
                 self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
                 self.breaker.neutral()
                 raise

@@ -124,7 +124,7 @@ def test_a_busy_429_skips_the_provider_until_retry_after_and_never_trips_or_coun
     p = provider(fake, lambda: now[0])
     fake.reply = busy()
     for i in range(5):
-        with pytest.raises(Unavailable, match="busy" if i == 0 else "overloaded"):   # inside Retry-After it is skipped as a shed is
+        with pytest.raises(Unavailable, match="busy"):   # inside Retry-After the skip keeps the busy reason (logs key on it)
             run(p.search(ASK, 1.0))
         assert p.breaker.failures == 0 and p.breaker.state() == "closed"
         now[0] += 0.1

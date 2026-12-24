@@ -430,6 +430,8 @@ services:
       TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
       SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
       SPEECH_EARLY_STT: ${SPEECH_EARLY_STT:-}  # 1: the utterance goes to Whisper after 0.2 s of silence, not at the VAD's end of speech
+      HANDOFF_PRESEARCH: ${HANDOFF_PRESEARCH:-0}  # 1: a transfer to a knowledge agent starts its search at the transfer call, so the ground time overlaps the hand-off
+      WARM_AT_HANDOFF: ${WARM_AT_HANDOFF:-0}  # 1: a hand-off sends one 1-token request that writes the new agent's prompt cache
       SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
       SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}
       SPEECH_ENDPOINT_MAX: ${SPEECH_ENDPOINT_MAX:-2.5}
@@ -440,6 +442,8 @@ services:
       SPEECH_FILLER_VARIANTS: ${SPEECH_FILLER_VARIANTS:-1}  # 1: the first waiting line rotates, so none is heard twice in a row
       SPEECH_VOICE: ${SPEECH_VOICE:-}  # empty: each call's voice (female or male) comes from its id; af_heart or am_liam forces one
       SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
+      SPEECH_KNOWLEDGE_ACK: ${SPEECH_KNOWLEDGE_ACK:-0}   # 1: a knowledge search gets one short ack; 0 (default) keeps the rotating filler
+      SPEECH_ACK_DELAY: ${SPEECH_ACK_DELAY:-0.8}   # idle time before that ack
       SPEECH_AWAY_TIMEOUT: ${SPEECH_AWAY_TIMEOUT:-15}  # seconds of silence before "Are you still there?"; the next as long again ends the call
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}

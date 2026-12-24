@@ -200,8 +200,9 @@ def test_verify_first_names_the_level_from_the_pin():
     assert '"voice"' in lines.verify_first("other_helper")
 
 
-def test_a_guardrail_agent_reports_what_its_output_checks_did():
+def test_a_guardrail_agent_reports_what_its_output_checks_did(monkeypatch):
     import dataclasses
+    monkeypatch.setattr(da.DefinedAgent, "session", property(lambda s: SimpleNamespace(userdata=SimpleNamespace())))  # the speech mask reads the call's policy
     from synapse.guard.floor import FLOOR
     da.register({AGENT: pin()})
     agent = resolve(AGENT)()

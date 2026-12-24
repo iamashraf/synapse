@@ -18,7 +18,7 @@ from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import CAP_MESSAGE
 from test_studio_assistant_worker import env  # noqa: F401 (fixture)
 
-RECORDED = {"static_weighted": 154_117, "append_only": 122_134, "turns": 103_653, "turns_recording_gaps": 68_981}
+RECORDED = {"static_weighted": 157_505, "append_only": 125_074, "turns": 106_145, "turns_recording_gaps": 70_973}
 # Absolute totals under the weighted rule: static caching; the history caching with the catalogue split, the append-only history and
 # the state note; "turns" cleared at each turn start (the within-turn recording) and "turns" with the cache kept between turns by
 # RECORDING_GAPS. Regression pins, never gates.
@@ -126,8 +126,8 @@ def test_catalogue_split_keeps_the_fixed_half_byte_identical_and_the_dynamic_hal
     run = canned_chat(env, "history")
     assert len({json.dumps(r["system"][-1]["text"]) for r in run.requests}) == 1  # byte-identical across the whole chat
     assert all(len(repr(first_catalogue_result(run, t))) <= 6 * 1024 for t in range(1, 7))  # dynamic half budget
-    # The saving over static caching is the split and the history caching together (recorded 29,757); the asserts above pin the split
-    # itself. This floor sits ~4.7k under the recording.
+    # The saving over static caching is the split and the history caching together (recorded 32,431); the asserts above pin the split
+    # itself. This floor sits ~7.4k under the recording.
     assert RECORDED["static_weighted"] - run.total >= 25_000
 
 

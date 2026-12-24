@@ -22,7 +22,7 @@ from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.agent_registry import frozen_complete
 from synapse.studio.approval import ApprovalRow, Channel
 from synapse.studio.audit import StudioAudit
-from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
+from synapse.studio.blocks.common import BlockIssue, canonical_json, dump, version_sha
 from synapse.studio.blocks.agent import AgentDef, team_menus
 from synapse.studio.blocks.tool import impl_of, spec_of
 from synapse.studio.bundle import _MODELS
@@ -43,6 +43,15 @@ DRAFT_ONLY = frozenset({"scenario_system_extra", "title_menu_charset", "title_me
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash",
            "not_in_test": "not in test", "shared_impact_unseen": "impact not seen", "draft_unsaved": "draft has unsaved changes"}
+
+
+def _stored(kind: str, body: dict) -> dict:
+    """The body a version keeps. A sensitivity policy is kept as its model dumps it, which is what a pinned call hashes: a default the
+    console sent explicitly (speak_issued: false) is not part of the body. An invalid body is left as it is; the check refuses it."""
+    try:
+        return dump(_MODELS["sensitivity"].model_validate(body)) if kind == "sensitivity" else body
+    except ValueError:
+        return body
 
 
 PROPOSER = "improvement-loop"
@@ -311,7 +320,7 @@ class Studio:
 
     def waiting_version(self, kind: str, name: str, body: dict) -> str | None:
         """The candidate already made from exactly this body, if one waits."""
-        sha, after = version_sha(body), None
+        sha, after = version_sha(_stored(kind, body)), None
         while True:
             page = self.store.list_versions(kind, name, after=after, limit=MAX_PAGE)
             if hit := next((v.version for v in page.items if v.state == "candidate" and v.sha256 == sha), None):
@@ -333,7 +342,7 @@ class Studio:
         if issues:
             return Refused("invalid", issues=tuple(issues))
         parent = self.store.active_version(d.kind, d.name)
-        v = self.store.add_version(d.kind, d.name, d.body, parent=parent.version if parent else None, locks=locks,
+        v = self.store.add_version(d.kind, d.name, _stored(d.kind, d.body), parent=parent.version if parent else None, locks=locks,
                                    compiled_sha256=None, actor=subject.user, editors=d.editors)
         self.store.add_transition(d.kind, d.name, v.version, None, "candidate", op, subject.user, reason)
         return v

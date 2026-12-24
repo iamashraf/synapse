@@ -21,6 +21,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
     StringConstraints,
     field_validator,
     model_validator,
@@ -96,6 +97,7 @@ class SearchBody(BaseModel):
     as_of: date | None = None   # a past-period question about one UTC date (contract v0.4 E9); no caller sends it yet
     include_superseded: StrictBool = False   # a past-period question without a date (E11)
     past: PastBody | None = None   # a past-period question the worker read from the caller's words, with its period (E21)
+    budget_ms: StrictInt | None = Field(None, ge=1, le=60_000)   # what the worker will still wait for this search: a follow-up's second search gets what the first left
 
     @field_validator("as_of", mode="before")
     @classmethod
@@ -258,7 +260,8 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
                                 body.as_of, body.include_superseded or body.past is not None, window)   # a question about the past asks for history, never for a date (v0.4 D9)
         route = ground.route_name(ask)
         try:
-            served = await ground.search(ask, ground_router.SEARCH_BUDGET_S - (time.perf_counter() - started))
+            budget = ground_router.SEARCH_BUDGET_S if body.budget_ms is None else min(ground_router.SEARCH_BUDGET_S, body.budget_ms / 1000 - ground_router.REPLY_S)
+            served = await ground.search(ask, budget - (time.perf_counter() - started))
         except Exception as e:
             if isinstance(e, Unavailable) and e.reason == "query_too_long":   # the provider's limit: a refusal of the question, not an outage
                 done(body.call_id, "query_too_long", started, by="none", failed=e.reason, route=route)
@@ -270,7 +273,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
                 return JSONResponse({"detail": NO_EDITION_DETAIL, "note": e.note}, status_code=404)
             if ask.as_of or ask.include_superseded:   # the past could not be read: said so, never "there is no such edition"
                 return JSONResponse({"detail": "past edition could not be retrieved"}, status_code=503)
-            return JSONResponse({"detail": "search unavailable"}, status_code=503)
+            return JSONResponse({"detail": "search unavailable", "reason": e.reason} if isinstance(e, Unavailable) else {"detail": "search unavailable"}, status_code=503)   # the fixed code lets the worker word a transient cause apart
         return await run_in_threadpool(answer_body, body, started, scope, cfg, served, route)   # trimming tokenizes the evidence
 
     def answer_body(body: SearchBody, started: float, scope: str, cfg: RetrievalSettings, served: ground_router.Served, route: str):

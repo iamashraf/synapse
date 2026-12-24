@@ -1,21 +1,23 @@
 """The sensitivity policy: the caller-data word lists and identifier classes the guard reads. One policy per deployment (the
 name is fixed), versioned and gated like any block. It can add to the code baseline (guard/sensitivity_baseline.py) and
 can never remove from it: a class named like a baseline class is refused, and a number below the baseline's floor does not parse."""
+import logging
 import re
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 
 from synapse.flow.model import Name
 from synapse.guard import names_cue
 from synapse.guard import sensitivity_baseline as baseline
 from synapse.guard.patterns import INTERNAL_ID
 from synapse.guard.slots import Slot, decide
-from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, Vocab, default_policy, compile_vocab as _compile
+from synapse.guard.vocab import FLOOR_MIN_DIGITS, FLOOR_WINDOW, LITERAL, NEVER_SPEAK, Vocab, one_word, default_policy, compile_vocab as _compile
 from synapse.studio.blocks.common import BlockIssue, Strict, Text
 
 Kind = Literal["secret", "personal", "identifier", "public"]
+log = logging.getLogger(__name__)
 _PREFIX = re.compile(r"[A-Z]{2,6}-")  # two letters and a separator at least: a bare digit run or "C" + digits is a baseline value
 _GENERIC = frozenset({"number", "no", "num", "id", "ref", "reference", "code", "identifier"})
 _NAME_WORDS = re.compile(r"(?i)(?<![a-z])(?:" + "|".join(baseline.NAME_WORDS) + r")(?![a-z])")
@@ -46,6 +48,14 @@ class ClassDef(Strict):
     model_view: Literal["mask", "pass_when_expected", "pass"]
     stored: Literal["mask", "label"]
     examples: Examples | None = None
+    speak_issued: bool = False  # an id the system gave the model on a call may be spoken under one of the labels (never one the caller said); speech only
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.speak_issued:  # absent when off: the hash of every policy published before this field stays the same
+            out.pop("speak_issued", None)
+        return out
 
 
 class SensitivityDef(Strict):
@@ -62,7 +72,9 @@ class SensitivityDef(Strict):
 
 _MSG = {
     "baseline_loosened": "a class has the id of a baseline class, which no policy can redefine",
-    "secret_passes": "a secret or personal class must be masked",
+    "secret_passes": "class {id}: model_view of a secret or personal class must be mask",
+    "model_view_inert": "class {id}: model_view pass opens nothing; use pass_when_expected with a shape and a label, or mask",
+    "stored_unread": "class {id}: stored is not read; the engine stores the label of a pass_when_expected class and nothing else, so set label there and mask otherwise",
     "kind_downgraded": "a class cannot move from secret or personal to identifier or public",
     "identifier_names_secret": "an identifier's id, title or label names a secret",
     "identifier_card_shape": "an identifier shape must be 3 to 11 digits",
@@ -80,6 +92,8 @@ _MSG = {
     "param_names_secret": "a param named like a secret cannot declare an identifier class",
     "param_shape_mismatch": "the param needs a pattern and a length that fit the class shape",
     "duplicate_entry": "a list or the classes repeat an entry",
+    "speak_issued_inert": "class {id}: speak_issued needs an identifier class that is pass_when_expected",
+    "speak_issued_label": "class {id}: a label of one word, or one that names an account, card, sort code, PIN, code, security, expiry, document or birth date, can never be spoken",
 }
 _LISTS = ("cues", "card_cues", "date_context", "id_words")
 
@@ -181,9 +195,11 @@ def _example_issues(c: ClassDef, vocab: Vocab, version: str) -> bool:
                 and all(run(t) for t in ex.passes) and not any(run(t) for t in ex.masks))
 
 
-def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
+def validate_sensitivity(s: SensitivityDef, active=None, *, load: bool = False) -> list[BlockIssue]:
     """`active` is the active set the gate reads: the active policy (a class cannot be downgraded) and the active tools (a class
-    one of them declares cannot go or change). None: the checks that need no other block (the bundle reader)."""
+    one of them declares cannot go or change). None: the checks that need no other block (the bundle reader).
+    `load`: a policy that is already live. A class the two newer rules (model_view_inert, stored_unread) refuse is logged and kept,
+    so a policy published before them keeps its extra cues; every other rule still refuses it."""
     found: list[tuple[str, str]] = []
     vocab = compile_vocab(s)
     for f in _LISTS:
@@ -198,13 +214,26 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
         found.append(("duplicate_entry", "classes"))
     previous = {c.id: c for c in active.sensitivity[1].classes} if active is not None and active.sensitivity else {}
     for i, c in enumerate(s.classes):
-        at, bad = f"classes[{i}]", []
+        at, bad, newer = f"classes[{i}]", [], []
         if c.id in baseline.CLASSES:
             found.append(("baseline_loosened", at))
             continue
         bad += [("literal_invalid", f"{at}.labels[{j}]") for j, w in enumerate(c.labels) if not LITERAL.fullmatch(w)]
         if c.kind in ("secret", "personal") and c.model_view != "mask":
-            bad.append(("secret_passes", at))
+            bad.append(("secret_passes", f"{at}.model_view"))
+        elif c.model_view == "pass":
+            newer.append(("model_view_inert", f"{at}.model_view"))
+        if c.stored != ("label" if c.model_view == "pass_when_expected" else "mask"):
+            newer.append(("stored_unread", f"{at}.stored"))
+        if load:
+            for code, path in newer:
+                log.warning("sensitivity policy %s class %s: %s at %s; kept because it is live, fix it in the next version", s.name, c.id, code, path)
+        else:
+            bad += newer
+        if c.speak_issued and (c.kind != "identifier" or c.model_view != "pass_when_expected"):
+            bad.append(("speak_issued_inert", f"{at}.speak_issued"))
+        if c.speak_issued and (any(NEVER_SPEAK.search(w) for w in (c.id, c.title, *c.labels)) or any(one_word(w) for w in c.labels)):
+            bad.append(("speak_issued_label", f"{at}.speak_issued"))
         if c.model_view != "mask" and (c.shape is None or not c.labels):
             bad.append(("pass_without_detector", at))
         if any(w in _GENERIC for w in c.labels):
@@ -227,4 +256,5 @@ def validate_sensitivity(s: SensitivityDef, active=None) -> list[BlockIssue]:
             new, old = mine.get(cid), was.get(cid)
             if new is None or (old is not None and (new.kind, new.shape) != (old.kind, old.shape)):
                 found.append(("class_in_use", f"classes.{cid}"))
-    return [BlockIssue(code, path, _MSG[code]) for code, path in found]
+    ids = {f"classes[{i}]": c.id for i, c in enumerate(s.classes)}
+    return [BlockIssue(code, path, _MSG[code].format(id=ids.get(path.split(".")[0], ""))) for code, path in found]

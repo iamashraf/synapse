@@ -276,7 +276,7 @@ _TAG = re.compile(r"(?:agent|engine|models|speech):[a-z][a-z0-9_]{0,39}")  # eac
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.flow.node_ms",
-                      "synapse.flow.lg_step", "synapse.guard.slot.digits"})
+                      "synapse.flow.lg_step", "synapse.guard.slot.digits", "synapse.knowledge.searches"})
 _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")
 
 
@@ -522,10 +522,24 @@ def _mask_value(v, call_id: str = ""):
     return v
 
 
+# A knowledge answer's own timings and counts (workers.knowledge_record._record, knowledge.app) and livekit's first-frame delay: a
+# number under one of these keys is a measure, never caller text, so it is not read as a card number. Any other numeric key stays masked.
+_MEASURE_KEYS = frozenset({"lk.first_frame_delay"} | {f"synapse.knowledge.{k}" for k in (
+    "stage_search_sent_ms", "stage_ground_returned_ms", "stage_model_request_ms", "stage_first_token_ms", "stage_first_release_ms", "stage_end_ms",
+    "first_text_ms", "total_ms", "provider_ms", "end_of_turn_wait_ms", "ack_at_ms", "tokens_input", "tokens_cache_read", "tokens_cache_creation", "tokens_output",
+    "dropped", "dropped_figure", "model_calls", "top_k")})
+
+
+def _is_measure(key: str, v) -> bool:
+    return isinstance(v, bool | int | float) and (isinstance(v, bool) or math.isfinite(v)) and key in _MEASURE_KEYS
+
+
 def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     out = {}
     for k, v in (attrs or {}).items():
-        if k in SPAN_KEYS:
+        if _is_measure(k, v):
+            out[k] = v
+        elif k in SPAN_KEYS:
             out[k] = v if _span_value_ok(k, v) else WITHHELD
         elif k.startswith("synapse.turn."):
             out[k] = v if _turn_value_ok(k, v) else WITHHELD
@@ -747,9 +761,13 @@ def flush(provider: TracerProvider, timeout: float = 2.0) -> bool:
 
 
 def inject_headers(headers: dict[str, str]) -> dict[str, str]:
-    # an unsampled span (a call request's scratch span) is never exported: the receiver's link to it would dangle
+    # an unsampled span (a call request's scratch span) is never exported: the receiver's link to it would dangle. A request that
+    # call-state vouched for names its call's root instead, which exists. A request with neither sends no traceparent.
     if trace.get_current_span().get_span_context().trace_flags.sampled:
         inject(headers)
+    elif (req := _REQUEST_CALL.get()) is not None and CALL_ROOT in req[0] \
+            and (call := req[1] or req[0].get(JOINED_CALL)) and req[0].get(CALL_AUTHED) == call:
+        inject(headers, req[0][CALL_ROOT][0])
     return headers
 
 

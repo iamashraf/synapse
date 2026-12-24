@@ -144,6 +144,13 @@ def test_bad_bodies_rejected(client, body):
     assert client.post("/search", json=body, headers=auth("v")).status_code == 422
 
 
+@pytest.mark.parametrize("budget", ['"5000"', "true", "false", "5000.0", "5000.5", "NaN", "0", "-5", "60001"])
+def test_a_budget_that_is_not_a_whole_number_of_ms_in_range_is_a_422(client, budget):
+    raw = b'{"call_id": "v", "query": "fees", "tier": "verified", "budget_ms": ' + budget.encode() + b"}"
+    r = client.post("/search", content=raw, headers={**auth("v"), "content-type": "application/json"})
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
+
+
 @pytest.mark.parametrize("body", [{"call_id": "v", "query": "SENSITIVE caller words " * 100, "tier": "verified"},
                                   {"call_id": "SENSITIVE/../x", "query": "fees", "tier": "verified"},
                                   {"call_id": "v", "query": "fees", "tier": "verified", "SENSITIVE": "x"}])
@@ -418,3 +425,31 @@ def test_a_question_at_the_ceiling_in_wide_characters_passes_the_body_cap_and_a_
         assert post_q(wide * (OUTER_QUERY_CHARS + 1)).status_code == 422   # over the ceiling: the generic refusal
     finally:
         f.close()
+
+
+def test_a_worker_budget_below_the_service_budget_is_what_the_provider_is_given_less_the_reply_hop(tmp_path):
+    from synapse.knowledge.ground.router import REPLY_S, SEARCH_BUDGET_S, Served
+
+    seen = []
+
+    class Router:
+        async def search(self, ask, remaining_s):
+            seen.append(remaining_s)
+            return Served(gate.SearchResult("not_in_context", 0.0, []), "stub")
+
+        mode = "routed"
+
+        def route_name(self, ask):
+            return "-"
+
+        def caps_loaded(self):
+            return {}
+
+        async def aclose(self):
+            pass
+
+    c = TestClient(create_app(Router(), count_words, callstate=FakeCallState(), settings={}))
+    for ms in (2000, 60_000):
+        r = c.post("/search", json={"call_id": "u", "query": "fees", "tier": "unverified", "budget_ms": ms}, headers=auth("u"))
+        assert r.status_code == 200
+    assert 1.8 - 0.1 < seen[0] <= 2.0 - REPLY_S and SEARCH_BUDGET_S - 0.1 < seen[1] <= SEARCH_BUDGET_S   # never above the service's own budget

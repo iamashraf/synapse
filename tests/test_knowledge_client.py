@@ -151,3 +151,15 @@ def test_search_carries_a_tag_set_as_tags():
     client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
     asyncio.run(client.search("fees", tags=("cards", "savings")))
     assert seen[0]["tags"] == ["cards", "savings"] and "tag" not in seen[0]
+
+
+def test_a_search_budget_goes_in_the_body_ms_and_a_search_with_none_sends_no_field():
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
+    asyncio.run(client.search("fees", budget_s=0.7))
+    asyncio.run(client.search("fees"))
+    assert sent[0]["budget_ms"] == 700 and "budget_ms" not in sent[1]

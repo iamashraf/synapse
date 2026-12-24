@@ -172,7 +172,7 @@ def test_a_checked_tightening_is_not_validated_again_next_turn(monkeypatch):
     tight["cues"].append("order passcode")
     view, calls = live(tight), []
     real = pinned.validate_sensitivity
-    monkeypatch.setattr(pinned, "validate_sensitivity", lambda d: calls.append(1) or real(d))
+    monkeypatch.setattr(pinned, "validate_sensitivity", lambda d, **kw: calls.append(1) or real(d, **kw))
     first = pinned.live_view(p, view)
     assert pinned.live_view(p, view) == first and len(calls) == 1
 

@@ -183,6 +183,7 @@ def test_the_knowledge_agents_own_filler_follows_the_speech_settings(monkeypatch
     stub = SimpleNamespace(session=SimpleNamespace(say=said.append, userdata=SimpleNamespace(filler_fired=0, lines=lines)), _fillers=0)
     stub._filler = lambda step=0: knowledge.Grounding._filler(stub, step)
     stub._say_filler = lambda: knowledge.Grounding._say_filler(stub)
+    stub._wait_s = lambda: knowledge.Grounding._wait_s(stub)
 
     async def go(delay):
         monkeypatch.setenv("SPEECH_FILLER_DELAY", delay)

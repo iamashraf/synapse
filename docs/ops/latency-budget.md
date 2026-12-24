@@ -32,6 +32,8 @@ Read from the worker modules by `latency_budget.current()`.
 | `llm_max_retry` | `1` | one retry, sent 0.1 s after the failure by the library |
 | `first_token_deadline` | `4.5` | the caller hears a fixed line when the model is this late; it adds no wait |
 | `handoff_first_token_deadline` | `6.0` | a new agent's first request writes the prompt cache |
+| `warm_at_handoff` | `False` | one 1-token request at a hand-off writes the new agent's prompt cache (about 2k tokens); off until a live A/B |
+| `warm_timeout` | `5.0` | a cap on that background request; no reply waits for it |
 | `speech_conn_timeout` | `3.0` | a cap on one speech request; Whisper answers in 0.7 s at the 90th percentile |
 | `speech_max_retry` | `1` | one retry, sent 0.1 s after the failure by the library |
 | `min_clause_chars` | `20` | a shorter head leaves an audible gap before the rest of its sentence |
@@ -41,12 +43,15 @@ Read from the worker modules by `latency_budget.current()`.
 | `tts_speed` | `1.0` | fixed lines are cached at this speed only |
 | `aec_warmup` | `0.5` | the library default is 3.0; barge-in works sooner after the agent starts speaking |
 | `filler_delay` | `0.6` | idle time before a tool's waiting line; a healthy bank call answers sooner |
+| `knowledge_ack` | `False` | off: the rotating filler; SPEECH_KNOWLEDGE_ACK=1 gives a knowledge search one short ack in place of it |
+| `ack_delay` | `0.8` | idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=1 sets the ack |
 | `filler_interval` | `3.4` | the second waiting line, after the first has played |
-| `filler_worth_s` | `1.5` | a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long |
+| `filler_worth_s` | `1.5` | a knowledge answer gets a waiting line only after a reply this slow, and only if none has played yet |
 | `knowledge_placement` | `prefetch` | the search starts on the final transcript and the hook waits for it: the model's first request has the passages |
 | `knowledge_timeout` | `6.5` | a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does |
 | `knowledge_retry_after` | `0.2` | one retry, on a connect error only |
 | `prefetch_budget` | `7.0` | a cap on both searches together; past it the caller hears the fixed line |
+| `handoff_presearch` | `False` | off until the live A/B; on starts the target's search at the transfer, so its ground time overlaps the hand-off |
 | `playout_wait` | `30.0` | a cap on the old agent's own speech before the hand-off is asked |
 | `status_wait` | `3.0` | a cap on a card lookup |
 | `check_wait` | `3.0` | a cap on a voice or date check; past it the step fails closed |
@@ -70,13 +75,17 @@ The default after `:-` in `deploy/compose.yaml`. `not set` means compose must no
 | `SPEECH_ENDPOINT_MAX` | `2.5` | as endpoint_max |
 | `SPEECH_DIGIT_PACE` | `0` | as digit_pace |
 | `SPEECH_FILLER_DELAY` | `0.6` | as filler_delay |
+| `SPEECH_KNOWLEDGE_ACK` | `0` | as knowledge_ack |
+| `SPEECH_ACK_DELAY` | `0.8` | as ack_delay |
 | `SPEECH_STREAM_TTS` | empty | off: Kokoro returns one batch per sentence, so streaming gains nothing |
 | `SPEECH_MIN_SENTENCE_LEN` | empty | the library's sentence splitter default |
 | `SPEECH_FIRST_CHUNK_CHARS` | `40` | TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off |
 | `KNOWLEDGE_TIMEOUT_S` | `6.5` | the same as the code default, knowledge_timeout |
+| `HANDOFF_PRESEARCH` | `0` | as handoff_presearch |
 | `KNOWLEDGE_PLACEMENT` | not set | not set: the code default (prefetch) applies |
 | `LLM_ATTEMPT_TIMEOUT` | not set | not set: the code default applies |
 | `FIRST_TOKEN_DEADLINE` | not set | not set: the code default applies |
+| `WARM_AT_HANDOFF` | `0` | as warm_at_handoff |
 
 ## Compose CPU limits
 
@@ -102,3 +111,14 @@ Values of livekit-agents the worker uses without setting them. A library upgrade
 | `min_consecutive_speech_delay` | `0.0` | no gap is added between two agent lines |
 | `first_retry_interval` | `0.1` | the one retry of a failed request goes out at once |
 | `vad_min_silence_default` | `0.55` | the worker sets 0.40 |
+
+## Behaviour changes on deploy
+
+- `SPEECH_KNOWLEDGE_ACK` is off by default: a knowledge search keeps the rotating filler. Set it to 1 only for the live retest: one short ack ("Let me check.") at `SPEECH_ACK_DELAY` then replaces the filler. Compare first-answer audio before and after from the `first_audio_s` and `filler_silence` stage fields.
+- With the ack off, three things differ from the previous release, each a fix: the rotating filler counts its delay from the start of an early search (one begun before the turn hook), not from the hook, so it is no longer later than `SPEECH_FILLER_DELAY` after the search began; a question that gets the advice disclosure gets no filler line behind it, as the disclosure is already speech; and the reply-wait line is skipped once a filler has played, which is more often the case now that the filler can fire at once for an early search.
+- A follow-up's second search is sent only when at least `MIN_SEARCH_S` (1.5 s) of the prefetch budget is left. Under that a provider has no useful time, so the none already held is used.
+
+## Deploy note
+
+The knowledge service's `/search` body refuses unknown fields. A new worker sends `budget_ms` and `past`, so an old knowledge service answers every search with 422. Restart or redeploy `knowledge` before the agent, or together with it.
+- A decline line is now worded by cause: "That is taking longer than I expected." for a deadline, timeout or busy decline, "I can't reach that information right now." otherwise. Chat uses the same two lines on purpose (they say nothing voice-specific), and `service_alerts` counts both as the knowledge-down signal.

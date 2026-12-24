@@ -117,10 +117,31 @@ def test_below_the_floor_the_follow_up_passages_are_used_and_both_replies_are_ob
 
 @pytest.mark.parametrize("follow", [HANG, NOT_IN_CONTEXT])
 def test_one_budget_covers_both_searches(tmp_path, monkeypatch, follow):
-    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.2)
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.6)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)   # under the budget: the second search is still sent
     fake = Gated(HANG, follow)
     _, result = _prefetch(tmp_path, fake)
     assert result == knowledge_search.UNAVAILABLE and fake.cancelled == [BOTH if follow == HANG else Q]
+
+
+def test_a_topic_none_stands_when_too_little_budget_is_left_for_the_plain_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.3)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)   # the topic none leaves under this: no plain search, and the none is kept
+    fake = Gated(SWIFT, NOT_IN_CONTEXT)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.NOT_IN_CONTEXT and fake.sent == [BOTH]
+
+
+def test_with_nothing_held_too_little_budget_for_the_plain_search_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_search, "PREFETCH_BUDGET", 0.3)
+    monkeypatch.setattr(knowledge_search, "MIN_SEARCH_S", 0.5)
+    fake = Gated(SWIFT, 503)
+    _, result = _prefetch(tmp_path, fake)
+    assert result == knowledge_search.UNAVAILABLE and fake.sent == [BOTH]
+
+
+def test_the_plain_search_needs_a_provider_useful_time(tmp_path):
+    assert knowledge_search.MIN_SEARCH_S == 1.5
 
 
 def test_a_cancelled_turn_cancels_the_search_in_flight(tmp_path):
@@ -170,9 +191,21 @@ def test_a_judged_none_on_a_line_that_names_its_subject_is_final(tmp_path):
 
 
 def test_a_what_about_line_sends_the_topic_search_beside_it(tmp_path):
-    words = "and what about for Everyday?"
+    words = "and what about for the cost?"   # names no product: it leans on the topic
     fake = Plain({f"{words} {TOPIC}": CARDS})
     assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [f"{words} {TOPIC}"]
+
+
+def test_a_what_about_line_naming_a_new_product_sends_the_plain_search_only(tmp_path):
+    words = "and what about for Everyday?"
+    fake = Plain({words: CARDS, f"{words} {TOPIC}": SWIFT})
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [words]
+
+
+def test_a_topic_passage_with_no_word_of_the_line_is_followed_by_the_plain_search_one_after_the_other(tmp_path):
+    words = "and what about overdrafts?"
+    fake = Plain({f"{words} {TOPIC}": SWIFT, words: CARDS})
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [f"{words} {TOPIC}", words] and fake.cancelled == []
 
 
 def test_no_topic_means_one_search_for_a_follow_up_too(tmp_path):

@@ -19,10 +19,13 @@ from synapse.knowledge.answers import (
     asks_for_human,
     is_ack,
     is_follow_up,
+    is_routing,
     is_unclear,
+    names_new_subject,
     search_query,
     search_result_text,
     select_current,
+    shares_content_word,
     worth_searching,
 )
 from synapse.knowledge.pastrange import PastRange, past_range, utc_today
@@ -33,6 +36,7 @@ from synapse.workers.common import audit_rows, call_vocab
 from synapse.workers.knowledge_client import (
     NOT_IN_CONTEXT,
     TIMEOUT,
+    TRANSIENT_REASONS,
     KnowledgeClient,
     KnowledgeUnavailable,
     NoPastEdition,
@@ -41,7 +45,9 @@ from synapse.workers.knowledge_client import (
 from synapse.workers.knowledge_spec import Speculation, Started
 
 log = logging.getLogger("synapse.workers.knowledge")  # one logger for the grounding of a reply, whichever part logs
+BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 PREFETCH_BUDGET = TIMEOUT + 0.5  # the whole prefetch, follow-up search included: two searches must not stack
+MIN_SEARCH_S = 1.5  # below the time a provider usefully needs (its hop back alone takes 0.2 s) a second search is wasted: it is not sent
 UNAVAILABLE = "unavailable"
 _SECRET_WORD = re.compile(r"\b(?:memorable|security|pin|digits?|password|secret|answer|born|birth|dob|verify|verification)\b", re.IGNORECASE)   # a year said anywhere beside these may be a secret one: withheld, on doubt
 _WEAK_WORD = frozenset({"card", "account", "number", "code", "sort"})   # common in plain fee questions: withhold only when this close to the year
@@ -59,7 +65,85 @@ def down_line(e: Exception) -> str:
     """The fixed line for a search that gave no answer: no edition reaches back to the period (a plain answer), the past could not be read, or the service is down."""
     if isinstance(e, NoPastEdition):
         return f"{lines.PAST_NONE} {e.note}".strip()
-    return lines.PAST_DOWN if isinstance(e, PastUnavailable) else lines.KNOWLEDGE_DOWN
+    if isinstance(e, PastUnavailable):
+        return lines.PAST_DOWN
+    transient = isinstance(e, TimeoutError) or getattr(e, "reason", "") in TRANSIENT_REASONS   # our own budget ran out, or the service said so
+    return lines.KNOWLEDGE_SLOW if transient else lines.KNOWLEDGE_DOWN
+
+
+def last_user(items: list) -> int | None:
+    return next((i for i in range(len(items) - 1, -1, -1) if items[i].type == "message" and items[i].role == "user"
+                 and not items[i].id.startswith(BLOCK_ID)), None)
+
+
+def earlier_question(items: list) -> str:
+    """The newest caller line of `items` that the documents could answer: a routing request ("connect me to...") is not one."""
+    return next((t for m in reversed(items) if m.type == "message" and m.role == "user" and not m.id.startswith(BLOCK_ID)
+                 and worth_searching(t := m.text_content or "") and not is_routing(t)), "")
+
+
+def masked_query(raw: str, deps: CallDeps) -> str:
+    return mask_search(raw, deps.call_id, call_vocab(deps))
+
+
+def past_of(raw: str, deps: CallDeps) -> PastRange | None:
+    """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret (a strict word anywhere, a weak one beside the year), the dates stay in the caller's words: only that it is a past question is sent."""
+    past = past_range(raw, utc_today())
+    return PastRange() if past and (_SECRET_WORD.search(raw) or _secret_near_year(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
+
+
+def joins_topic(masked: str, topic: str) -> bool:
+    """A follow-up that names no product other than the last topic's leans on that topic: a line naming a new one changes the subject."""
+    return bool(topic) and is_follow_up(masked) and not names_new_subject(masked, topic)
+
+
+async def ground(client: KnowledgeClient, raw: str, deps: CallDeps, tags: tuple[str, ...], topic: str, mark, sent) -> tuple[list[dict], float]:
+    """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
+    and the plain words only when that search is below the floor or fails, or finds nothing that shares a content word with the
+    line (answers.shares_content_word), one after the other: a provider takes one at a time. Together they take at most PREFETCH_BUDGET:
+    each gets what is left, and when under MIN_SEARCH_S is left the second search is not sent: the none already held is used, and with none held it is a TimeoutError (as when the budget ends mid-search).
+    Only a line that reads as a follow-up (answers.is_follow_up) and names no product new to the topic sends the topic search:
+    any other gets one search, its none final. `sent` is called before each /search request.
+    Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
+    touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
+    masked = masked_query(raw, deps)
+    past = past_of(raw, deps)   # from the caller's own words: the masked query has lost a year
+    queries = [search_query(masked)]
+    joined = joins_topic(masked, topic)
+    if joined:
+        # the whole query masked: the topic was masked for the record, not for search
+        queries.insert(0, search_query(masked_query(f"{raw} {topic}", deps)))
+    mark("search_sent")
+    bodies = []
+    loop = asyncio.get_running_loop()
+    end = loop.time() + PREFETCH_BUDGET
+    for i, query in enumerate(queries):
+        if (left := end - loop.time()) < MIN_SEARCH_S and i:   # the first search always goes
+            if bodies:   # a topic none: the plain search has no time, the none is the answer
+                break
+            raise TimeoutError("search budget spent")
+        sent()
+        try:
+            async with asyncio.timeout(left):
+                body = await client.search(query, tags=tags, past=past, budget_s=min(left, TIMEOUT))
+        except Exception as e:
+            if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
+                raise
+            log.warning("call %s: a knowledge search failed: %s", deps.call_id, type(e).__name__)   # the plain search is still asked
+            continue
+        if joined and i == 0 and body["status"] != NOT_IN_CONTEXT and not shares_content_word(masked, topic, body["passages"]):
+            continue   # the last topic's passage answers nothing the line says: not kept, so a failed plain search is not covered by it
+        bodies.append(body)
+        if body["status"] != NOT_IN_CONTEXT:
+            break
+    mark("ground_returned")
+    return bodies, time.time()
+
+
+async def end_presearch(deps: CallDeps) -> None:
+    """A hand-off's search still in flight ends before any other search starts: one at a time per provider."""
+    from synapse.workers import handoff_presearch  # it imports this module
+    await handoff_presearch.drop(deps)
 
 
 class Searching:
@@ -82,7 +166,7 @@ class Searching:
         if deps.knowledge is None:
             return UNAVAILABLE
         began = early[1] if early else asyncio.get_running_loop().time()
-        filler = asyncio.create_task(self._filler_after_delay()) if filler else None
+        filler = asyncio.create_task(self._filler_after_delay(began)) if filler else None
         if filler:
             filler.add_done_callback(task_failed("knowledge filler"))
         ended = None
@@ -97,6 +181,7 @@ class Searching:
             if filler:
                 filler.cancel()
             self._search_stage(began, ended, early[2] if early else "turn" if filler else "reply", self._requests(text))
+        self._early_kept = early is not None
         for body in bodies:
             self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
@@ -117,44 +202,20 @@ class Searching:
 
     def _requests(self, raw: str) -> int:
         """/search requests one _search sends at most: the follow-up topic adds the second, sent only when the first is below the floor."""
-        return 2 if self._topic and is_follow_up(self._masked(raw)) else 1
+        return 2 if joins_topic(self._masked(raw), self._topic) else 1
 
     def _masked(self, raw: str) -> str:
-        deps: CallDeps = self.session.userdata
-        return mask_search(raw, deps.call_id, call_vocab(deps))
+        return masked_query(raw, self.session.userdata)
 
     def _past(self, raw: str) -> PastRange | None:
-        """The period the caller's own words name. Where the mask is strict (a date of birth, a PIN) or the line names a secret (a strict word anywhere, a weak one beside the year), the dates stay in the caller's words: only that it is a past question is sent."""
-        past = past_range(raw, utc_today())
-        deps: CallDeps = self.session.userdata
-        return PastRange() if past and (_SECRET_WORD.search(raw) or _secret_near_year(raw) or search_strict(raw, deps.call_id, call_vocab(deps))) else past
+        return past_of(raw, self.session.userdata)
+
+    def _count_sent(self) -> None:
+        self._sent += 1
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
-        """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
-        and the plain words only when that search is below the floor or fails, one after the other: a provider takes one at a time.
-        Only a line that reads as a follow-up (answers.is_follow_up) sends the topic search: any other gets one search, its none final.
-        Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
-        touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
-        masked = self._masked(raw)
-        past = self._past(raw)   # from the caller's own words: the masked query has lost a year
-        queries = [search_query(masked)]
-        if self._topic and is_follow_up(masked):
-            # the whole query masked: the topic was masked for the record, not for search
-            queries.insert(0, search_query(self._masked(f"{raw} {self._topic}")))
-        self._mark("search_sent")
-        bodies = []
-        for i, query in enumerate(queries):
-            try:
-                bodies.append(body := await client.search(query, tags=self.tags, past=past))
-            except Exception as e:
-                if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
-                    raise
-                log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(e).__name__)   # the plain search is still asked
-                continue
-            if body["status"] != NOT_IN_CONTEXT:
-                break
-        self._mark("ground_returned")
-        return bodies, time.time()
+        await end_presearch(self.session.userdata)
+        return await ground(client, raw, self.session.userdata, self.tags, self._topic, self._mark, self._count_sent)
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
@@ -220,6 +281,7 @@ class Searching:
     def turn_start(self, new_message) -> asyncio.Task | None:
         raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
+        self._heard_eot(new_message)
         try:
             answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
         except RuntimeError:
@@ -253,11 +315,13 @@ class Searching:
             return SEARCH_LIMIT
         self._searches += 1
         body = None
+        await end_presearch(deps)
         try:
-            async with self.checking(context, self._filler):
+            async with self.checking(context, self._filler, self._wait_s()):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
                 self._mark("search_sent")
+                self._sent += 1
                 body = await deps.knowledge.search(q, tags=self.tags, past=self._past(self._asked or self._question))
                 self._mark("ground_returned")
                 self._observe(body)

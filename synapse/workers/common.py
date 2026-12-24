@@ -18,9 +18,10 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
+from synapse.guard import _ITEM_RE, _RUN, PREAMBLE, PUBLIC_VALUES_MAX, RESULT_MAX, cue_state, mask_display, mask_keeping_numbers, quote_untrusted, screen
 from synapse.guard.levels import screen_at
-from synapse.guard.slots import decide
+from synapse.guard.slots import canonical, decide
+from synapse.guard.vocab import label_key
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -1014,6 +1015,67 @@ def call_vocab(deps):
     return (getattr(deps, "screen_policy", None) or (None, None, None, None))[2]
 
 
+ISSUED_MAX, CALLER_RUNS_MAX, CALLER_TAIL = 32, 512, 64
+_BIG_NUMBER = re.compile(r"(?i)\b(?:hundred|thousand|million)\b")
+
+
+def note_caller(deps, text: str) -> None:
+    """The digits the caller said or typed, from the raw turn (number words count): such a value is never spoken as an issued id,
+    whatever a tool returned or the agent repeats. Held in memory only, never traced. Every digit also joins one bounded string
+    (caller_tail), so a number split across turns ("48" then "21") is the caller's too. A number said in a form that is not digits
+    ("four thousand eight hundred") turns the exemption off for the call. Over CALLER_RUNS_MAX nothing is exempt (speakable_ids)."""
+    if (runs := getattr(deps, "caller_runs", None)) is None:  # a stand-in deps
+        return
+    said = ""
+    for m in _RUN.finditer(text):
+        if (whole := canonical(m.group())) is None:
+            deps.issued_off = True
+        said += whole or ""
+        for part in (m.group(), *(i.group() for i in _ITEM_RE.finditer(m.group()))):
+            if (d := canonical(part)) and len(d) >= 4 and len(runs) <= CALLER_RUNS_MAX:
+                runs.add(d)
+    deps.caller_tail = (getattr(deps, "caller_tail", "") + said)[-CALLER_TAIL:]
+    if _BIG_NUMBER.search(text):
+        deps.issued_off = True
+
+
+def _fields(data):
+    """(name, value) of every keyed leaf of decoded JSON, nested in objects or lists. Not recursive: a result may nest deep."""
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        for k, x in node.items() if isinstance(node, dict) else enumerate(node):
+            if isinstance(x, (dict, list)):
+                stack.append(x)
+            elif isinstance(node, dict):
+                yield str(k), x
+
+
+def note_issued(deps, text: str) -> None:
+    """From a result the model was given by a system source (the JSON it saw): the value of a structured field named like a label the
+    call's policy opts in (speak_issued), when the whole value has that class's shape (prefix, then digits in its range), is an id the
+    system issued. Free text never counts: a caller can put words in a note or a title. Kept as digits, the last ISSUED_MAX."""
+    if (v := call_vocab(deps)) is None or not v.speaks:
+        return
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return
+    found = [m[1] for k, x in _fields(data) if isinstance(x, (str, int)) and not isinstance(x, bool)
+             for labels, shape in v.issuing if label_key(k) in labels and (m := shape.fullmatch(str(x)))]
+    if found:
+        deps.issued = tuple(dict.fromkeys((*deps.issued, *found)))[-ISSUED_MAX:]
+
+
+def speakable_ids(deps) -> frozenset[str]:
+    """The issued ids speech may say: never one the caller supplied (whole, or split across turns), none while a cue window is open
+    on the call, none on a resumed call or once the caller said a number that is not digits, and none once their numbers outgrow their bound."""
+    runs, tail = getattr(deps, "caller_runs", ()), getattr(deps, "caller_tail", "")
+    if getattr(deps, "issued_off", False) or len(runs) > CALLER_RUNS_MAX or cue_state.live(getattr(deps, "call_id", "")):
+        return frozenset()
+    return frozenset(i for i in getattr(deps, "issued", ()) if i not in runs and i not in tail)
+
+
 def guard_turn_held(message, deps) -> bool:
     """guard_turn for a turn no policy-owning agent screens (a read-back, a review hold, a holding agent): the remembered policy."""
     level, slots, vocab, version = getattr(deps, "screen_policy", None) or ("standard", (), None, "")
@@ -1142,7 +1204,8 @@ def record_dropped(session, message) -> None:
 
 def watch_finals(session, client, background: set) -> None:
     """Screen every final transcript the session hears, whatever the agent does with the turn. Reads the previous final too, so
-    an injection split across two finals still flags. Only the class enum leaves here."""
+    an injection split across two finals still flags. Only the class enum leaves here. The digits the caller said are noted here too,
+    once for the whole call (note_caller): no agent or task needs a hook of its own for it."""
     prev = ""
 
     @session.on("user_input_transcribed")
@@ -1150,6 +1213,10 @@ def watch_finals(session, client, background: set) -> None:
         nonlocal prev
         if not ev.is_final or not ev.transcript:
             return
+        try:
+            note_caller(session.userdata, ev.transcript)
+        except (RuntimeError, ValueError):  # no userdata on this session: no call to note it on
+            pass
         r = screen(f"{prev} {ev.transcript}")
         prev = ev.transcript
         if r.flagged:
@@ -1269,6 +1336,14 @@ def safe_tool_result(text: str, source: str = "tool_result") -> str:
     if screen(text).flagged:
         return WITHHELD
     return quote_untrusted(text, source)
+
+
+def screened_result(deps, raw: str) -> str:
+    """safe_tool_result, and the ids it gives the model are noted on the call (note_issued) unless the screen withheld it."""
+    text = safe_tool_result(raw)
+    if deps is not None and text != WITHHELD:
+        note_issued(deps, raw)
+    return text
 
 
 def person_tool(session) -> bool:

@@ -36,7 +36,7 @@ from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, end as end_assistant, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, agent_line_before, audit_rows, guard_turn,
-                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx)
+                                    keep_held_turn, load_recall, recall_query, record_dropped, relabel_calls, remember_policy, call_vocab, scrub_ctx, slot_request_ctx, speakable_ids)
 from synapse.workers.caller_data import caller_data_text, with_caller_data
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.knowledge_offer import _reply_speech
@@ -88,6 +88,7 @@ class CallDeps:
     waiting_told: bool = False
     screen_policy: tuple | None = None  # (level, slots, vocab, version) the owning agent last screened under (common.remember_policy)
     pump: object | None = None
+    presearch: Any = None  # the knowledge search of a hand-off in progress (workers.handoff_presearch)
     knowledge: "KnowledgeClient | None" = None  # None: a knowledge agent refuses
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call
     provider_report: object = None
@@ -97,6 +98,10 @@ class CallDeps:
     enrol_offered: bool = False  # once only
     grounding: dict | None = None  # the last knowledge reply's grounding, until the agent line it belongs to is posted
     published: tuple[str, ...] = ()  # the bank's published numbers this call's replies were shown (guard.public_numbers): an agent line may keep them
+    issued: tuple[str, ...] = ()  # digits of ids the system gave the model on this call, under a label the policy opts in (common.note_issued); speech only
+    caller_runs: set[str] = field(default_factory=set)  # digits the caller said or typed on this call (common.note_caller): never spoken as issued
+    caller_tail: str = ""  # the last digits the caller said, across turns: a number split over two turns is still theirs
+    issued_off: bool = False  # no issued id is spoken: a resumed call (what the caller said before is unknown), or a number said in a form that is not digits
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None
     filler_fired: int = 0  # a count, never text
@@ -519,7 +524,8 @@ class SynapseAgent(Agent):
         first = FirstClause(lambda: (o := self.session.output).audio is not None and o.audio_enabled)
         # an agent with a data tool speaks figures from its results; every other agent says nothing of the product
         bare = [] if g or self.has_data_tool() else [NoProductClaims()]
-        return [due, MaskCheck(g.published_numbers if g else None), *([TeamNames(titles)] if titles else ()), *bare, first]
+        return [due, MaskCheck(g.published_numbers if g else None, vocab=lambda: call_vocab(self.session.userdata),
+                                issued=lambda: speakable_ids(self.session.userdata)), *([TeamNames(titles)] if titles else ()), *bare, first]
 
     def reply_checks(self) -> list[SentenceCheck]:
         """make_checks() once per reply. The answer after a tool call is a new llm_node call under the same speech handle
@@ -932,14 +938,14 @@ class SynapseAgent(Agent):
         return "\n\n".join(filter(None, [await hook(tier, wait) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod
-    def checking(context: RunContext, source=None):
+    def checking(context: RunContext, source=None, delay: float | None = None):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never model
-        text, never a promise). `source` replaces the default line sequence."""
+        text, never a promise). `source` replaces the default line sequence; `delay` the idle time before it."""
         deps = context.session.userdata
         if deps.lines is lines.CHAT:
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(source or lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
+        return context.with_filler(source or lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay if delay is None else delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:
@@ -1142,7 +1148,7 @@ class SynapseAgent(Agent):
         """
         # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
         why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
-        from synapse.workers import defined_agent
+        from synapse.workers import defined_agent, handoff_presearch
         known = defined_agent.known(target)
 
         def route(outcome: str, code: str) -> None:
@@ -1217,6 +1223,7 @@ class SynapseAgent(Agent):
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     route("success", "route_handed")
+                    await handoff_presearch.begin(context.userdata, context.session, target)  # after the allow: the ground time overlaps the join
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
                                            tier=record["tier"], humans=self._humans, edge_line=edge, **({"step": step} if step else {}))
                 route("error", "route_interrupted")

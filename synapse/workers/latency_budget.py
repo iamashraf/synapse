@@ -26,6 +26,8 @@ CODE: dict[str, tuple[object, str]] = {
     "llm_max_retry": (1, "one retry, sent 0.1 s after the failure by the library"),
     "first_token_deadline": (4.5, "the caller hears a fixed line when the model is this late; it adds no wait"),
     "handoff_first_token_deadline": (6.0, "a new agent's first request writes the prompt cache"),
+    "warm_at_handoff": (False, "one 1-token request at a hand-off writes the new agent's prompt cache (about 2k tokens); off until a live A/B"),
+    "warm_timeout": (5.0, "a cap on that background request; no reply waits for it"),
     "speech_conn_timeout": (3.0, "a cap on one speech request; Whisper answers in 0.7 s at the 90th percentile"),
     "speech_max_retry": (1, "one retry, sent 0.1 s after the failure by the library"),
     # what is held before the caller hears it
@@ -37,14 +39,17 @@ CODE: dict[str, tuple[object, str]] = {
     "aec_warmup": (0.5, "the library default is 3.0; barge-in works sooner after the agent starts speaking"),
     # fillers
     "filler_delay": (0.6, "idle time before a tool's waiting line; a healthy bank call answers sooner"),
+    "knowledge_ack": (False, "off: the rotating filler; SPEECH_KNOWLEDGE_ACK=1 gives a knowledge search one short ack in place of it"),
+    "ack_delay": (0.8, "idle time after a knowledge search starts before its one short ack; SPEECH_KNOWLEDGE_ACK=1 sets the ack"),
     "filler_interval": (3.4, "the second waiting line, after the first has played"),
-    "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow; the line is 1.8 s long"),
+    "filler_worth_s": (1.5, "a knowledge answer gets a waiting line only after a reply this slow, and only if none has played yet"),
     # knowledge
     "knowledge_placement": ("prefetch", "the search starts on the final transcript and the hook waits for it: the model's first request has the passages"),
     "knowledge_timeout": (6.5, "a cap on one search; reaches the grounding provider's timeout_s of 5.0, as compose does"),
     "knowledge_retry_after": (0.2, "one retry, on a connect error only"),
     "prefetch_budget": (7.0, "a cap on both searches together; past it the caller hears the fixed line"),
     # hand-off
+    "handoff_presearch": (False, "off until the live A/B; on starts the target's search at the transfer, so its ground time overlaps the hand-off"),
     "playout_wait": (30.0, "a cap on the old agent's own speech before the hand-off is asked"),
     "status_wait": (3.0, "a cap on a card lookup"),
     "check_wait": (3.0, "a cap on a voice or date check; past it the step fails closed"),
@@ -66,13 +71,17 @@ COMPOSE_ENV: dict[str, tuple[str, str]] = {
     "SPEECH_ENDPOINT_MAX": ("2.5", "as endpoint_max"),
     "SPEECH_DIGIT_PACE": ("0", "as digit_pace"),
     "SPEECH_FILLER_DELAY": ("0.6", "as filler_delay"),
+    "SPEECH_KNOWLEDGE_ACK": ("0", "as knowledge_ack"),
+    "SPEECH_ACK_DELAY": ("0.8", "as ack_delay"),
     "SPEECH_STREAM_TTS": ("", "off: Kokoro returns one batch per sentence, so streaming gains nothing"),
     "SPEECH_MIN_SENTENCE_LEN": ("", "the library's sentence splitter default"),
     "SPEECH_FIRST_CHUNK_CHARS": ("40", "TTS waits for the whole first chunk: 0.15 s at 30-45 chars, 0.6 s at 60-75; 0 is off"),
     "KNOWLEDGE_TIMEOUT_S": ("6.5", "the same as the code default, knowledge_timeout"),
+    "HANDOFF_PRESEARCH": ("0", "as handoff_presearch"),
     "KNOWLEDGE_PLACEMENT": (None, "not set: the code default (prefetch) applies"),
     "LLM_ATTEMPT_TIMEOUT": (None, "not set: the code default applies"),
     "FIRST_TOKEN_DEADLINE": (None, "not set: the code default applies"),
+    "WARM_AT_HANDOFF": ("0", "as warm_at_handoff"),
 }
 
 # CPU limits in deploy/compose.yaml: service -> (cpus, reason).
@@ -97,7 +106,7 @@ LIBRARY: dict[str, tuple[object, str]] = {
 
 def current() -> dict[str, object]:
     """The value of each CODE entry as the code has it now. Imports the worker: call it from a test, not at run time."""
-    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, knowledge, knowledge_client, knowledge_search, lines, live_transcript, output, pace, verify
+    from synapse.workers import agent, base, common, confirm, early_stt, fixed_audio, flow_direct, flow_steps, handoff_presearch, knowledge, knowledge_client, knowledge_search, lines, live_transcript, output, pace, prefix_warm, verify
     from synapse.workers.tools import lookup
     s, turn = pace.Settings(), agent.turn_handling()
     return {
@@ -110,13 +119,14 @@ def current() -> dict[str, object]:
         "confirm_min_delay": confirm.ANSWER_MIN_DELAY, "confirm_max_delay": confirm.ANSWER_MAX_DELAY,
         "record_wait": base.RECORD_WAIT, "llm_attempt_timeout": agent.LLM_CONN.timeout, "llm_max_retry": agent.LLM_CONN.max_retry,
         "first_token_deadline": base.FIRST_TOKEN_DEADLINE, "handoff_first_token_deadline": base.HANDOFF_FIRST_TOKEN_DEADLINE,
+        "warm_at_handoff": prefix_warm.WARM_AT_HANDOFF, "warm_timeout": prefix_warm.WARM_TIMEOUT_S,
         "speech_conn_timeout": agent.SPEECH_CONN.timeout, "speech_max_retry": agent.SPEECH_CONN.max_retry,
         "min_clause_chars": output.MIN_CLAUSE_CHARS, "clause_lookahead": output.CLAUSE_LOOKAHEAD, "max_hold_chars": output.MAX_HOLD_CHARS,
         "first_chunk_default": fixed_audio.FIRST_CHUNK_DEFAULT, "tts_speed": fixed_audio.SPEED, "aec_warmup": agent.AEC_WARMUP,
-        "filler_delay": s.filler_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
+        "filler_delay": s.filler_delay, "knowledge_ack": s.knowledge_ack, "ack_delay": s.ack_delay, "filler_interval": lines.FILLER_INTERVAL, "filler_worth_s": knowledge.FILLER_WORTH_S,
         "knowledge_placement": knowledge.PLACEMENT, "knowledge_timeout": knowledge_client.TIMEOUT,
         "knowledge_retry_after": knowledge_client.RETRY_AFTER, "prefetch_budget": knowledge_search.PREFETCH_BUDGET,
-        "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
+        "handoff_presearch": handoff_presearch.enabled(), "playout_wait": base.PLAYOUT_WAIT, "status_wait": lookup.STATUS_WAIT, "check_wait": verify.CHECK_WAIT,
         "task_poll": flow_steps.TASK_POLL, "spoken_wait": flow_direct.SPOKEN_WAIT,
         "num_idle_processes": agent.server._num_idle_processes, "load_threshold": agent.server._load_threshold,
         "away_timeout": s.away_timeout, "partial_interval": live_transcript.INTERVAL,

@@ -1,4 +1,5 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
+import logging
 import os
 import re
 import threading
@@ -12,6 +13,8 @@ from synapse.guard import patterns, vocab as _vocab
 from synapse.guard.masks import apply_masks, mask_all
 from synapse.errlog import warn_limited
 from synapse.guard.fixed_lines import FIXED
+
+log = logging.getLogger(__name__)
 
 SOURCES = {"caller_speech", "agent_speech", "memory", "tool_result", "call_record", "admin_text", "admin_paste", "studio_definition",
            "document_excerpt"}
@@ -122,21 +125,71 @@ _SPEECH_SECRET = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]
                             r"|(?i:\b(?:cvv2?|cvc2?|csc|security code|expiry(?: date)?|expires?)\b(?:[\s:#=-]|is){0,6}\d{1,2}(?:\s?/\s?\d{2,4})?(?:\s?\d{2})?\b)"
                             r"|(?i:\b(?:born|dob|birthday|date of birth)\b[^.\n\d]{0,20}\d{1,2}[\s/.-]{1,3}\d{1,2}[\s/.-]{1,3}\d{2,4}\b)")
 _SPOKEN_NUMBER = re.compile(r"\+?" + patterns.NUMBER.pattern)   # a "+44" form is one number: no stray "+" is left to be read aloud
+# A bare digit run of up to 7 digits: not one joined to a letter or prefix (ORD-4821 stays, as the policy lets it through), a sign, a point, a colon or a slash (a figure).
+_BARE_RUN = re.compile(r"(?<![\w£$€.,:/+%-])\d{1,7}(?![\w:/%-]|[.,]\d)")
+# A full stop after an abbreviation of an id word ("Ref No. 4821", "acct. 4821") does not end the sentence: the id word must still name its run.
+_SENTENCE = re.compile(r"(?i)[^\n]*?(?:(?:[!?]+|(?<!\bno)(?<!\bnr)(?<!\bnum)(?<!\bref)(?<!\bacct)\.+)(?=\s|$)|$)")
+_ENDING = re.compile(r"(?i)\b(?:ending|ends|last)(?:\s+in)?\W{0,3}$")  # "card ending 4821": the last four a caller is told
+_LAST_FOUR = re.compile(r"(?i)\blast\s+(?:four|4)(?:\s+digits)?(?:\s+of\s+[\w' ]{0,30})?(?:\s+(?:are|is))?\W{0,3}$")  # "last four digits 1111": the last four a caller is told
+_PLAIN_YEAR_RUN = re.compile(r"(?:19|20)\d\d")
+_DIGIT_COUNT = re.compile(r"(?i)(?:three|four|3|4)[\s-]{0,3}digits?(?:[\s-]{0,3}code)?")  # the cues that only count digits: "last four digits" names no secret
+_SPACED_SORT = re.compile(r"(?<![\w.,:/£$€+-])\d{2} \d{2} \d{2}(?![\w:/%-]|[.,]\d|\s\d)")
+_HELD = re.compile(rf"(?P<pre>#[ ]?)?(?P<run>{_BARE_RUN.pattern})(?P<post>,(?=\s|$))?")  # the run, with the "#" and comma that would be left dangling
+_FILLER = re.compile(r"(?i)\W{1,3}(?:(?:is|was|are)\W{1,3})?")
 _SPEECH_MARK = re.compile(r"\[(?:number )?withheld\]")
 _DOT_RUN = re.compile(r"(?<![\d.])\d{4}(?:\.\d{4}){2,4}(?![\d.])")  # a card written with dots joins like one written with spaces
 
 
-def mask_speech(text: str) -> str:
+def _hold_ids(text: str, v: _vocab.Vocab, issued: frozenset[str] = frozenset()) -> str:
+    """A bare digit run of the policy's minimum or more, in a sentence that names a cue, and any 4 to 7 digit run right after an id word
+    ("policy number 4821"), is dropped as a PIN is, with a "#" before it and a comma after it. "ending 4821", "last four digits 1111",
+    a year no id word names, an amount, a prefixed id and an extension after a kept published number stay.
+    `issued`: digit runs the system gave the model on this call and the caller never said. One stays when the label right before it is one the
+    policy opts in (v.speak) and the sentence names no secret, card or birth cue and none of _vocab.NEVER_SPEAK."""
+    def sentence(m):
+        s = m.group()
+        cued = names_cue(s, v)
+        speakable = bool(issued) and v.speaks and not (cued or v.card_cue.search(s) or v.birth.search(s) or _vocab.NEVER_SPEAK.search(s))
+        secret = any(not _DIGIT_COUNT.fullmatch(c.group()) for c in v.cue.finditer(unicodedata.normalize("NFKC", s)))  # a sentence naming a PIN or passcode tells no last four
+
+        def spaced(r):  # "reference 20 40 60": a sort code said as pairs, named by an id word
+            tail = s[:r.start()][-40:]
+            ids = list(v.id_word.finditer(tail))
+            return "" if ids and _FILLER.fullmatch(tail[ids[-1].end():]) else r.group()
+
+        def drop(r):
+            run, before = r["run"], s[:r.start("run")]
+            if not secret and (_ENDING.search(before) or (len(run) == 4 and _LAST_FOUR.search(before))):
+                return r.group()
+            tail = before[-40:]
+            if speakable and run in issued and len(run) >= 4 and (lab := list(v.speak.finditer(tail))) and _FILLER.fullmatch(tail[lab[-1].end():]):
+                return r.group()
+            ids = list(v.id_word.finditer(tail))
+            named = bool(ids) and _FILLER.fullmatch(tail[ids[-1].end():]) is not None
+            if named and _KEPT_BEFORE.search(tail[:ids[-1].start()]):
+                return r.group()
+            if cued and len(run) >= v.min_digits:
+                said = list(v.cue.finditer(tail))  # a year is spoken unless an id word or a cue directly names it
+                if not _PLAIN_YEAR_RUN.fullmatch(run) or named or (bool(said) and _FILLER.fullmatch(tail[said[-1].end():]) is not None):
+                    return ""
+            return "" if named and len(run) >= 4 else r.group()
+        return _HELD.sub(drop, _SPACED_SORT.sub(spaced, s))
+    return _SENTENCE.sub(sentence, text)
+
+
+def mask_speech(text: str, vocab: _vocab.Vocab | None = None, issued: frozenset[str] = frozenset()) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
-    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed."""
+    a PIN loses its digits, internal ids, sort codes, emails, IBANs, expiry, CVV and a "[number withheld]" marker are removed.
+    A short digit run the call's policy (`vocab`) names, by an id word before it or a cue in its sentence, is removed too (_hold_ids),
+    unless it is one of `issued` and the policy opts its label in. Only speech reads `issued`: every stored or traced form withholds it."""
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = _SPEECH_SECRET.sub("", _DOB.sub("", apply_masks(text, ("sort_code", "email", "ni_number"))))  # the phone pattern stays out: a published number is spoken as "ending ..."
     text = _SPEECH_MARK.sub("", _DOT_RUN.sub(lambda m: m.group().replace(".", " "), text))
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = _SPOKEN_NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
-    text = patterns.INTERNAL_ID.sub("", text)
-    return re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text))
+    text = patterns.INTERNAL_ID.sub("", _hold_ids(text, vocab or _vocab.DEFAULT, issued))
+    return re.sub(r"(?<!\.)\.\.(?!\.)", ".", re.sub(r" +([.,!?])", r"\1", re.sub(r" {2,}", " ", text)))  # a dropped run leaves no second full stop
 
 
 _ONES = patterns._WORD
@@ -372,11 +425,19 @@ _CARD_CUE = _vocab.DEFAULT.card_cue
 
 
 def _env(name: str, default: float) -> float:
-    try:
-        v = type(default)(os.environ.get(f"SYNAPSE_CUE_{name}", default))
-    except ValueError:
+    """SYNAPSE_CUE_<name>, never below its default: a lower or unreadable value is replaced and logged."""
+    raw = os.environ.get(f"SYNAPSE_CUE_{name}")
+    if raw is None:
         return default
-    return v if v > 0 else default
+    try:
+        v = type(default)(raw)
+    except ValueError:
+        log.warning("SYNAPSE_CUE_%s is not a number: using %s", name, default)  # the raw value is not printed: it may be a secret pasted in the wrong place
+        return default
+    if v < default:
+        log.warning("SYNAPSE_CUE_%s=%r is below the default floor: using %s", name, raw, default)
+        return default
+    return v
 
 
 class _CueState:
@@ -560,6 +621,7 @@ _WHOLE = r"(?<![\w+-])(?<!\d[ -])(?:%s)(?![\w-]|[ -]\d)"  # the whole run as the
 _PUBLIC_RUN = re.compile(_WHOLE % PUBLIC_NUMBER)
 _SLOT = 0xE000  # private-use characters stand in for kept numbers while the rest of the text is masked
 KEEP_MAX = 8
+_KEPT_BEFORE = re.compile(f"[{chr(_SLOT)}-{chr(_SLOT + KEEP_MAX - 1)}]\\W{{0,3}}$")  # a kept published number, right before an id word
 
 
 def public_numbers(texts) -> list[str]:

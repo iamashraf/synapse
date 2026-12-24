@@ -1,6 +1,7 @@
 """One grounding provider as the router uses it: its capabilities, its breaker and one search, with the rules for a provider that does not judge."""
 import asyncio
 import logging
+import math
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -19,6 +20,10 @@ log = logging.getLogger("synapse.knowledge.ground")
 CAPS_BUDGET_S, CAPS_RETRY_S = 1.0, 10.0
 SHED_FLOOR_S = 1.0   # how long a shed 503 with no usable Retry-After parks its provider (S11 says it sends one: this guards the one that does not)
 CAPS_REFRESH_S = 5.0   # how stale the provider's index version may be: a changed version changes the cache key, so a withdrawn document leaves within this
+BUSY = ("overloaded", "busy")   # the replies that defer, not fail: nothing was started
+BUSY_WAIT_CAP_S = 5.0   # a park longer than this is never waited for: the caller fails at once and its route moves on
+BUSY_RETRY_MIN_S = 1.5   # what must be left after a wait for the retry to be worth sending (the worker's MIN_SEARCH_S)
+BUSY_WAITERS = 2   # callers that may wait on one park at once: more fail at once, so its end is no stampede
 NONE_UNJUDGED, LOW_UNJUDGED = "none_unjudged", "low_unjudged"   # the Unavailable codes of a provider that does not judge
 
 
@@ -42,7 +47,7 @@ class RemoteProvider:
 
     def __init__(self, name: str, client: GroundClient, clock=time.monotonic, *, timeout_s: float | None = None, max_query_chars: int = 300,
                  ingest: IngestClient | None = None, judges: bool = False, breaker_threshold: int = BREAKER_THRESHOLD,
-                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S, evidence_chars: int = EVIDENCE_CHARS):
+                 breaker_cooldown_s: float = BREAKER_COOLDOWN_S, evidence_chars: int = EVIDENCE_CHARS, busy_wait: bool = True):
         self.name, self.client, self.clock, self.ingest = name, client, clock, ingest   # ingest: the write client, None for a provider that is read-only here
         self.timeout_s = timeout_s   # the router caps this provider's deadline at it
         self.max_query_chars = max_query_chars   # used only when the capabilities declare no limit of their own
@@ -53,7 +58,8 @@ class RemoteProvider:
         self.write_breaker = Breaker(clock)   # the write path's own: a refused document or a failed write never opens the read breaker
         self.evidence_chars = evidence_chars   # the evidence budget, sent only to a provider that sizes its evidence
         self.shed_reason = "overloaded"   # the code that parked it ("busy" for a 429), so the skip inside Retry-After reads the same in logs
-        self.shed_until = 0.0   # a 503 overloaded's Retry-After: this provider is skipped until then, and the breaker never hears of it
+        self.shed_until = 0.0   # a 503 overloaded's Retry-After: until then a call fails at once unless it can wait the park out (search), and the breaker never hears of it
+        self.busy_wait, self.sleep, self._waiters = busy_wait, asyncio.sleep, 0   # whether a caller may wait out a short park inside its deadline
         self._caps_try = float("-inf")
         self._refresh: asyncio.Task | None = None
         self._slots: tuple[asyncio.AbstractEventLoop, int, asyncio.Semaphore] | None = None   # in-flight /ground requests, at most the provider's declared max_concurrency
@@ -135,7 +141,28 @@ class RemoteProvider:
         return [t for t in wanted if isinstance(declared, list) and t in declared]
 
     async def search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
-        """(result, cacheable). Raises Unavailable."""
+        """(result, cacheable). Raises Unavailable. A busy provider whose park ends inside the deadline is waited for once, then asked again."""
+        end = self.clock() + deadline_s
+        try:
+            return await self._search(ask, deadline_s)
+        except Unavailable as e:
+            if e.reason not in BUSY or not await self._waited(end - self.clock()):
+                raise
+        return await self._search(ask, end - self.clock())   # its own busy fails: one wait per request
+
+    async def _waited(self, left_s: float) -> bool:
+        """Waits out the park when it is short, fits the deadline with time to spare and a waiter's place is free; False (no wait) otherwise."""
+        park = self.shed_until - self.clock()
+        if not (self.busy_wait and 0 < park <= BUSY_WAIT_CAP_S and park + BUSY_RETRY_MIN_S <= left_s and self._waiters < BUSY_WAITERS):
+            return False
+        self._waiters += 1
+        try:
+            await self.sleep(park)
+        finally:
+            self._waiters -= 1
+        return True
+
+    async def _search(self, ask: Ask, deadline_s: float) -> tuple[SearchResult, bool]:
         if deadline_s < 0.05:
             raise Unavailable("no_time")
         if self.breaker.blocked():
@@ -191,9 +218,10 @@ class RemoteProvider:
             got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
                                            include_superseded=past and keeps, **budget)
         except Unavailable as e:
-            if e.reason in ("overloaded", "busy"):   # deferred, not failed (S11; a 429 busy is the same for a provider at its max_concurrency): skip for Retry-After, no failure, no trip
+            if e.reason in BUSY:   # deferred, not failed (S11; a 429 busy is the same for a provider at its max_concurrency): skip for Retry-After, no failure, no trip
                 self.shed_reason = e.reason
-                self.shed_until = self.clock() + (e.retry_after_s or SHED_FLOOR_S)   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
+                hint = e.retry_after_s if math.isfinite(e.retry_after_s) and e.retry_after_s > 0 else SHED_FLOOR_S
+                self.shed_until = self.clock() + hint   # a provider that sends no usable Retry-After is still given a short rest, not asked again at once
                 self.breaker.neutral()
                 raise
             if e.reason == "deadline":   # the provider declined at its own budget and answered: not a hung provider, so no failure and no rest (a client timeout is "timeout" and counts)

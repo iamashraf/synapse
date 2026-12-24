@@ -40,6 +40,7 @@ class GroundProvider(_Strict):
     breaker_threshold: int = Field(BREAKER_THRESHOLD, ge=1, le=100)
     breaker_cooldown_s: float = Field(BREAKER_COOLDOWN_S, gt=0, le=3600)
     max_evidence_chars: int = Field(EVIDENCE_CHARS, ge=1, le=MAX_ITEM_CHARS)   # total over all items; sent only when its capabilities declare supports.evidence_budget
+    busy_wait: bool = Field(True, strict=True)   # false: a busy or shed reply fails at once, never waited out inside the caller's deadline
 
     @field_validator("url")
     @classmethod

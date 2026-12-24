@@ -288,5 +288,6 @@ def from_file(path: Path | None = None, env: Mapping[str, str] = os.environ, *, 
             except (ValueError, OSError) as err:
                 raise ConfigError(f"{where}: {err}") from None
         providers[name] = RemoteProvider(name, client, timeout_s=e.timeout_s, max_query_chars=cfg.default_max_query_chars, ingest=write, judges=e.judges,
-                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s, evidence_chars=e.max_evidence_chars)
+                                         breaker_threshold=e.breaker_threshold, breaker_cooldown_s=e.breaker_cooldown_s, evidence_chars=e.max_evidence_chars,
+                                         busy_wait=e.busy_wait)
     return GroundRouter(providers, routes, mode=cfg.mode, verify=cfg.verify_evidence)

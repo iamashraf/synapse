@@ -8,7 +8,17 @@ import { routeLayer } from '@/api/fixtures/layer';
 type Scenario = 'ok' | 'syncPending' | 'syncFailed' | 'incomplete' | 'logBroken' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost' | 'purgeManual' | 'purgeNotReady' | 'purgeRefused' | 'purgeMoving' | 'purgeDryError' | 'purgeUnknown' | 'purgeAlready';
 /** Every purge POST body the fixtures received, in order. */
 export const purgeCalls: { reason?: string; dry_run?: boolean; confirm?: boolean; confirm_id?: string; purge_request_id?: string }[] = [];
-export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
+export const fixtureControl: { scenario: Scenario; writes: number; providers: 'shipped' | 'okf' | 'okfDown' } = { scenario: 'ok', writes: 0, providers: 'shipped' };
+/** Every upload POST body the fixtures received, in order. */
+export const uploadCalls: Record<string, unknown>[] = [];
+/** GET /api/documents/_providers: the shipped file (one entry, no flags), an OKF v2 entry its provider confirms, or one whose provider is not reachable. */
+const providersWire = () => {
+  const citetrail = { name: 'citetrail', ground_path: '/v1/ground', store: 'citetrail', requires: [], health: 'ok', breaker: 'closed' };
+  if (fixtureControl.providers === 'shipped') return { providers: [citetrail], ingest_formats: [] };
+  const up = fixtureControl.providers === 'okf';
+  return { providers: [citetrail, { name: 'citetrail-okf', ground_path: '/v2/ground', store: 'citetrail', requires: [{ flag: 'okf_nav', state: up ? 'met' : 'unknown' }], health: up ? 'ok' : 'unreachable', breaker: 'closed' }],
+    ingest_formats: up ? ['okf_v2'] : [] };
+};
 
 interface Sync { state: 'synced' | 'pending' | 'failed' | 'read_only' | 'none'; providers: { provider: string; state: 'synced' | 'pending' | 'failed' | 'read_only'; code?: string; index_version?: string }[] }
 const NO_SYNC: Sync = { state: 'none', providers: [] };
@@ -28,7 +38,7 @@ const seed = (): Doc[] => [
 let docs = seed();
 /** Test hook: the document reads as withdrawn and replaced by `by`, the way a retained old edition does. */
 export const supersedeInFixtures = (id: string, by: string): void => { Object.assign(find(id), { status: 'withdrawn', superseded_by: by, withdrawn_by: 'ari', withdrawn_at: '2026-11-25T10:00:00Z', sync: synced() }); };
-export const resetDocumentsFixtures = (): void => { fixtureControl.scenario = 'ok'; fixtureControl.writes = 0; purgeCalls.length = 0; docs = seed(); };
+export const resetDocumentsFixtures = (): void => { fixtureControl.scenario = 'ok'; fixtureControl.writes = 0; fixtureControl.providers = 'shipped'; purgeCalls.length = 0; uploadCalls.length = 0; docs = seed(); };
 
 async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown> {
   await new Promise((resolve) => setTimeout(resolve, fixtureLatency(fixtureControl.scenario === 'slow')));
@@ -64,9 +74,11 @@ export const documentsLayer = routeLayer([
     if (fixtureControl.scenario === 'listError') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-3c81aa');
     return { documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary), reconciler: { default: fixtureControl.scenario === 'incomplete' ? 'incomplete' : 'ok' }, sync_log: fixtureControl.scenario === 'logBroken' ? 'broken' : 'ok' };
   }) },
+  { method: 'GET', path: /^\/api\/documents\/_providers$/, make: (r) => serve(r.signal, providersWire) },
   { method: 'GET', path: /^\/api\/documents\/([^/]+)$/, make: (r, m) => serve(r.signal, () => find(m[1])) },
   { method: 'POST', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
     const body = JSON.parse(r.body ?? '{}') as { filename?: string; audience?: 'public' | 'verified'; content_b64?: string; tags?: string[] };
+    uploadCalls.push(body);
     if (fixtureControl.scenario === 'refuse') throw new ApiError('http', 'The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.', 422, 'document_refused', 'e-4b2d19');
     const id = (body.filename ?? '').replace(/\.[a-z]+$/, '');
     if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');

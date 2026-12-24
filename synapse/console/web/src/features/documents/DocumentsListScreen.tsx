@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SearchExpand, SkeletonHandoff, SkeletonRows, Table, UntrustedText, useMediaQuery, useRouter, type Column } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Pill, Segmented, SearchExpand, SkeletonHandoff, SkeletonRows, Table, UntrustedText, useMediaQuery, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill, SyncPill } from './pills';
 import { Problem } from './Problem';
-import { outcomeUnknown, TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
+import { outcomeUnknown, TAGS, useDocumentList, useProviders, useUpload, type Audience, type DocRow, type ProviderView, type Tag } from './queries';
 import './documents.css';
 
 export const MAX_BYTES = 2_000_000;
@@ -42,8 +42,37 @@ export function Topics({ tags }: { readonly tags: readonly string[] }) {
   return tags.length === 0 ? <span className="muted">{m.noTopics}</span> : <span className="tbl-prose">{tags.map((t) => (m.tags as Record<string, string>)[t] ?? t).join(', ')}</span>;
 }
 
+const FLAG_TONE = { met: 'verified', unmet: 'danger', unknown: 'unverified' } as const;
+const HEALTH_TONE = { ok: 'verified', unusable: 'warning', unreachable: 'danger' } as const;
+const providerColumns: readonly Column<ProviderView>[] = [
+  { id: 'name', header: m.providers.columns.name, cell: (p) => <span className="mono">{p.name}</span>, nowrap: true },
+  { id: 'path', header: m.providers.columns.path, cell: (p) => <span className="mono">{p.ground_path}</span>, nowrap: true },
+  { id: 'requires', header: m.providers.columns.requires, cell: (p) => (p.requires.length === 0 ? <span className="muted">{m.providers.noFlags}</span>
+    : <span className="row dc-pills">{p.requires.map((r) => <Pill key={r.flag} tone={FLAG_TONE[r.state]}>{`${r.flag} ${m.providers.flag[r.state]}`}</Pill>)}</span>) },
+  { id: 'store', header: m.providers.columns.store, cell: (p) => <span className="mono">{p.store}</span>, nowrap: true },
+  { id: 'health', header: m.providers.columns.health, cell: (p) => <Pill tone={HEALTH_TONE[p.health]}>{m.providers.health[p.health]}</Pill>, nowrap: true },
+];
+
+/** The grounding entries as the knowledge service sees them now. Read only. */
+function Providers() {
+  const query = useProviders();
+  return (
+    <Panel title={m.providers.title} headingLevel={2}>
+      <p className="sm muted">{m.providers.note}</p>
+      {query.isError ? <p className="sm muted">{m.providers.unavailable}</p> : (
+        <SkeletonHandoff loading={!query.data} skeleton={<SkeletonRows label={m.providers.loading} />}>
+          {query.data ? <div className="dc-scroll"><Table label={m.providers.tableLabel} columns={providerColumns} rows={query.data.providers} getRowId={(p) => p.name} /></div> : null}
+        </SkeletonHandoff>
+      )}
+    </Panel>
+  );
+}
+
 function Upload() {
   const upload = useUpload();
+  // Offered only while the knowledge service says a live provider entry takes it; loading or failed means not offered.
+  const okf = useProviders().data?.ingest_formats.includes('okf_v2') === true;
+  const [format, setFormat] = useState<'plain' | 'okf_v2'>('plain');
   const [file, setFile] = useState<File | null>(null);
   const [audience, setAudience] = useState<Audience>('verified');
   const [tags, setTags] = useState<readonly Tag[]>(() => TAGS.filter((t) => t === new URLSearchParams(window.location.search).get('tag')));
@@ -64,7 +93,7 @@ function Upload() {
     if (bad !== null) return;
     setStage(0);
     try {
-      const body = { filename: file.name, content_b64: await readBase64(file), audience, tags };
+      const body = { filename: file.name, content_b64: await readBase64(file), audience, tags, ...(okf && format === 'okf_v2' ? { format } : {}) };
       setStage(1);
       const r = await upload.mutateAsync(body);
       if (still) setStage(null); else { setStage(2); clear.current = window.setTimeout(() => { setStage(null); }, 900); }
@@ -82,6 +111,13 @@ function Upload() {
         </Field>
         <span className="dc-label" aria-hidden="true">{m.upload.audience}</span>
         <Segmented label={m.upload.audience} value={audience} options={(['verified', 'public'] as const).map((a) => ({ value: a, label: m.upload.audiences[a] }))} onChange={setAudience} />
+        {okf && (
+          <>
+            <span className="dc-label" aria-hidden="true">{m.upload.format}</span>
+            <Segmented label={m.upload.format} value={format} options={(['plain', 'okf_v2'] as const).map((f) => ({ value: f, label: m.upload.formats[f] }))} onChange={setFormat} />
+            <p className="sm muted">{m.upload.formatHint}</p>
+          </>
+        )}
         <fieldset className="dc-topics" aria-describedby="dc-topics-hint">
           <legend>{m.upload.topics}</legend>
           <p id="dc-topics-hint" className="sm muted">{m.upload.topicsHint}</p>
@@ -156,6 +192,7 @@ export default function DocumentsListScreen() {
       ) : null}
       </SkeletonHandoff>
       {!fromTag && upload}
+      <Providers />
     </div>
   );
 }

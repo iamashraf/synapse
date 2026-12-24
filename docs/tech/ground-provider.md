@@ -266,6 +266,16 @@ The console Documents pages keep the approved source. Approve moves a draft into
 
 Synapse does not search these files. A provider that takes documents holds them, and Synapse keeps that provider in step. The console Documents pages list the bank's own documents (the mounted folder that `scripts/seed knowledge` fills) too. Those show "Built in, not tracked here": the bank script sends them (below), and the service does not track what it sent.
 
+### Providers view and the OKF v2 option
+
+The Documents page ends with a read-only Knowledge providers table, from `GET /documents/_providers` (console only, the documents bearer).
+
+- Each entry the service built shows its `ground_path`, `store`, health and each `requires` flag.
+- A flag reads met or not met from the provider's last capabilities fetch. When that fetch failed it reads unknown, never met. Health is then Not reachable.
+- The view fetches capabilities again where they are over 5 s old. It shows no URL, token, peer or raw capabilities.
+
+The upload form offers the ingest format OKF v2 only when an entry that requires `okf_nav` is usable on live capabilities. Names and contract numbers play no part. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. An upload with `format = "okf_v2"` is refused (`okf unavailable`) unless the option is on offer at that moment. The document is stored and sent like any other: the provider builds the map.
+
 ## Document sync
 
 A provider takes documents only when its capabilities say `supports.ingest` is true and the grounding file gives it a `write_secret_file`. Any other provider is read only: the console says so and sends nothing.

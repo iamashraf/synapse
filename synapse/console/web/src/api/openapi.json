@@ -6935,6 +6935,18 @@
             "title": "Filename",
             "type": "string"
           },
+          "format": {
+            "anyOf": [
+              {
+                "const": "okf_v2",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
           "tags": {
             "default": [],
             "items": {
@@ -10028,6 +10040,22 @@
           }
         },
         "summary": "Upload"
+      }
+    },
+    "/api/documents/_providers": {
+      "get": {
+        "operationId": "list_providers_api_documents__providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Providers"
       }
     },
     "/api/documents/{doc_id}": {

@@ -56,6 +56,9 @@ class Served:
     wait_ms: float = 0.0   # time spent waiting out a busy provider before it answered, kept out of provider_ms
 
 
+INGEST_FORMATS = {"okf_v2": "okf_nav"}   # an ingest format and the supports flag an entry must require, and its live provider declare, to offer it
+
+
 def _past(ask: Ask) -> bool:
     return ask.as_of is not None or ask.include_superseded
 
@@ -229,6 +232,18 @@ class GroundRouter:
         for p in self.providers.values():
             await p.refresh_caps()
         return [name for name, p in self.providers.items() if not p.usable()]
+
+    async def snapshot(self) -> dict:
+        """The providers view (GET /documents/_providers): each entry's ground path, required flags against its live capabilities, store and health,
+        and the ingest formats on offer. Capabilities are fetched again where due. No URL, token, peer or raw capabilities leave here."""
+        await asyncio.gather(*(p.refresh_caps() for p in self.providers.values() if p.caps_due()))
+        rows = [{"name": n, "ground_path": p.client.ground_path, "store": p.store, "requires": [{"flag": f, "state": p.flag(f)} for f in p.requires],
+                 "health": p.health(), "breaker": p.breaker.state()} for n, p in self.providers.items()]
+        return {"providers": rows, "ingest_formats": [f for f in INGEST_FORMATS if self.offers(f)]}
+
+    def offers(self, fmt: str) -> bool:
+        """Whether an entry that requires the format's flag is usable on its last fetched capabilities: never by name or version, unknown is no."""
+        return any(INGEST_FORMATS[fmt] in p.requires and p.health() == "ok" for p in self.providers.values())
 
     def caps_loaded(self) -> dict[str, bool]:
         """Per provider: whether its capabilities have loaded (until then none of its evidence is used). For /healthz."""

@@ -180,6 +180,7 @@ ROUTES = (
     ("GET", "/api/answers/{answer_id}", "answer.read"),
     ("POST", "/api/answers/{answer_id}/review", "answer.review"),
     ("GET", "/api/documents", "document.read"),
+    ("GET", "/api/documents/_providers", "document.read"),
     ("GET", "/api/documents/{doc_id}", "document.read"),
     ("POST", "/api/documents", "document.approve"),
     ("POST", "/api/documents/{doc_id}/approve", "document.approve"),

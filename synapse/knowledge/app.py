@@ -230,6 +230,10 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
     async def healthz():
         return {"status": "ok", "providers": ground.caps_loaded(), "mode": ground.mode}
 
+    @app.get("/documents/_providers")   # the documents bearer (gates.WriteGate); "_" is not in a document id, so no id can shadow this route
+    async def providers_view():
+        return await ground.snapshot()
+
     @app.post("/search")
     async def do_search(body: SearchBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         started = time.perf_counter()
@@ -310,7 +314,7 @@ def create_app(ground: ground_router.GroundRouter, count_tokens: Callable[[str],
         return response_body(result, body.query, count_tokens, settings=cfg) | {"route": route, "provider": served.provider, "route_why": served.why}
 
     add_answer_routes(app, answer_log or AnswerLog(db_path()), callstate, purge.ledger.purged_at if purge else None)
-    add_document_routes(app, docstore, sync, purge)
+    add_document_routes(app, docstore, sync, purge, lambda fmt: ground.offers(fmt))   # looked up per upload: a router fake without offers serves every other route
     if purge:
         add_purge_routes(app, purge)
     return app

@@ -1,6 +1,7 @@
 """The document routes: list, read, upload a draft, approve, withdraw, reject. The write bearer only (gates.WriteGate)."""
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -29,6 +30,7 @@ class UploadBody(BaseModel):
     content_b64: str   # the body cap bounds it; docstore checks the decoded size
     audience: Literal["public", "verified"]
     tags: TagSet = []   # a set from the closed list
+    format: Literal["okf_v2"] | None = None   # taken only while a live provider entry offers it (GroundRouter.offers); the document itself is stored as any other
 
 
 class ApproveBody(BaseModel):
@@ -54,8 +56,10 @@ def store_dirs() -> tuple[Path, Path, Path, Path]:
             Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
-def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None, purge: PurgeEngine | None = None) -> None:
-    """`sync`: the provider sync engine. Without one every document reports sync "none". `purge`: a purged document reads status "purged" with its purged_at."""
+def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | None = None, purge: PurgeEngine | None = None,
+                        offers: Callable[[str], bool] | None = None) -> None:
+    """`sync`: the provider sync engine. Without one every document reports sync "none". `purge`: a purged document reads status "purged" with its purged_at.
+    `offers`: whether an ingest format is on offer now; without it no format is."""
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
@@ -101,6 +105,9 @@ def add_document_routes(app: FastAPI, docstore: DocStore, sync: SyncEngine | Non
 
     @app.post("/documents")
     def upload_document(body: UploadBody):
+        if body.format and not (offers and offers(body.format)):   # fail closed: capabilities unknown or stale refuse it
+            log.info("document upload refused reason=okf unavailable")
+            return refused(DocRefused("okf unavailable"))
         try:
             out = docstore.upload(body.filename, body.content_b64, body.audience, date.today(), tuple(body.tags))
         except DocRefused as e:

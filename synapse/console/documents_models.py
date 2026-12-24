@@ -23,6 +23,7 @@ class UploadIn(BaseModel):
     content_b64: str = Field(min_length=4, max_length=MAX_UPLOAD * 4 // 3 + 8)
     audience: Literal["public", "verified"]
     tags: list[Tag] = Field([], max_length=len(TAGS))
+    format: Literal["okf_v2"] | None = None   # sent only when chosen (the upload forwards exclude_defaults); the knowledge service checks it is on offer
 
 
 class ConfirmIn(BaseModel):
@@ -105,4 +106,25 @@ class SyncLog(BaseModel):
     prev_hash: safe(r"[0-9a-f]{64}")
 
 
-masking.check_models([ItemList, Detail, Uploaded, SyncLog])
+class FlagState(BaseModel):
+    """A supports flag an entry requires, against its provider's last fetched capabilities: unknown when that fetch failed."""
+    flag: safe(r"[a-z][a-z0-9_]{0,39}")
+    state: Literal["met", "unmet", "unknown"]
+
+
+class ProviderView(BaseModel):
+    """One grounding entry as the knowledge service reports it: no URL, token, peer or raw capabilities."""
+    name: safe(r"[A-Za-z0-9_-]{1,40}")
+    ground_path: safe(r"(/[A-Za-z0-9_~.-]{1,64}){1,8}")
+    store: safe(r"[A-Za-z0-9_-]{1,40}")
+    requires: list[FlagState] = Field([], max_length=16)
+    health: Literal["ok", "unusable", "unreachable"]
+    breaker: Literal["closed", "open", "half_open"]
+
+
+class ProvidersView(BaseModel):
+    providers: list[ProviderView] = Field(max_length=16)
+    ingest_formats: list[Literal["okf_v2"]] = Field([], max_length=1)
+
+
+masking.check_models([ItemList, Detail, Uploaded, SyncLog, ProvidersView])

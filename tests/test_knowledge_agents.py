@@ -21,7 +21,7 @@ from session_harness import harness
 from livekit.agents import StopResponse, llm
 from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
-from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
+from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing, search_query
 from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge, knowledge_offer, knowledge_record
 from synapse.workers.defined_agent import DefinedAgent
@@ -1538,3 +1538,77 @@ def test_a_search_started_early_is_cancelled_when_the_guard_flags(tmp_path, monk
 def test_a_turn_the_gate_drops_sends_no_search(tmp_path):
     log = early_hook(tmp_path, Q, mode="waiting")
     assert "dropped" in log and "search" not in log
+
+
+QPREM, QEVERY = "What does the Premier account cost each month", "and what about for Everyday"
+PREMIER_FEE = ok(psg("current-account-premier#1", text="The Premier account costs £12 a month.", document="Premier account"))
+EVERYDAY_FEE = ok(psg("current-account-everyday#1", text="The Everyday account has no monthly charge.", document="Everyday account"))
+
+
+def test_a_misheard_product_is_searched_by_its_name_while_the_transcript_and_the_answer_log_keep_the_heard_word(tmp_path, placement):
+    heard = "What does the Premiere account cost each month"
+    h = kharness(tmp_path, knowledge={QPREM: PREMIER_FEE}, responses=[say(heard, "The Premier account costs £12 a month [1].")])
+    h.run(heard)
+    assert [c for c, _ in h.knowledge.calls] == [QPREM]
+    h.close()
+    assert user_texts(h.llm.requests[0])[-1] == heard and h.knowledge.records[0]["question"] == heard
+    assert h.knowledge_log()[-1]["status"] == "cited"
+
+
+def test_the_alias_applies_after_the_mask_so_a_masked_number_and_a_withheld_year_stay_withheld():
+    from synapse.guard import mask_search
+    heard = "What did the Premiere account cost in 2025 for account 40118823"
+    sent = search_query(mask_search(heard, "c1"))
+    assert sent == search_query(mask_search(heard.replace("Premiere", "Premier"), "c1"))
+    assert "Premier " in sent and "Premiere" not in sent and "2025" not in sent and "40118823" not in sent
+
+
+def test_a_follow_up_naming_a_new_subject_is_searched_by_its_plain_words_only_never_beside_the_old_topic(tmp_path, placement):
+    """M2-8b / M3-A2: "and what about for Everyday" after a Premier answer. The topic search used to find the Premier passage and
+    the Everyday one was never asked for: a confident answer about the old product. Here that topic search is answered, and never sent."""
+    both = f"{QEVERY} {QPREM}"
+    h = kharness(tmp_path, knowledge={QPREM: PREMIER_FEE, QEVERY: EVERYDAY_FEE, both: PREMIER_FEE},
+                 responses=[say(QPREM, "The Premier account costs £12 a month [1]."), say(QEVERY, "The Everyday account has no monthly charge [2].")])
+    h.run(QPREM); h.run(QEVERY)
+    assert [c for c, _ in h.knowledge.calls] == [QPREM, QEVERY]
+    assert h.knowledge_log()[-1]["passages"] == ["current-account-everyday#1"]
+
+
+JOINT = ok(psg("current-account-premier#2", text="A joint holder of the Premier account pays the same £12 a month.", document="Premier account"))
+OVERDRAFT = ok(psg("arranged-overdraft#1", text="An arranged overdraft costs 39.9% EAR.", document="Arranged overdraft"))
+
+
+def follow_up_calls(tmp_path, line, results, answer="Ok."):
+    h = kharness(tmp_path, knowledge={QPREM: PREMIER_FEE, **results}, responses=[say(QPREM, "The Premier account costs £12 a month [1]."), say(line, answer)])
+    h.run(QPREM); h.run(line)
+    return h
+
+
+def test_a_follow_up_naming_the_same_product_keeps_the_topic_and_its_passage(tmp_path, placement):
+    line = "and what about a joint holder for Premiere"   # an alias of the topic's product
+    joined = search_query(f"{line} {QPREM}")
+    h = follow_up_calls(tmp_path, line, {joined: JOINT}, "A joint holder pays the same [1].")
+    assert [c for c, _ in h.knowledge.calls] == [QPREM, joined]
+
+
+def test_a_follow_up_naming_no_product_sends_the_topic_search_first(tmp_path, placement):
+    line = "and what about the fee"
+    joined = f"{line} {QPREM}"
+    h = follow_up_calls(tmp_path, line, {joined: PREMIER_FEE})
+    assert [c for c, _ in h.knowledge.calls][:2] == [QPREM, joined]
+
+
+def test_a_topic_passage_that_shares_no_content_word_with_the_line_is_followed_by_the_plain_search(tmp_path, placement):
+    line = "and what about overdrafts"   # names no known product: the topic search runs, finds Premier, and says nothing of overdrafts
+    joined = f"{line} {QPREM}"
+    h = follow_up_calls(tmp_path, line, {joined: PREMIER_FEE, line: OVERDRAFT}, "An arranged overdraft costs 39.9% EAR [2].")
+    assert [c for c, _ in h.knowledge.calls] == [QPREM, joined, line]
+    assert h.knowledge_log()[-1]["passages"] == ["arranged-overdraft#1"]
+
+
+def test_a_failed_plain_search_after_an_unrelated_topic_passage_is_not_answered_from_that_passage(tmp_path, placement):
+    line = "and what about overdrafts"
+    joined = f"{line} {QPREM}"
+    h = follow_up_calls(tmp_path, line, {joined: PREMIER_FEE, line: {"status": "bad"}})
+    assert [c for c, _ in h.knowledge.calls] == [QPREM, joined, line]
+    assert h.knowledge_log()[-1]["status"] != "cited"

@@ -20,9 +20,11 @@ from synapse.knowledge.answers import (
     is_ack,
     is_follow_up,
     is_unclear,
+    names_new_subject,
     search_query,
     search_result_text,
     select_current,
+    shares_content_word,
     worth_searching,
 )
 from synapse.knowledge.pastrange import PastRange, past_range, utc_today
@@ -117,7 +119,11 @@ class Searching:
 
     def _requests(self, raw: str) -> int:
         """/search requests one _search sends at most: the follow-up topic adds the second, sent only when the first is below the floor."""
-        return 2 if self._topic and is_follow_up(self._masked(raw)) else 1
+        return 2 if self._joins_topic(self._masked(raw)) else 1
+
+    def _joins_topic(self, masked: str) -> bool:
+        """A follow-up that names no product other than the last topic's leans on that topic: a line naming a new one changes the subject."""
+        return bool(self._topic) and is_follow_up(masked) and not names_new_subject(masked, self._topic)
 
     def _masked(self, raw: str) -> str:
         deps: CallDeps = self.session.userdata
@@ -131,26 +137,32 @@ class Searching:
 
     async def _search(self, client: KnowledgeClient, raw: str) -> tuple[list[dict], float]:
         """The caller's words; for a follow-up ("am I qualified for it" names none) the same words with the last topic go first,
-        and the plain words only when that search is below the floor or fails, one after the other: a provider takes one at a time.
-        Only a line that reads as a follow-up (answers.is_follow_up) sends the topic search: any other gets one search, its none final.
+        and the plain words only when that search is below the floor or fails, or finds nothing that shares a content word with the
+        line (answers.shares_content_word), one after the other: a provider takes one at a time.
+        Only a line that reads as a follow-up (answers.is_follow_up) and names no product new to the topic sends the topic search:
+        any other gets one search, its none final.
         Returns the replies to observe, the one to use last, and the wall time they came; nothing of this turn's draft is
         touched, so it can run early. The words are masked for search here, the one place a query leaves the process."""
         masked = self._masked(raw)
         past = self._past(raw)   # from the caller's own words: the masked query has lost a year
         queries = [search_query(masked)]
-        if self._topic and is_follow_up(masked):
+        joined = self._joins_topic(masked)
+        if joined:
             # the whole query masked: the topic was masked for the record, not for search
             queries.insert(0, search_query(self._masked(f"{raw} {self._topic}")))
         self._mark("search_sent")
         bodies = []
         for i, query in enumerate(queries):
             try:
-                bodies.append(body := await client.search(query, tags=self.tags, past=past))
+                body = await client.search(query, tags=self.tags, past=past)
             except Exception as e:
                 if i == len(queries) - 1 and not bodies:   # a none already in hand is a valid answer: a failed last search does not discard it
                     raise
                 log.warning("call %s: a knowledge search failed: %s", self.session.userdata.call_id, type(e).__name__)   # the plain search is still asked
                 continue
+            if joined and i == 0 and body["status"] != NOT_IN_CONTEXT and not shares_content_word(masked, self._topic, body["passages"]):
+                continue   # the last topic's passage answers nothing the line says: not kept, so a failed plain search is not covered by it
+            bodies.append(body)
             if body["status"] != NOT_IN_CONTEXT:
                 break
         self._mark("ground_returned")

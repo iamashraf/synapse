@@ -170,9 +170,21 @@ def test_a_judged_none_on_a_line_that_names_its_subject_is_final(tmp_path):
 
 
 def test_a_what_about_line_sends_the_topic_search_beside_it(tmp_path):
-    words = "and what about for Everyday?"
+    words = "and what about for the cost?"   # names no product: it leans on the topic
     fake = Plain({f"{words} {TOPIC}": CARDS})
     assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [f"{words} {TOPIC}"]
+
+
+def test_a_what_about_line_naming_a_new_product_sends_the_plain_search_only(tmp_path):
+    words = "and what about for Everyday?"
+    fake = Plain({words: CARDS, f"{words} {TOPIC}": SWIFT})
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [words]
+
+
+def test_a_topic_passage_with_no_word_of_the_line_is_followed_by_the_plain_search_one_after_the_other(tmp_path):
+    words = "and what about overdrafts?"
+    fake = Plain({f"{words} {TOPIC}": SWIFT, words: CARDS})
+    assert _prefetch_words(tmp_path, fake, words).shown and fake.sent == [f"{words} {TOPIC}", words] and fake.cancelled == []
 
 
 def test_no_topic_means_one_search_for_a_follow_up_too(tmp_path):

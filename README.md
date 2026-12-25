@@ -76,6 +76,31 @@ More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diag
 
 Where each feature lives in the code: [module map](docs/ref-module-map.md).
 
+## Knowledge providers
+
+A provider is a service that returns evidence for a question. Synapse asks providers through one contract, `POST /v1/ground`. Three providers implement it, and only citetrail answers calls today.
+
+A separate test harness ran all three on the same 34 documents: 236 questions, 120 unanswerable and 116 answerable, one read-only pass. A false answer is an answer to an unanswerable question.
+
+| | citetrail | citemind | citesearch |
+|---|---|---|---|
+| False answers (of 120) | 8 to 11 | 33 | 2 |
+| Correct (of 116) | 92 to 95 | 83 | 25 |
+| Median latency, provider alone | about 2.1 s | 12 ms | 59 ms |
+| Past-period correct (of 9) | 8 | 1 | 0 (declines unless the request sends `as_of` or `include_superseded`) |
+| Uses a model | yes | no | no |
+| Contract version | 0.6 | 0.6 | 0.6 |
+
+citetrail answers best. citemind is fast but wrong about 3 times as often. citesearch almost never gives a false answer but declines 78% of answerable questions.
+
+Route options:
+
+- **citetrail only (shipped).** An outage plays the "search is down" line. No extra false answers.
+- **All three chained.** Not recommended: a fallback's false answers reach callers.
+- **citetrail plus one fallback.** Chosen only if a fallback test shows a low false rate after Synapse's own checks.
+
+Details: [grounding providers](docs/tech/ground-provider.md).
+
 ## Built with
 
 | Job | Tool | What it does in Synapse |

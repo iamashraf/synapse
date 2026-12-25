@@ -579,3 +579,25 @@ def test_the_probe_loads_capabilities_now_and_names_a_provider_that_may_not_be_u
     fake.caps = caps
     r = gr.GroundRouter({"ground": provider(fake)}, [Route(primary="ground")])
     assert run(r.probe()) == down and fake.calls == []   # capabilities only: no search is sent
+
+
+# ---- deadline_ms is clamped to the provider's advertised limit ----
+
+def _deadline_sent(fake, limits, wait_s=5.0):
+    fake.caps = Reply(payload={**CAPS, "limits": limits} if limits is not None else CAPS)
+    run(provider(fake).search(ASK, wait_s))
+    return fake.calls[-1][1]["deadline_ms"]
+
+
+def test_deadline_ms_is_clamped_to_the_providers_max_deadline_ms(fake):
+    assert _deadline_sent(fake, {"max_deadline_ms": 2300}) == 2300   # 5.0 s wait would send 4500
+
+
+def test_a_deadline_under_the_limit_is_sent_as_it_was(fake):
+    assert 900 < _deadline_sent(fake, {"max_deadline_ms": 2300}, wait_s=1.5) <= 1000
+
+
+def test_no_declared_limit_or_a_junk_one_changes_nothing(fake):
+    assert _deadline_sent(fake, None) > 4000
+    for junk in ("2300", 0, -5, True, None, 1.5, [2300]):
+        assert _deadline_sent(fake, {"max_deadline_ms": junk}) > 4000

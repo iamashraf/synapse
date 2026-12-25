@@ -270,6 +270,10 @@ class RemoteProvider:
         as_of = ask.as_of if ask.as_of is not None and not keeps and supports.get("as_of") is True else None
         past = (ask.include_superseded or ask.as_of is not None) and as_of is None   # a date the provider does not take is asked as a range (E21), never both (E11)
         budget = {"max_evidence_chars": b} if (b := self.sent_budget()) is not None else {}
+        limits = self.caps.get("limits")
+        cap = limits.get("max_deadline_ms") if isinstance(limits, dict) else None
+        if type(cap) is int and cap >= 1:   # read from the live capabilities, never a constant; a junk value is no limit
+            budget["max_deadline_ms"] = cap
         try:
             got = await self.client.ground(ask.query, ask.tier, ask.agent, deadline_s, top_k=ask.cfg.top_k, tags=self.sent_tags(ask.tag), as_of=as_of, prefix=prefix,
                                            include_superseded=past and keeps, **budget)

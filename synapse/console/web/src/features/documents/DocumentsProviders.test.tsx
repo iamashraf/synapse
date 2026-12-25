@@ -20,6 +20,21 @@ describe('knowledge providers, shipped config: nothing new in the upload', () =>
     for (const text of ['citetrail', '/v1/ground', 'Nothing', 'Ready']) expect(t.getAllByText(text).length).toBeGreaterThan(0);
   });
 
+  it('puts Health right after the entry name and shows the breaker, so a narrow screen that scrolls sideways still shows the health', async () => {
+    mountList();
+    const t = await providers();
+    const heads = t.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads.slice(0, 2)).toEqual(['Entry', 'Health']);
+    expect(heads).toContain('Breaker');
+    expect(t.getByText('Closed')).toBeTruthy();
+  });
+
+  it('keeps the table off the note above it with a spacing wrapper', async () => {
+    mountList();
+    await providers();
+    expect(screen.getByRole('table', { name: 'Knowledge providers' }).closest('.dc-prov-table')).not.toBeNull();
+  });
+
   it('offers no ingest format and sends the same upload body as before', async () => {
     mountList();
     await providers();

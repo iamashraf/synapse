@@ -46,11 +46,12 @@ const FLAG_TONE = { met: 'verified', unmet: 'danger', unknown: 'unverified' } as
 const HEALTH_TONE = { ok: 'verified', unusable: 'warning', unreachable: 'danger' } as const;
 const providerColumns: readonly Column<ProviderView>[] = [
   { id: 'name', header: m.providers.columns.name, cell: (p) => <span className="mono">{p.name}</span>, nowrap: true },
+  { id: 'health', header: m.providers.columns.health, cell: (p) => <Pill tone={HEALTH_TONE[p.health]}>{m.providers.health[p.health]}</Pill>, nowrap: true },
   { id: 'path', header: m.providers.columns.path, cell: (p) => <span className="mono">{p.ground_path}</span>, nowrap: true },
   { id: 'requires', header: m.providers.columns.requires, cell: (p) => (p.requires.length === 0 ? <span className="muted">{m.providers.noFlags}</span>
     : <span className="row dc-pills">{p.requires.map((r) => <Pill key={r.flag} tone={FLAG_TONE[r.state]}>{`${r.flag} ${m.providers.flag[r.state]}`}</Pill>)}</span>) },
   { id: 'store', header: m.providers.columns.store, cell: (p) => <span className="mono">{p.store}</span>, nowrap: true },
-  { id: 'health', header: m.providers.columns.health, cell: (p) => <Pill tone={HEALTH_TONE[p.health]}>{m.providers.health[p.health]}</Pill>, nowrap: true },
+  { id: 'breaker', header: m.providers.columns.breaker, cell: (p) => <span>{m.providers.breaker[p.breaker]}</span>, nowrap: true },
 ];
 
 /** The grounding entries as the knowledge service sees them now. Read only. */
@@ -61,7 +62,7 @@ function Providers() {
       <p className="sm muted">{m.providers.note}</p>
       {query.isError ? <p className="sm muted">{m.providers.unavailable}</p> : (
         <SkeletonHandoff loading={!query.data} skeleton={<SkeletonRows label={m.providers.loading} />}>
-          {query.data ? <div className="dc-scroll"><Table label={m.providers.tableLabel} columns={providerColumns} rows={query.data.providers} getRowId={(p) => p.name} empty={<EmptyState title={m.providers.empty.title}>{m.providers.empty.body}</EmptyState>} /></div> : null}
+          {query.data ? <div className="dc-scroll dc-prov-table"><Table label={m.providers.tableLabel} columns={providerColumns} rows={query.data.providers} getRowId={(p) => p.name} empty={<EmptyState title={m.providers.empty.title}>{m.providers.empty.body}</EmptyState>} /></div> : null}
         </SkeletonHandoff>
       )}
     </Panel>

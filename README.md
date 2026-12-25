@@ -97,7 +97,14 @@ Route options:
 
 - **citetrail only (shipped).** An outage plays the "search is down" line. No extra false answers.
 - **All three chained.** Not recommended: a fallback's false answers reach callers.
-- **citetrail plus one fallback.** Chosen only if a fallback test shows a low false rate after Synapse's own checks.
+- **citetrail plus one fallback.** Not built. A test with citetrail forced down found a small gain: 24 to 28 more answers of 116 during an outage.
+
+In that test Synapse kept a fallback answer only when the provider said it was confident and the evidence came from an approved document. Every other answer became the "search is down" line.
+
+| Fallback | Answerable questions answered (of 116) | False answers (of 120) | Searches that became "search is down" (of 236) |
+|---|---|---|---|
+| citemind | 28 | 1 | 206 |
+| citesearch | 24 | 2 | 209 |
 
 Details: [grounding providers](docs/tech/ground-provider.md).
 

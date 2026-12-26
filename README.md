@@ -54,7 +54,15 @@ Measured numbers: [results](docs/ops/results.md).
 
 ## Knowledge providers
 
-A provider is a service that returns evidence for a question, through one contract, `POST /v1/ground`. Three providers implement it, and only citetrail answers calls today. The measured comparison and the route options are in [grounding providers](docs/tech/ground-provider.md#what-the-three-providers-measured).
+A provider is a service that returns evidence for a question, through one contract, `POST /v1/ground`. Three providers implement it, and only citetrail answers calls today. A test harness ran all three on the same 34 documents, with 236 questions (120 unanswerable, 116 answerable). A false answer is an answer to an unanswerable question.
+
+| | citetrail | citemind | citesearch |
+|---|---|---|---|
+| False answers (of 120) | 8 to 11 | 33 | 2 |
+| Correct (of 116) | 92 to 95 | 83 | 25 |
+| Median latency, provider alone | about 2.1 s | 12 ms | 59 ms |
+
+citetrail answers best. The route options and the fallback test are in [grounding providers](docs/tech/ground-provider.md#what-the-three-providers-measured).
 
 ## Built with
 

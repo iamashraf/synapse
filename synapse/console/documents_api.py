@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from .auth import Subject, audit_off, require
 from .authz import authorize
-from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, UploadIn, Uploaded
+from .documents_models import DOC_ID, ApproveIn, ConfirmIn, Detail, ItemList, ProvidersView, UploadIn, Uploaded
 from .documents_purge import add_purge_routes
 from .documents_sync import Drain, audit_sync
 from .errors import ApiError
@@ -51,6 +51,7 @@ REFUSALS = {
     "provider label": ("A document provider does not accept this audience. Nothing was stored.", "refused"),
     "too many documents": ("There are too many documents waiting or approved.", "refused"),
     "timeout": ("The file took too long to read.", "refused"),
+    "okf unavailable": ("No document provider offers OKF v2 right now, so nothing was stored. Upload it without OKF v2, or try again later.", "refused"),
 }
 
 
@@ -112,6 +113,10 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     async def list_documents(request: Request, _: Subject = Depends(require("document.read"))):
         resp = await call(request, "GET", "/documents")
         return parse(ItemList, resp) | {"sync_log": cfg.drain.state}   # from the console's own check, whatever the service sent
+
+    @r.get("/documents/_providers")   # before /documents/{doc_id}; "_" is not in a document id
+    async def list_providers(request: Request, _: Subject = Depends(require("document.read"))):
+        return parse(ProvidersView, await call(request, "GET", "/documents/_providers", ok=(200,)))
 
     @r.get("/documents/{doc_id}")
     async def get_document(doc_id: str, request: Request, _: Subject = Depends(require("document.read"))):

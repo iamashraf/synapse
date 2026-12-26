@@ -25,4 +25,6 @@
 .dc-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); margin-bottom: calc(-1 * var(--s-2)); }
 .dc-list { margin: 0; padding-inline-start: var(--s-4); display: grid; gap: var(--s-1); }
 .dc-prov { display: contents; }
+/* Providers table: air under the note. Health is the second column so it stays in view when the table scrolls sideways on a phone. */
+.dc-prov-table { margin-top: var(--s-3); }
 .dc-manual { border: 0.0625rem solid var(--warning); border-radius: var(--r-2); padding: var(--s-3); display: grid; gap: var(--s-2); margin-top: var(--s-3); }

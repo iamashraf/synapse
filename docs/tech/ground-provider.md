@@ -115,6 +115,36 @@ Run it:
 
 A test loads both files, checks the budget and the route and fallback order over scripted providers. Document front matter is unchanged, so no `record_sha256` moves.
 
+## What the three providers measured
+
+A provider is a service that returns evidence for a question. Synapse asks providers through one contract, `POST /v1/ground`. Three providers implement it, and only citetrail answers calls today.
+
+A separate test harness ran all three on the same 34 documents: 236 questions, 120 unanswerable and 116 answerable, one read-only pass. A false answer is an answer to an unanswerable question.
+
+| | citetrail | citemind | citesearch |
+|---|---|---|---|
+| False answers (of 120) | 8 to 11 | 33 | 2 |
+| Correct (of 116) | 92 to 95 | 83 | 25 |
+| Median latency, provider alone | about 2.1 s | 12 ms | 59 ms |
+| Past-period correct (of 9) | 8 | 1 | 0 (declines unless the request sends `as_of` or `include_superseded`) |
+| Uses a model | yes | no | no |
+| Contract version | 0.6 | 0.6 | 0.6 |
+
+citetrail answers best. citemind is fast but wrong about 3 times as often. citesearch almost never gives a false answer but declines 78% of answerable questions.
+
+Route options:
+
+- **citetrail only (shipped).** An outage plays the "search is down" line. No extra false answers.
+- **All three chained.** Not recommended: a fallback's false answers reach callers.
+- **citetrail plus one fallback.** Not built. A test with citetrail forced down found a small gain: 24 to 28 more answers of 116 during an outage.
+
+In that test Synapse kept a fallback answer only when the provider said it was confident and the evidence came from an approved document. Every other answer became the "search is down" line.
+
+| Fallback | Answerable questions answered (of 116) | False answers (of 120) | Searches that became "search is down" (of 236) |
+|---|---|---|---|
+| citemind | 28 | 1 | 206 |
+| citesearch | 24 | 2 | 209 |
+
 ## Run it on the stack
 
 Knowledge sits on the internal `offline` network and cannot reach the host. `deploy/compose.mtls.yaml` adds `ground-relay`, a forward-only relay like `stt-relay`, with one `EGRESS_FORWARD` entry per provider port. Knowledge waits for the relay to be healthy. TLS runs end to end through the relay. The url, name and token path are the `citetrail` entry of the grounding file.
@@ -265,6 +295,24 @@ The capabilities refresh also reads the provider's `index_version`, and a new ve
 The console Documents pages keep the approved source. Approve moves a draft into the approved folder (`KNOWLEDGE_APPROVED`). Withdraw moves it to the withdrawn folder. An edition does both in one step.
 
 Synapse does not search these files. A provider that takes documents holds them, and Synapse keeps that provider in step. The console Documents pages list the bank's own documents (the mounted folder that `scripts/seed knowledge` fills) too. Those show "Built in, not tracked here": the bank script sends them (below), and the service does not track what it sent.
+
+### Providers view and the OKF v2 option
+
+The Documents page ends with a read-only Knowledge providers table. It reads `GET /documents/_providers` on the knowledge service.
+
+| Item | Value |
+|---|---|
+| Knowledge route | `GET /documents/_providers`. Console identity only, with the documents bearer (`KNOWLEDGE_WRITE_TOKEN_FILE`) |
+| Console route | `GET /api/documents/_providers`, permission `document.read`. Masked; an unknown key is dropped, a bad value is one fixed 503 |
+| `providers[]` | `name`, `ground_path`, `store`, `requires[]` (`flag`, `state`), `health`, `breaker` for each entry the service built |
+| `requires[].state` | `met` or `unmet` from the last capabilities fetch. `unknown` when that fetch failed: never `met` |
+| `health` | `ok`, `unusable` (loaded, but a required flag, the contract or provenance rules it out) or `unreachable` (the last fetch failed) |
+| `ingest_formats` | `["okf_v2"]` when the upload gate below would pass, else `[]` |
+| Refresh | A fetch older than 5 s is made again, once for all callers, and runs on if the caller leaves. While none has loaded, a retry waits 10 s, the search path's own pace |
+
+No URL, token, peer, secret path or raw capabilities leave the service.
+
+**The OKF v2 upload gate.** The upload form offers OKF v2 only when an entry that requires `okf_nav` is usable on capabilities fetched in the last 5 s. Names and contract numbers play no part. The upload fetches again where due. Otherwise `format = "okf_v2"` is refused with 422 `okf unavailable`. The shipped `deploy/grounding.toml` has no such entry, so the form is unchanged. The option marks the knowledge source as served over the OKF v2 navigation path. It does not change what is stored. OKF upload checks come in phase 4.
 
 ## Document sync
 

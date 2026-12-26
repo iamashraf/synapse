@@ -17,6 +17,10 @@ export type DocList = ReturnType<typeof parseList>;
 const parseDetail = object(detail);
 const parseUploaded = object({ ...detail, upload_sha256: str, upload_bytes: num });
 const parseRejected = object({ rejected: bool });
+/** The grounding entries (synapse/console/documents_models.py ProvidersView): each required flag against the provider's live capabilities. */
+const providerView = object({ name: str, ground_path: str, store: str, requires: arrayOf(object({ flag: str, state: literal('met', 'unmet', 'unknown') })), health: literal('ok', 'unusable', 'unreachable'), breaker: literal('closed', 'open', 'half_open') });
+const parseProviders = object({ providers: arrayOf(providerView), ingest_formats: arrayOf(literal('okf_v2')) });
+export type ProviderView = ReturnType<typeof providerView>;
 const count = object({ store: str, count: num });
 const dryProvider = object({ provider: str, state: str, purge_complete_days: optional(num), artifacts: arrayOf(count), editions: arrayOf(str), caches: arrayOf(count), backup_retention_days: optional(num), error: optional(str) });
 export const parseDryRun = object({ id: str, ready: bool, providers: arrayOf(dryProvider), manual: arrayOf(str), host: object({ files: num, answers: num, scrubbed_answers: bool }) });
@@ -33,12 +37,13 @@ export type Audience = 'verified' | 'public';
 export const TAGS = ['accounts', 'cards', 'fees', 'international', 'lending', 'mortgages', 'offers', 'payments', 'savings', 'service'] as const;
 export type Tag = typeof TAGS[number];
 
-interface UploadBody { readonly filename: string; readonly content_b64: string; readonly audience: Audience; readonly tags: readonly Tag[] }
+interface UploadBody { readonly filename: string; readonly content_b64: string; readonly audience: Audience; readonly tags: readonly Tag[]; readonly format?: 'okf_v2' }
 interface ConfirmBody { readonly confirm: true; readonly confirm_id: string }
 interface PurgeBody { readonly reason: PurgeReason; readonly dry_run?: true; readonly confirm?: true; readonly confirm_id?: string; readonly purge_request_id?: string }
 interface ApproveBody extends ConfirmBody { readonly supersedes?: string }
 
 const listGet: Endpoint<'/api/documents', never, ReturnType<typeof parseList>> = { key: 'documentsList', method: 'GET', path: '/api/documents', parse: parseList };
+const providersGet: Endpoint<'/api/documents/_providers', never, ReturnType<typeof parseProviders>> = { key: 'documentProviders', method: 'GET', path: '/api/documents/_providers', parse: parseProviders };
 const detailGet: Endpoint<'/api/documents/{doc_id}', never, DocDetail> = { key: 'documentDetail', method: 'GET', path: '/api/documents/{doc_id}', parse: parseDetail };
 const uploadPost: Endpoint<'/api/documents', UploadBody, ReturnType<typeof parseUploaded>> = { key: 'documentUpload', method: 'POST', path: '/api/documents', parse: parseUploaded };
 const approvePost: Endpoint<'/api/documents/{doc_id}/approve', ApproveBody, DocDetail> = { key: 'documentApprove', method: 'POST', path: '/api/documents/{doc_id}/approve', parse: parseDetail };
@@ -51,6 +56,8 @@ const rejectDelete: Endpoint<'/api/documents/{doc_id}', never, ReturnType<typeof
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).documentsLayer(r));
 
 export const useDocumentList = () => useQuery({ queryKey: ['documents', 'list'], queryFn: ({ signal }) => request(listGet, { signal }) });
+/** Fails closed: until it loads, and when it fails, no ingest format is on offer. */
+export const useProviders = () => useQuery({ queryKey: ['documents', 'providers'], queryFn: ({ signal }) => request(providersGet, { signal }) });
 export const useDocument = (id: string) => useQuery({ queryKey: ['documents', 'detail', id], queryFn: ({ signal }) => request(detailGet, { params: { doc_id: id }, signal }) });
 
 const WRITE_TIMEOUT_MS = 50_000;

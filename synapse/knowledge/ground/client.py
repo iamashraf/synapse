@@ -87,9 +87,11 @@ class GroundClient:
             raise Unavailable("tls" if _is_tls(e) else "closed" if isinstance(e, (httpx.ReadError, httpx.RemoteProtocolError)) else "transport") from None
 
     async def ground(self, query: str, tier: str, agent: str, deadline_s: float, *, top_k: int, tags: list[str], as_of: date | None,
-                     prefix: str, include_superseded: bool = False, max_evidence_chars: int | None = None) -> Grounded:
+                     prefix: str, include_superseded: bool = False, max_evidence_chars: int | None = None, max_deadline_ms: int | None = None) -> Grounded:
         labels = labels_for(tier, agent)
         body = {"query": query, "labels": list(labels), "deadline_ms": max(1, int(max(deadline_s - DECLINE_LEAD_S, deadline_s / 2) * 1000)), "max_items": top_k}   # never under half the wait: a tiny budget is not sent as 1 ms
+        if max_deadline_ms is not None:   # the provider's own advertised limit (capabilities limits.max_deadline_ms): more is refused or cut by it
+            body["deadline_ms"] = min(body["deadline_ms"], max_deadline_ms)
         if tags:
             body["tags"] = tags
         if as_of:

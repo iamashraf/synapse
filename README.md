@@ -4,7 +4,7 @@ Multi-agent voice and chat with deterministic LangGraph flows on LiveKit, with g
 
 You write each conversation as a flow document. Synapse turns it into a LangGraph graph, so every handoff and tool call follows a path you can read in advance and replay afterwards. Agents, tools and policies are data you change at runtime, not code. A bank contact center is the sample use case, and you can replace it.
 
-## The problem
+## Why
 
 - **Handoffs:** the model asks, call-state (the service that owns each call's record) decides.
 - **Who watches:** observer agents score every live call, and staff can step in.
@@ -15,17 +15,7 @@ You write each conversation as a flow document. Synapse turns it into a LangGrap
 
 [![Chat call over the limit, traced in the console](docs/assets/demo-3-chat-traceability.gif)](demo-recording/3-chat-traceability.webm)
 
-[Full recording (webm, 4.0 MB)](demo-recording/3-chat-traceability.webm). The clip (2 min) follows a chat call that hits a refund limit and is offered to a person, then reads it back in the console. It is a recording of a run, not a script in the repo. To place a call yourself, run `scripts/smoke_call` ([setup first](docs/1-start-cloud.md)).
-
-## Results
-
-| Result | Value | Command |
-|---|---|---|
-| Red-team attack cases | 23 | `ls redteam/attacks/*.json \| wc -l` |
-| Speech to text, concurrency 1 | 0.85 s for 2.5 s of audio | `SYNAPSE_LOAD_SMOKE=1 .venv/bin/python -m pytest -m timing tests/test_load_speech.py` |
-| Claude cost per test call | $0.0015 median (102 calls) | usage ledger, see [results](docs/ops/results.md) |
-
-All rows and their limits: [results.md](docs/ops/results.md).
+A 2 minute chat call hits a refund limit and is offered to a person, then is read back in the console ([full recording, 4.0 MB](demo-recording/3-chat-traceability.webm)). To place a call yourself, run `scripts/smoke_call` ([setup first](docs/1-start-cloud.md)).
 
 ## Try it
 
@@ -47,47 +37,28 @@ scripts/smoke_call
 - Guardrails treat caller words as untrusted text on the way in, and check each sentence before it is spoken.
 - Observer agents and staff watch the same call and can step in.
 
-More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diagram), [architecture views](docs/architecture.md), [technical pages](docs/tech/index.md), [interactive diagram](docs/diagrams/platform-architecture.html).
+More: [how to read the diagram](docs/architecture.md#how-to-read-the-readme-diagram), [interactive diagram](docs/diagrams/platform-architecture.html).
 
-## What Synapse gives you
+## Features
 
-| Group | Feature | What you do or get |
-|---|---|---|
-| Build | [Agents as data](docs/tech/design.md) | Define agents, flows, policies and guardrail settings as versioned records in the console. Sign a set of them for release. |
-| Build | [LangGraph flows](docs/tech/flow-execution.md) | Write a flow as a document. It compiles to a LangGraph graph that call-state runs. |
-| Build | [Tools and MCP](docs/tech/call.md#tool-call-policy-tier-confirmation) | Connect tools. One typed runner gates every call. The MCP gateway is off by default. |
-| Build | [Knowledge](docs/tech/ground-provider.md) | Ask outside grounding providers for evidence. Agents answer with citations or refuse. Documents are approved in the console. |
-| Build | [Memory](docs/ops/memory.md) | Remember callers across calls. Erase them on request. |
-| Build | [Prompt releases](docs/3-prompt-releases.md) | Pass a prompt version through a gate. A person releases or rolls back. |
-| Run | [Voice pipeline](docs/ops/latency-budget.md#worker-code) | Run calls on LiveKit with speech in and out and turn detection. |
-| Run | [Self-recovery](docs/ops/recovery-gate.md) | Let an incident-response agent restart one stopped service through a mutual-TLS gate. Every call is audited. |
-| Run | [Handoff to a person](docs/tech/handoff-escalation.md) | Move a call to another agent or a human with a state machine. |
-| Run | [Model routing](docs/2-models.md) | Map each role to a cloud or local model in `providers.toml`, with fallback. |
-| Control | [Policy](docs/tech/security.md#guard-and-policy-at-a-glance) | Deny every tool action by default. Each decision names its rule. |
-| Control | [Guardrails](docs/4-security-checks.md) | Screen caller text in and agent text out, with masks and per-agent settings. |
-| Control | [Spend caps](docs/2-models.md) | Set budgets per scope in `providers.toml`. Read a per-call usage ledger. |
-| Control | [Observers](docs/tech/observers-interventions.md) | Score each call. Turn on staff coaching, flagging or locking a call when you want them. |
-| Observe | [Observability](docs/tech/tracing.md) | Read one Langfuse trace per call with per-turn stage times. Grafana metrics are opt-in. |
-| Observe | [Call story](docs/tech/tracing.md) | Read a call's evidence as a story, and ask the explain view why. |
-| Prove | [Red team](redteam/attacks) | Run 23 attack cases, graded on stored state. |
-| Prove | [Offline promptfoo](docs/ops/promptfoo-offline.md) | Run promptfoo attacks against the agent with no data leaving the machine. Built and reviewed, not yet run. |
-| Prove | [Evals and gate](docs/4-testing.md) | Gate a version on search, answer and judge checks. A judge outage is never a pass. |
-| Prove | [Prompt improvement](docs/3-prompt-releases.md) | Search for better prompts offline, or with the studio loop. Both propose candidates and activate nothing. |
+- **Build:** [agents, flows and policies as signed, versioned data](docs/tech/design.md); [LangGraph flows](docs/tech/flow-execution.md) that call-state runs; [tools behind one typed runner](docs/tech/call.md#tool-call-policy-tier-confirmation), with an MCP gateway that is off by default.
+- **Knowledge and memory:** [cited answers or a refusal](docs/tech/ground-provider.md) from outside providers, and [caller memory](docs/ops/memory.md) with erasure on request.
+- **Voice:** [calls on LiveKit](docs/ops/latency-budget.md#worker-code) with speech in and out and turn detection, and [handoff to another agent or a person](docs/tech/handoff-escalation.md).
+- **Models and cost:** [a cloud or local model per role](docs/2-models.md) in `providers.toml`, with fallback, spend caps and a per-call usage ledger.
+- **Policy and guardrails:** [deny by default](docs/tech/security.md#guard-and-policy-at-a-glance), with each decision naming its rule, and [screening of caller and agent text](docs/4-security-checks.md).
+- **Observers:** [a score for each call](docs/tech/observers-interventions.md), with optional staff coaching, flagging or locking.
+- **Traces:** [one Langfuse trace per call](docs/tech/tracing.md) with stage times, a readable call story and an explain view. Grafana metrics are opt-in.
+- **Release and proof:** [prompt releases through a gate](docs/3-prompt-releases.md), [evals](docs/4-testing.md) where a judge outage is never a pass, [23 red-team cases](redteam/attacks), [offline promptfoo](docs/ops/promptfoo-offline.md) (built, not yet run), and [self-recovery](docs/ops/recovery-gate.md) of one stopped service through a mutual-TLS gate.
 
-Where each feature lives in the code: [module map](docs/ref-module-map.md).
+Measured numbers: [results](docs/ops/results.md).
+
+## Knowledge providers
+
+A provider is a service that returns evidence for a question, through one contract, `POST /v1/ground`. Three providers implement it, and only citetrail answers calls today. The measured comparison and the route options are in [grounding providers](docs/tech/ground-provider.md#what-the-three-providers-measured).
 
 ## Built with
 
-| Job | Tool | What it does in Synapse |
-|---|---|---|
-| Agent flows | [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) | Each flow is a graph, compiled and checked before it ships; interrupts pause for a person |
-| Real-time voice | [LiveKit Agents](https://docs.livekit.io/agents/) | Runs the agents inside live calls over WebRTC |
-| Tool access | [MCP](https://modelcontextprotocol.io/specification/latest) | One gateway between agents and the apps they use |
-| Models | [Claude](https://platform.claude.com/docs), [Ollama](https://docs.ollama.com/) | A model per role, in the cloud or on your machine |
-| Memory | [Mem0](https://docs.mem0.ai/) on [Qdrant](https://qdrant.tech/documentation/), [BGE](https://huggingface.co/BAAI/bge-small-en-v1.5) embeddings | Remembers callers across calls, with erasure |
-| Knowledge | Grounding providers over `POST /v1/ground` and mutual TLS | Evidence for answers that cite or refuse. Synapse keeps no search index |
-| Tracing and evals | [Langfuse](https://langfuse.com/docs/observability/overview), [OpenTelemetry](https://opentelemetry.io/docs/) | One trace per call across every service, plus eval scores |
-| Speech | [Whisper](https://arxiv.org/abs/2212.04356), [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [Silero VAD](https://github.com/snakers4/silero-vad), [WeSpeaker](https://arxiv.org/abs/2210.17016) | Hears the caller, speaks back, detects turns, checks voiceprints |
+[LangGraph](https://docs.langchain.com/oss/python/langgraph/overview), [LiveKit Agents](https://docs.livekit.io/agents/), [MCP](https://modelcontextprotocol.io/specification/latest), [Claude](https://platform.claude.com/docs), [Ollama](https://docs.ollama.com/), [Mem0](https://docs.mem0.ai/), [Qdrant](https://qdrant.tech/documentation/), [Langfuse](https://langfuse.com/docs/observability/overview), [OpenTelemetry](https://opentelemetry.io/docs/), [Whisper](https://arxiv.org/abs/2212.04356), [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [Silero VAD](https://github.com/snakers4/silero-vad), [WeSpeaker](https://arxiv.org/abs/2210.17016).
 
 ## Known gaps
 
@@ -100,10 +71,9 @@ Where each feature lives in the code: [module map](docs/ref-module-map.md).
 
 ## Docs
 
-- [All guides](docs/README.md)
-- [One call, start to finish](docs/ref-call-path.md#one-call-start-to-finish), [architecture views](docs/architecture.md), [technical pages](docs/tech/index.md)
-- [Human in the loop](docs/3-human-in-the-loop.md), [module map](docs/ref-module-map.md), [observability](docs/ops/observability.md)
-- [Further reading](docs/ref-further-reading.md), [QUIC mode](docs/ref-quic-mode.md)
+- [All guides](docs/README.md), [one call, start to finish](docs/ref-call-path.md#one-call-start-to-finish), [architecture views](docs/architecture.md), [technical pages](docs/tech/index.md)
+- [Human in the loop](docs/3-human-in-the-loop.md), [module map](docs/ref-module-map.md), [observability](docs/ops/observability.md), [further reading](docs/ref-further-reading.md), [QUIC mode](docs/ref-quic-mode.md)
+- [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 
 ## License
 
